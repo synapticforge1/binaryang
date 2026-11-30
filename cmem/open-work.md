@@ -27,11 +27,12 @@ test's `LOWEST_MEASURED_CAPACITY` and README move with it): (1) ✅ 2026-11-30 �
 NAME RESOLUTION on the write path, not the parser or writers ([hardening.md](hardening.md)
 § "Nesting option 2"): `resolveOperatorTree`, chain 424 → ~760 on V8; (2) ✅ 2026-11-30 the
 interpreter (control stack + `execDeep`), and with it `ExprVisitor` and `Deriver.emit` (the
-reader and interpreter ≥ 65,536 on Node 24); (3) the shared walkers `walkExpression` /
-`mapExpression` (86 call sites in 30 files inherit them); (4) the WAT parser's folded blocks
-(848, now the lowest), `writeWasm`'s `copy` / `visit`, and the passes with recursion of their
-own. Browsers (Chrome / Firefox / Safari) are not measured yet: measure them before raising
-the limit.
+reader and interpreter ≥ 65,536 on Node 24); (3) ✅ the shared walkers; (4) ✅ for the traced
+ceilings — the parser, `writeWasm`, the WAT writer, the CFG and five passes. On Node 24 every
+stage and `-O` level now holds ≥ 4,608 on both probed shapes ([hardening.md](hardening.md)).
+**Left before the limit can rise (the owner's word):** every runtime and the browsers
+measured; more shapes probed (`if`, `try`, `br_table`, calls, GC) and the tools outside the
+probed stages; then the new limit, `LOWEST_MEASURED_CAPACITY` and README together.
 
 § The dated State paragraphs and the security-review rounds 1–4 (2026-10-23 to 2026-11-18): moved to [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md)
 

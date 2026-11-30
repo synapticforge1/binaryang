@@ -396,56 +396,87 @@ class ResolveContext {
     }
   }
 
-  /** A structured construct, through its own small arm. */
+  /** A structured construct, through its own small arm — on the steps' driver, not the host stack. */
   private resolveStructured(e: Expr): [Result, Expr] {
+    return runResolveSteps(this.structuredSteps(e));
+  }
+
+  private *structuredSteps(e: Expr): ResolveSteps<[Result, Expr]> {
     switch (e.kind) {
       case 'block':
-        return this.resolveBlock(e);
+        return yield* this.resolveBlockSteps(e);
       case 'loop':
-        return this.resolveLoop(e);
+        return yield* this.resolveLoopSteps(e);
       case 'if':
-        return this.resolveIf(e);
+        return yield* this.resolveIfSteps(e);
       case 'try':
-        return this.resolveTry(e);
+        return yield* this.resolveTrySteps(e);
       case 'try_table':
-        return this.resolveTryTable(e);
+        return yield* this.resolveTryTableSteps(e);
       default:
         return this.resolveOperatorTree(e);
     }
   }
 
+  /**
+   * {@link resolveExpr} as steps: what an operand walk worked out ahead, else a structured
+   * construct's own steps (nesting option 2, 2026-11-30: a block in a block in a block … was one
+   * host frame per level, ~1,340 on V8, the ceiling of `wat2wasm` and every writer), else an
+   * operator tree (`resolveOperatorTree`, itself iterative).
+   */
+  private *exprSteps(e: Expr): ResolveSteps<[Result, Expr]> {
+    const ready = this.ready.get(e);
+    if (ready !== undefined) {
+      this.ready.delete(e);
+      return ready;
+    }
+    if (STRUCTURED.has(e.kind)) return yield* this.structuredSteps(e);
+    return this.resolveOperatorTree(e);
+  }
+
   /** `block` — split out of {@link resolveExpr}'s switch (open-work 13, pass 2). */
-  private resolveBlock(e: Extract<Expr, { kind: 'block' }>): [Result, Expr] {
+  private *resolveBlockSteps(e: Extract<Expr, { kind: 'block' }>): ResolveSteps<[Result, Expr]> {
     const loc = locOf(e);
     const type = this.resolveBlockResult(e.type, loc);
-    const [rP, params] = this.resolveEntryParams(e, loc);
+    const [rP, params] = (yield this.entryParamsSteps(e, loc)) as [
+      Result,
+      { params?: BlockParams },
+    ];
     this.labelStack.push(e.label);
-    const [r, children] = this.resolveExprArray(e.children);
+    const [r, children] = (yield this.arraySteps(e.children)) as [Result, Expr[]];
     this.labelStack.pop();
     return [combine(rP, r), { ...e, type, ...params, children }];
   }
 
   /** `loop` — split out of {@link resolveExpr}'s switch (open-work 13, pass 2). */
-  private resolveLoop(e: Extract<Expr, { kind: 'loop' }>): [Result, Expr] {
+  private *resolveLoopSteps(e: Extract<Expr, { kind: 'loop' }>): ResolveSteps<[Result, Expr]> {
     const loc = locOf(e);
     const type = this.resolveBlockResult(e.type, loc);
-    const [rP, params] = this.resolveEntryParams(e, loc);
+    const [rP, params] = (yield this.entryParamsSteps(e, loc)) as [
+      Result,
+      { params?: BlockParams },
+    ];
     this.labelStack.push(e.label);
-    const [r, body] = this.resolveRegion(e.body);
+    const [r, body] = (yield this.regionSteps(e.body)) as [Result, RegionExpr];
     this.labelStack.pop();
     return [combine(rP, r), { ...e, type, ...params, body }];
   }
 
   /** `if` — split out of {@link resolveExpr}'s switch (open-work 13, pass 2). */
-  private resolveIf(e: Extract<Expr, { kind: 'if' }>): [Result, Expr] {
+  private *resolveIfSteps(e: Extract<Expr, { kind: 'if' }>): ResolveSteps<[Result, Expr]> {
     const loc = locOf(e);
     const type = this.resolveBlockResult(e.type, loc);
-    const [rP, params] = this.resolveEntryParams(e, loc);
-    const [rC0, cond] = this.resolveExpr(e.condition);
+    const [rP, params] = (yield this.entryParamsSteps(e, loc)) as [
+      Result,
+      { params?: BlockParams },
+    ];
+    const [rC0, cond] = (yield this.exprSteps(e.condition)) as [Result, Expr];
     const rC = combine(rP, rC0);
     this.labelStack.push(e.label);
-    const [rT, ifTrue] = this.resolveRegion(e.ifTrue);
-    const [rE, ifFalse] = e.ifFalse === null ? [Result.Ok, null] : this.resolveRegion(e.ifFalse);
+    const [rT, ifTrue] = (yield this.regionSteps(e.ifTrue)) as [Result, RegionExpr];
+    const [rE, ifFalse] = e.ifFalse === null
+      ? [Result.Ok, null]
+      : ((yield this.regionSteps(e.ifFalse)) as [Result, RegionExpr]);
     this.labelStack.pop();
     return [combine(rC, combine(rT, rE)), {
       ...e,
@@ -458,16 +489,19 @@ class ResolveContext {
   }
 
   /** `try` — split out of {@link resolveExpr}'s switch (open-work 13, pass 2). */
-  private resolveTry(e: Extract<Expr, { kind: 'try' }>): [Result, Expr] {
+  private *resolveTrySteps(e: Extract<Expr, { kind: 'try' }>): ResolveSteps<[Result, Expr]> {
     const loc = locOf(e);
     const type = this.resolveBlockResult(e.type, loc);
-    const [rP, params] = this.resolveEntryParams(e, loc);
+    const [rP, params] = (yield this.entryParamsSteps(e, loc)) as [
+      Result,
+      { params?: BlockParams },
+    ];
     this.labelStack.push(e.label);
-    const [rB, body] = this.resolveRegion(e.body);
+    const [rB, body] = (yield this.regionSteps(e.body)) as [Result, RegionExpr];
     let result = combine(rP, rB);
     const newCatches = [];
     for (const c of e.catches) {
-      const [rC, catchBody] = this.resolveRegion(c.body);
+      const [rC, catchBody] = (yield this.regionSteps(c.body)) as [Result, RegionExpr];
       result = combine(result, rC);
       // Resolve the catch's tag reference ($name → tag index); the
       // binary writer / validator read c.tag as an index. catch_all
@@ -495,7 +529,9 @@ class ResolveContext {
   }
 
   /** `try_table` — split out of {@link resolveExpr}'s switch (open-work 13, pass 2). */
-  private resolveTryTable(e: Extract<Expr, { kind: 'try_table' }>): [Result, Expr] {
+  private *resolveTryTableSteps(
+    e: Extract<Expr, { kind: 'try_table' }>,
+  ): ResolveSteps<[Result, Expr]> {
     const loc = locOf(e);
     // The catch clauses' tag and branch target were never resolved at all,
     // so a `try_table (catch $e $l)` emitted tag 0 and label 0 — silently
@@ -515,9 +551,12 @@ class ResolveContext {
         ? { ...c, target }
         : { ...c, tag: this.resolveTagVar(c.tag, loc), target };
     });
-    const [rP, params] = this.resolveEntryParams(e, loc);
+    const [rP, params] = (yield this.entryParamsSteps(e, loc)) as [
+      Result,
+      { params?: BlockParams },
+    ];
     this.labelStack.push(e.label);
-    const [r, body] = this.resolveRegion(e.body);
+    const [r, body] = (yield this.regionSteps(e.body)) as [Result, RegionExpr];
     this.labelStack.pop();
     return [combine(rP, r), {
       ...e,
@@ -1152,15 +1191,23 @@ class ResolveContext {
 
   /** A region's instructions, resolved; the region itself carries no name. */
   private resolveRegion(r: RegionExpr): [Result, RegionExpr] {
-    const [result, children] = this.resolveExprArray(r.children);
+    return runResolveSteps(this.regionSteps(r));
+  }
+
+  private *regionSteps(r: RegionExpr): ResolveSteps<[Result, RegionExpr]> {
+    const [result, children] = (yield this.arraySteps(r.children)) as [Result, Expr[]];
     return [result, { ...r, children }];
   }
 
   private resolveExprArray(exprs: Expr[]): [Result, Expr[]] {
+    return runResolveSteps(this.arraySteps(exprs));
+  }
+
+  private *arraySteps(exprs: Expr[]): ResolveSteps<[Result, Expr[]]> {
     let result: Result = Result.Ok;
     const out: Expr[] = [];
     for (const e of exprs) {
-      const [r, resolved] = this.resolveExpr(e);
+      const [r, resolved] = (yield this.exprSteps(e)) as [Result, Expr];
       result = combine(result, r);
       out.push(resolved);
     }
@@ -1230,12 +1277,12 @@ class ResolveContext {
    * before the construct opens. Returned as a spread, so a carrier with none
    * gains no `params` key.
    */
-  private resolveEntryParams(
+  private *entryParamsSteps(
     e: { readonly params?: BlockParams },
     loc: Location,
-  ): [Result, { params?: BlockParams }] {
+  ): ResolveSteps<[Result, { params?: BlockParams }]> {
     if (e.params === undefined) return [Result.Ok, {}];
-    const [r, values] = this.resolveExprArray(e.params.values);
+    const [r, values] = (yield this.arraySteps(e.params.values)) as [Result, Expr[]];
     const types = e.params.types.map((vt) => this.resolveValueTypeRef(vt, loc));
     return [r, { params: { types, values } }];
   }
@@ -1391,4 +1438,29 @@ class ResolveContext {
 
 function combine(a: Result, b: Result): Result {
   return a === Result.Error || b === Result.Error ? Result.Error : Result.Ok;
+}
+
+// ---------------------------------------------------------------------------
+// Structured constructs, resolved without recursion (nesting option 2, 2026-11-30)
+// ---------------------------------------------------------------------------
+
+/** A resolution step: it yields the (unstarted) steps it needs resolved, and gets their result. */
+type ResolveSteps<R> = Generator<ResolveSteps<unknown>, R, unknown>;
+
+/** Runs `steps` and everything it yields on an explicit stack, not the host's. */
+function runResolveSteps<R>(steps: ResolveSteps<R>): R {
+  const open: ResolveSteps<unknown>[] = [steps];
+  let input: unknown;
+  for (;;) {
+    const top = open[open.length - 1]!;
+    const step = top.next(input);
+    if (step.done) {
+      open.pop();
+      if (open.length === 0) return step.value as R;
+      input = step.value;
+    } else {
+      open.push(step.value);
+      input = undefined;
+    }
+  }
 }

@@ -320,26 +320,30 @@ const CARRIER_KINDS: ReadonlySet<string> = new Set(['block', 'loop', 'if', 'try'
 function blockTypesIn(exprs: readonly unknown[]): BlockType[] {
   const out: BlockType[] = [];
   const seen = new Set<unknown>();
-  const visit = (node: unknown): void => {
-    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+  // Pre-order on an explicit stack (nesting option 2, 2026-11-30): a node's members are pushed
+  // in reverse, so they come off in order, and the headers are found in the recursion's order.
+  // Recursing, it held ~2,690 nested blocks on V8.
+  const work: unknown[] = [exprs];
+  while (work.length > 0) {
+    const node = work.pop();
+    if (node === null || typeof node !== 'object' || seen.has(node)) continue;
     seen.add(node);
-    if (Array.isArray(node)) {
-      for (const child of node) visit(child);
-      return;
+    const members: unknown[] = Array.isArray(node) ? node : [];
+    if (!Array.isArray(node)) {
+      const rec = node as Record<string, unknown>;
+      // 🔧 This keyed on a `blockType` FIELD. Stage (c2) removed it, and a missing
+      // key is not an error — the walk would have found nothing, silently, and let
+      // `(block (result (ref 1)))` in a one-type module through again. It asks a
+      // carrier for its header instead.
+      if (typeof rec['kind'] === 'string' && CARRIER_KINDS.has(rec['kind'])) {
+        out.push(blockTypeOf(node as BlockExpr));
+      }
+      for (const value of Object.values(rec)) {
+        if (value !== null && typeof value === 'object') members.push(value);
+      }
     }
-    const rec = node as Record<string, unknown>;
-    // 🔧 This keyed on a `blockType` FIELD. Stage (c2) removed it, and a missing
-    // key is not an error — the walk would have found nothing, silently, and let
-    // `(block (result (ref 1)))` in a one-type module through again. It asks a
-    // carrier for its header instead.
-    if (typeof rec['kind'] === 'string' && CARRIER_KINDS.has(rec['kind'])) {
-      out.push(blockTypeOf(node as BlockExpr));
-    }
-    for (const value of Object.values(rec)) {
-      if (value !== null && typeof value === 'object') visit(value);
-    }
-  };
-  visit(exprs);
+    for (let i = members.length - 1; i >= 0; i--) work.push(members[i]);
+  }
   return out;
 }
 

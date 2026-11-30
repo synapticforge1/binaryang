@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-11-30, nesting stages 1–2 (interpreter, visitor, type derivation) pushed on `fix/defects-gaps`
+Updated: 2026-11-30, nesting stages 1–4 (every stage ≥ 4,608 on Node 24) pushed on `fix/defects-gaps`
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -13,7 +13,7 @@ Updated: 2026-11-30, nesting stages 1–2 (interpreter, visitor, type derivation
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
-  50 / CL7, CL8; nesting stages 1–2 + visitor + type derivation (hardening.md); see open-work
+  50 / CL7, CL8; nesting stages 1–4, the traced tail too (hardening.md); see open-work
 - 2026-11-27: machine-only material pulled into cmem before the platform checks (hardening.md,
   `cmem/local/environment.md` § "What stays behind")
 - Bun runs with memory64 on; the Bun known-differences list is EMPTY; no test skips anywhere
@@ -30,15 +30,15 @@ Updated: 2026-11-30, nesting stages 1–2 (interpreter, visitor, type derivation
   --self-check); pending: four
 
 ## Next
-1. Nesting option 2 next: the WAT parser's folded blocks (848), `writeWasm`'s copy, the
-   shared walkers (stage 3); open-work 55 for the next release
+1. Nesting: recover the optimizer's speed (optimize-corpus 226 s, was ~165), then measure every
+   runtime, the browsers and more shapes before any limit raise; open-work 55 next release
 2. Workspace: C48's "shipped in 4.2.0" bullet committed and pushed there (277b3f0, 2026-11-27,
    owner-directed); C48 stays open for wasmtk. C49's answer 71fea74. C52 answered (2c9c272,
    owner-directed): D1's names intended, the encoding the key — open-work 55 for the next release
 
 ## Pushed
-- 2026-11-30: `fix/defects-gaps` pushed twice (letter H44: its own branch, read back each time):
-  b40e614ea, then the nesting stage 2 commit; `main` unchanged at 72fcae3e0. H44 answered.
+- 2026-11-30: `fix/defects-gaps` pushed three times (letter H44: its own branch, read back each time):
+  b40e614ea, 7d8236404 (stage 2), then the tail; `main` unchanged at 72fcae3e0. H44 answered.
 - 2026-11-27: local branches cleaned on the owner's rule (working-rules § Git): 58 merged ones
   deleted, none unmerged, so no `wip/` branch; only `main` is local. Remote branches untouched.
 - 2026-11-27: `main` at ff1178746 (the 4.2.0 record, run 46089585871 green: not a release);

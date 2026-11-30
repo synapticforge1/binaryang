@@ -269,7 +269,30 @@ function _threadJumps<T extends Expression & { children: Expression[] }>(e: T): 
  * name from `tail` first, so a shadowed outer label is never matched. Only valueless,
  * unconditional branches go. A node is rebuilt only when something under it changed.
  */
-function _dropFlowingBrs(e: Expression, tail: ReadonlySet<string>): Expression {
+function _dropFlowingBrs(root: Expression, tail: ReadonlySet<string>): Expression {
+  // On an explicit stack (nesting option 2, 2026-11-30): each step yields a child with the
+  // labels its end reaches, and gets it back rewritten. Recursing, it held ~1,970 levels of
+  // operand chain on V8 at -O2 and above.
+  const open: FlowSteps[] = [flowSteps(root, tail)];
+  let input: Expression | undefined;
+  for (;;) {
+    const top = open[open.length - 1]!;
+    const step = top.next(input!);
+    if (step.done) {
+      open.pop();
+      if (open.length === 0) return step.value;
+      input = step.value;
+    } else {
+      open.push(flowSteps(step.value[0], step.value[1]));
+      input = undefined;
+    }
+  }
+}
+
+/** One node's rewrite: it yields `[child, tail]` for each child to rewrite, and gets it back. */
+type FlowSteps = Generator<[Expression, ReadonlySet<string>], Expression, Expression>;
+
+function* flowSteps(e: Expression, tail: ReadonlySet<string>): FlowSteps {
   const own = (label: string, add: boolean): Set<string> => {
     const s = new Set(tail);
     if (label !== '') {
@@ -278,18 +301,22 @@ function _dropFlowingBrs(e: Expression, tail: ReadonlySet<string>): Expression {
     }
     return s;
   };
-  const list = (children: readonly Expression[], reached: ReadonlySet<string>) => {
+  const list = function* (
+    children: readonly Expression[],
+    reached: ReadonlySet<string>,
+  ): Generator<[Expression, ReadonlySet<string>], Expression[] | null, Expression> {
     // 🔧 A branch also DISCARDS what earlier statements left on the stack; falling through keeps
     // it for the `end` (spec `unwind.wast`: `(i32.const 3) (block (i64.const 1) (br 1))`, invalid
     // at -O2 once the `br` went — found by the gate's spec-behaviour). So a list counts as
     // reaching an end only when everything before its last statement leaves nothing.
     const end = children.slice(0, -1).every((c) => c.type === None) ? reached : _NONE;
     let changed = false;
-    const out = children.map((c, i) => {
-      const d = _dropFlowingBrs(c, i === children.length - 1 ? end : _NONE);
+    const out: Expression[] = [];
+    for (const [i, c] of children.entries()) {
+      const d = yield [c, i === children.length - 1 ? end : _NONE];
       if (d !== c) changed = true;
-      return d;
-    });
+      out.push(d);
+    }
     // The list's end flows to every label in `end`. What a branch there would do, falling
     // through does: a `br` to one goes; a `br_if` to one keeps only its condition; and
     // `(br_if $a x) (br $b)` with `$a` in `end` is `(br_if $b (i32.eqz x))`.
@@ -324,19 +351,19 @@ function _dropFlowingBrs(e: Expression, tail: ReadonlySet<string>): Expression {
   };
   switch (e.kind) {
     case ExpressionKind.Region: {
-      const out = list(e.children, tail);
+      const out = yield* list(e.children, tail);
       return out === null ? e : { ...e, children: out };
     }
     case ExpressionKind.Block: {
       const end = e.type === None && blockParamsOf(e) === undefined ? own(e.label, true) : _NONE;
-      const out = list(e.children, end);
+      const out = yield* list(e.children, end);
       return out === null ? e : { ...e, children: out };
     }
     case ExpressionKind.If: {
       const end = e.type === None ? own(e.label, true) : _NONE;
-      const ifTrue = list(e.ifTrue.children, end);
-      const ifFalse = e.ifFalse === null ? null : list(e.ifFalse.children, end);
-      const condition = _dropFlowingBrs(e.condition, _NONE);
+      const ifTrue = yield* list(e.ifTrue.children, end);
+      const ifFalse = e.ifFalse === null ? null : (yield* list(e.ifFalse.children, end));
+      const condition = yield [e.condition, _NONE];
       if (ifTrue === null && ifFalse === null && condition === e.condition) return e;
       return {
         ...e,
@@ -348,17 +375,24 @@ function _dropFlowingBrs(e: Expression, tail: ReadonlySet<string>): Expression {
       };
     }
     case ExpressionKind.Loop: {
-      const out = list(e.body.children, e.type === None ? own(e.label, false) : _NONE);
+      const out = yield* list(e.body.children, e.type === None ? own(e.label, false) : _NONE);
       return out === null ? e : { ...e, body: { ...e.body, children: out } };
     }
     default: {
-      let changed = false;
-      const r = mapChildrenShallow(e, (c) => {
-        const d = _dropFlowingBrs(c, _NONE);
-        if (d !== c) changed = true;
-        return d;
+      const kids: Expression[] = [];
+      mapChildrenShallow(e, (c) => {
+        kids.push(c);
+        return c;
       });
-      return changed ? r : e;
+      const done: Expression[] = [];
+      let changed = false;
+      for (const c of kids) {
+        const d = yield [c, _NONE];
+        if (d !== c) changed = true;
+        done.push(d);
+      }
+      let j = 0;
+      return changed ? mapChildrenShallow(e, () => done[j++]!) : e;
     }
   }
 }

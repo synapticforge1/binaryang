@@ -71,7 +71,33 @@ registerPass(DCEPass);
 // Implementation
 // ---------------------------------------------------------------------------
 
-function eliminateDeadCode(expr: Expression, targets: Set<string>): Expression {
+/**
+ * Runs DCE's steps on an explicit stack (nesting option 2, 2026-11-30): each `yield c` asks for
+ * `c` with its dead code removed, and gets it. Recursing, DCE held ~2,240 levels of operand
+ * chain on V8 at -O1.
+ */
+function runDead<R>(steps: Generator<Expression, R, Expression>, targets: Set<string>): R {
+  const open: Generator<Expression, unknown, Expression>[] = [steps];
+  let input: Expression | undefined;
+  for (;;) {
+    const top = open[open.length - 1]!;
+    const step = top.next(input!);
+    if (step.done) {
+      open.pop();
+      if (open.length === 0) return step.value as R;
+      input = step.value as Expression;
+    } else {
+      open.push(deadSteps(step.value, targets));
+      input = undefined;
+    }
+  }
+}
+
+/** Dead code removed from one node: each child it needs cleaned is yielded. */
+function* deadSteps(
+  expr: Expression,
+  targets: Set<string>,
+): Generator<Expression, Expression, Expression> {
   switch (expr.kind) {
     // ⚠️ Region and Block are the same operation on the same field. Region MUST
     // be listed: every loop / if / try / function body is one, and before
@@ -81,40 +107,48 @@ function eliminateDeadCode(expr: Expression, targets: Set<string>): Expression {
     // would have said so.
     case ExpressionKind.Block:
     case ExpressionKind.Region:
-      return eliminateDeadList(expr, targets);
+      return yield* deadListSteps(expr, targets);
 
-    case ExpressionKind.If:
-      return {
-        ...expr,
-        condition: eliminateDeadCode(expr.condition, targets),
-        ifTrue: eliminateDeadList(expr.ifTrue, targets),
-        ifFalse: expr.ifFalse ? eliminateDeadList(expr.ifFalse, targets) : null,
-      };
+    case ExpressionKind.If: {
+      const condition = yield expr.condition;
+      const ifTrue = yield* deadListSteps(expr.ifTrue, targets);
+      const ifFalse = expr.ifFalse ? yield* deadListSteps(expr.ifFalse, targets) : null;
+      return { ...expr, condition, ifTrue, ifFalse };
+    }
 
     case ExpressionKind.Loop:
-      return { ...expr, body: eliminateDeadList(expr.body, targets) };
+      return { ...expr, body: yield* deadListSteps(expr.body, targets) };
 
-    case ExpressionKind.Try:
-      return {
-        ...expr,
-        body: eliminateDeadList(expr.body, targets),
-        catches: expr.catches.map((c) => ({ ...c, body: eliminateDeadList(c.body, targets) })),
-      };
+    case ExpressionKind.Try: {
+      const body = yield* deadListSteps(expr.body, targets);
+      const catches = [];
+      for (const c of expr.catches) {
+        catches.push({ ...c, body: yield* deadListSteps(c.body, targets) });
+      }
+      return { ...expr, body, catches };
+    }
 
     case ExpressionKind.TryTable:
-      return { ...expr, body: eliminateDeadList(expr.body, targets) };
+      return { ...expr, body: yield* deadListSteps(expr.body, targets) };
 
     default: {
       // A block can be an OPERAND — `(local.tee (block …))`, as stack code read back often is —
       // and its dead code is as dead there (open-work 31: zig-debug's had stayed). Rebuilt only
       // when a child changed.
-      let changed = false;
-      const rebuilt = mapChildrenShallow(expr, (c) => {
-        const d = eliminateDeadCode(c, targets);
-        if (d !== c) changed = true;
-        return d;
+      const kids: Expression[] = [];
+      mapChildrenShallow(expr, (c) => {
+        kids.push(c);
+        return c;
       });
-      return changed ? rebuilt : expr;
+      const done: Expression[] = [];
+      let changed = false;
+      for (const c of kids) {
+        const d = yield c;
+        if (d !== c) changed = true;
+        done.push(d);
+      }
+      let j = 0;
+      return changed ? mapChildrenShallow(expr, () => done[j++]!) : expr;
     }
   }
 }
@@ -125,47 +159,80 @@ function eliminateDeadCode(expr: Expression, targets: Set<string>): Expression {
  * out. Only the kinds {@link neverFallsThrough} names make the stack after them polymorphic, so a
  * tail after one of these is replaced, not only cut.
  */
-function endsUnreached(e: Expression, targets: Set<string>): boolean {
+function endsUnreached(root: Expression, targets: Set<string>): boolean {
+  // On an explicit stack (nesting option 2, 2026-11-30): each node's question is a generator
+  // that yields a node it needs `terminates` of and is resumed with the answer — the same
+  // short-circuits as the recursion, which held ~1,660 nested blocks on V8 at -O1.
+  const open: Generator<Expression, boolean, boolean>[] = [endsSteps(root, targets)];
+  let answer = false;
+  for (;;) {
+    const top = open[open.length - 1]!;
+    const step = top.next(answer);
+    if (step.done) {
+      open.pop();
+      if (open.length === 0) return step.value;
+      answer = step.value;
+    } else if (neverFallsThrough(step.value)) {
+      answer = true; // `terminates`, at once
+    } else {
+      open.push(endsSteps(step.value, targets));
+      answer = false; // unused: a fresh generator ignores its first `next`
+    }
+  }
+}
+
+/** {@link endsUnreached}'s question for one node: each `yield c` asks whether `c` terminates. */
+function* endsSteps(e: Expression, targets: Set<string>): Generator<Expression, boolean, boolean> {
   const targeted = (label: string) => label !== '' && targets.has(label);
   switch (e.kind) {
     case ExpressionKind.Block:
-      return !targeted(e.label) && listEndsUnreached(e.children, targets);
+      return !targeted(e.label) && (yield* listSteps(e.children));
     case ExpressionKind.Region:
-      return listEndsUnreached(e.children, targets);
+      return yield* listSteps(e.children);
     case ExpressionKind.Loop:
-      return listEndsUnreached(e.body.children, targets);
+      return yield* listSteps(e.body.children);
     case ExpressionKind.If:
-      return terminates(e.condition, targets) ||
+      return (yield e.condition) ||
         (e.ifFalse !== null && !targeted(e.label) &&
-          listEndsUnreached(e.ifTrue.children, targets) &&
-          listEndsUnreached(e.ifFalse.children, targets));
-    case ExpressionKind.Try:
+          (yield* listSteps(e.ifTrue.children)) &&
+          (yield* listSteps(e.ifFalse.children)));
+    case ExpressionKind.Try: {
       // A delegating `try` has no handler of its own: its body is the only way to its `end`.
-      return !targeted(e.label) && listEndsUnreached(e.body.children, targets) &&
-        (e.delegate !== undefined ||
-          e.catches.every((c) => listEndsUnreached(c.body.children, targets)));
+      if (targeted(e.label) || !(yield* listSteps(e.body.children))) return false;
+      if (e.delegate !== undefined) return true;
+      for (const c of e.catches) if (!(yield* listSteps(c.body.children))) return false;
+      return true;
+    }
     case ExpressionKind.TryTable:
       // A catch goes to its own destination, which `targets` holds when it is this label.
-      return !targeted(e.label) && listEndsUnreached(e.body.children, targets);
+      return !targeted(e.label) && (yield* listSteps(e.body.children));
     default:
       return false;
   }
 }
 
-const terminates = (e: Expression, targets: Set<string>): boolean =>
-  neverFallsThrough(e) || endsUnreached(e, targets);
-
-const listEndsUnreached = (children: readonly Expression[], targets: Set<string>): boolean =>
-  children.some((c) => terminates(c, targets));
+/** Whether some instruction of `children` terminates — asked one at a time, stopping at a yes. */
+function* listSteps(children: readonly Expression[]): Generator<Expression, boolean, boolean> {
+  for (const c of children) if (yield c) return true;
+  return false;
+}
 
 function eliminateDeadList<T extends BlockExpr | RegionExpr>(block: T, targets: Set<string>): T {
+  return runDead(deadListSteps(block, targets), targets);
+}
+
+/** {@link eliminateDeadList} as steps: each child it needs cleaned is yielded. */
+function* deadListSteps<T extends BlockExpr | RegionExpr>(
+  block: T,
+  targets: Set<string>,
+): Generator<Expression, T, Expression> {
   const newChildren: Expression[] = [];
   let trimmed = false;
   for (let i = 0; i < block.children.length; i++) {
     // Recurse before deciding the tail — a child may contain inner dead code
     // (e.g. unreachable buried in a Try body) without itself being typed
     // unreachable, but we still want to clean inside it.
-    const processed = eliminateDeadCode(block.children[i]!, targets); // bounded by the loop header
+    const processed = yield block.children[i]!; // cleaned on the driver's stack
     newChildren.push(processed);
     if (i === block.children.length - 1) break;
     // 🔧 This asked whether the child's TYPE is unreachable. A node with an
@@ -184,7 +251,7 @@ function eliminateDeadList<T extends BlockExpr | RegionExpr>(block: T, targets: 
       // terminator stands for the tail. When the tail already starts with one, it is kept.
       const next = block.children[i + 1]!;
       if (neverFallsThrough(next)) {
-        newChildren.push(eliminateDeadCode(next, targets));
+        newChildren.push(yield next);
         trimmed = i + 2 < block.children.length;
       } else {
         newChildren.push(makeUnreachable());

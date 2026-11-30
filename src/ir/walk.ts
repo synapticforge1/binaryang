@@ -61,11 +61,58 @@ export function mapExpression(
   expr: Expression,
   fn: (e: Expression) => Expression,
 ): Expression {
-  const mapped = fn(_mapChildren(expr, (c) => mapExpression(c, fn)));
-  // A region in gives a region out — `fn.body = mapExpression(fn.body, …)` is
-  // the commonest line in the passes, and `fn` may legitimately replace the
-  // region itself (DCE turns an unreachable one into `unreachable`).
-  return expr.kind === ExpressionKind.Region ? asRegion(mapped) : mapped;
+  if (mapDepth >= MAP_RECURSION_LIMIT) return mapIteratively(expr, fn);
+  mapDepth++;
+  try {
+    const mapped = fn(_mapChildren(expr, (c) => mapExpression(c, fn)));
+    // A region in gives a region out — `fn.body = mapExpression(fn.body, …)` is
+    // the commonest line in the passes, and `fn` may legitimately replace the
+    // region itself (DCE turns an unreachable one into `unreachable`).
+    return expr.kind === ExpressionKind.Region ? asRegion(mapped) : mapped;
+  } finally {
+    mapDepth--;
+  }
+}
+
+/**
+ * How many {@link mapExpression} calls are open. Past {@link MAP_RECURSION_LIMIT} the rest of a
+ * subtree is mapped by {@link mapIteratively} (nesting option 2, stage 3, 2026-11-30): ordinary
+ * trees keep the plain recursion, and only a deep one pays for the explicit stack.
+ */
+let mapDepth = 0;
+const MAP_RECURSION_LIMIT = 200;
+
+/**
+ * {@link mapExpression} on an explicit stack: the same calls of `fn`, in the same order —
+ * bottom-up, each node's children in `_mapChildren`'s own order, which is learnt by running it
+ * with a callback that only records (so no second list of child slots can drift from it).
+ */
+function mapIteratively(root: Expression, fn: (e: Expression) => Expression): Expression {
+  const kidsOf = (e: Expression): Expression[] => {
+    const kids: Expression[] = [];
+    _mapChildren(e, (c) => {
+      kids.push(c);
+      return c;
+    });
+    return kids;
+  };
+  type Frame = { e: Expression; kids: Expression[]; out: Expression[]; i: number };
+  const stack: Frame[] = [{ e: root, kids: kidsOf(root), out: [], i: 0 }];
+  for (;;) {
+    const top = stack[stack.length - 1]!;
+    if (top.i < top.kids.length) {
+      const c = top.kids[top.i++]!;
+      stack.push({ e: c, kids: kidsOf(c), out: [], i: 0 });
+      continue;
+    }
+    stack.pop();
+    let j = 0;
+    const done = fn(_mapChildren(top.e, () => top.out[j++]!));
+    const mapped = top.e.kind === ExpressionKind.Region ? asRegion(done) : done;
+    const parent = stack[stack.length - 1];
+    if (parent === undefined) return mapped;
+    parent.out.push(mapped);
+  }
 }
 
 // ---------------------------------------------------------------------------
@@ -183,8 +230,17 @@ export function walkExpression(
   expr: Expression,
   visitor: (e: Expression) => void,
 ): void {
-  visitor(expr);
-  _visitChildren(expr, (child) => walkExpression(child, visitor));
+  // On an explicit stack (nesting option 2, stage 3, 2026-11-30): the same pre-order — a node,
+  // then each child's whole subtree in `_visitChildren`'s order — with no host frame per level.
+  const stack: Expression[] = [expr];
+  const kids: Expression[] = [];
+  while (stack.length > 0) {
+    const e = stack.pop()!;
+    visitor(e);
+    kids.length = 0;
+    _visitChildren(e, (child) => kids.push(child));
+    for (let i = kids.length - 1; i >= 0; i--) stack.push(kids[i]!);
+  }
 }
 
 /**

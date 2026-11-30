@@ -9,7 +9,8 @@
  * stack (a RangeError, or the stage's own "too deeply nested" report); or `error <message>`.
  *
  * Usage: <runtime> scripts/nesting/probe.ts <root> <stage> <shape> <depth>
- * Stages: wat2wasm, read, validate, wasm2wat, prepare, write, interp, opt. Shapes: chain, blocks.
+ * Stages: wat2wasm, read, validate, wasm2wat, prepare, write, interp, opt (-O1), opt2, opt3, opts,
+ * optz. Shapes: chain, blocks.
  */
 
 import process from 'node:process';
@@ -66,6 +67,15 @@ function probeText(): string {
   return `(module (func (export "f") (result i32) ${inner}))`;
 }
 
+/** Each optimizer stage's `-O` level, as `wasm-opt` sets them. */
+const OPT_LEVELS: Record<string, [number, number]> = {
+  opt: [1, 0],
+  opt2: [2, 0],
+  opt3: [3, 0],
+  opts: [2, 1],
+  optz: [2, 2],
+};
+
 const DEEP_WORDS = /too deep|nest|stack|recursion/i;
 type WithErrors = { errors: readonly { message?: string }[] };
 const problems = (r: WithErrors): string | undefined =>
@@ -119,12 +129,17 @@ async function run(): Promise<string | undefined> {
       const want = shape === 'chain' ? depth : 0;
       return shown.includes(`"value":${want}}`) ? undefined : `interp: ${shown.slice(0, 160)}`;
     }
-    case 'opt': {
+    case 'opt':
+    case 'opt2':
+    case 'opt3':
+    case 'opts':
+    case 'optz': {
       const { readForPasses } = await import(`${src}/ir/prepare.ts`);
       const { writeWasm } = await import(`${src}/ir/write-wasm.ts`);
       const { PassRunner } = await import(`${src}/passes/index.ts`);
       const m = readForPasses(probeBinary(shape, depth));
-      new PassRunner(m, { optimizeLevel: 1, shrinkLevel: 0 }).addDefaultOptimizationPasses().run();
+      const [optimizeLevel, shrinkLevel] = OPT_LEVELS[stage]!;
+      new PassRunner(m, { optimizeLevel, shrinkLevel }).addDefaultOptimizationPasses().run();
       writeWasm(m);
       return undefined;
     }

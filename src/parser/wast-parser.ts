@@ -1934,7 +1934,7 @@ export class WastParser {
    * instruction after it is an error, not a silent drop: a mark that
    * vanished is an address that would not move.
    */
-  private parseRelocInstr(ctx: ExprCtx): Result {
+  private *parseRelocInstrSteps(ctx: ExprCtx): ParseSteps<Result> {
     const loc = this.loc();
     const mark = this.parseRelocMark();
     if (mark === null) return Result.Error;
@@ -1944,7 +1944,7 @@ export class WastParser {
     };
     if (!this.peekIsInstr()) return misplaced();
     const before = ctx.stack.length;
-    const r = this.parseOneInstr(ctx);
+    const r = (yield this.parseOneInstrSteps(ctx)) as Result;
     if (r !== Result.Ok) return r;
     const top = ctx.stack[ctx.stack.length - 1];
     if (
@@ -3971,13 +3971,17 @@ export class WastParser {
 
   /** Parse a list of instructions into `outExprs`, handling both forms. */
   private parseInstrList(ctx: ExprCtx): Result {
+    return runParseSteps(this.parseInstrListSteps(ctx));
+  }
+
+  private *parseInstrListSteps(ctx: ExprCtx): ParseSteps<Result> {
     while (true) {
       if (this.peekIsInstr()) {
-        if (this.parseOneInstr(ctx) !== Result.Ok) break;
+        if (((yield this.parseOneInstrSteps(ctx)) as Result) !== Result.Ok) break;
       } else if (this.peekIsCodeMetadata()) {
         if (this.parseCodeMetadataAnnotation(ctx) !== Result.Ok) break;
       } else if (this.peekIsRelocInstr()) {
-        if (this.parseRelocInstr(ctx) !== Result.Ok) break;
+        if (((yield this.parseRelocInstrSteps(ctx)) as Result) !== Result.Ok) break;
       } else {
         break;
       }
@@ -4053,24 +4057,32 @@ export class WastParser {
 
   /** Convenience: parse instructions into a flat expr array (flushes stack). */
   parseInstrListInto(outExprs: Expr[]): void {
+    return runParseSteps(this.parseInstrListIntoSteps(outExprs));
+  }
+
+  private *parseInstrListIntoSteps(outExprs: Expr[]): ParseSteps<void> {
     const ctx = newCtx();
-    this.parseInstrList(ctx);
+    (yield this.parseInstrListSteps(ctx)) as Result;
     flushStack(ctx);
     pushAll(outExprs, ctx.stmts);
   }
 
   private parseOneInstr(ctx: ExprCtx): Result {
-    if (this.peekIsRelocAnnotation()) return this.parseRelocInstr(ctx);
+    return runParseSteps(this.parseOneInstrSteps(ctx));
+  }
+
+  private *parseOneInstrSteps(ctx: ExprCtx): ParseSteps<Result> {
+    if (this.peekIsRelocAnnotation()) return ((yield this.parseRelocInstrSteps(ctx)) as Result);
     if (this.peek() === TokenType.Lpar) {
       // folded expression
       const next = this.peek(1);
       if (isPlainInstr(next) || isBlockInstr(next)) {
-        return this.parseFoldedInstr(ctx);
+        return ((yield this.parseFoldedInstrSteps(ctx)) as Result);
       }
       return Result.Error;
     }
     if (isBlockInstr(this.peek())) {
-      return this.parseLinearBlockInstr(ctx);
+      return ((yield this.parseLinearBlockInstrSteps(ctx)) as Result);
     }
     if (isPlainInstr(this.peek())) {
       return this.parseLinearPlainInstr(ctx);
@@ -4095,13 +4107,13 @@ export class WastParser {
   // Folded instruction parsing
   // -------------------------------------------------------------------------
 
-  private parseFoldedInstr(ctx: ExprCtx): Result {
+  private *parseFoldedInstrSteps(ctx: ExprCtx): ParseSteps<Result> {
     this.drop(); // consume '('
     const loc = this.loc();
     const tt = this.peek();
 
     if (isBlockInstr(tt)) {
-      return this.parseFoldedBlockInstr(ctx);
+      return ((yield this.parseFoldedBlockInstrSteps(ctx)) as Result);
     }
 
     // Folded plain instruction.
@@ -4151,8 +4163,8 @@ export class WastParser {
       this.peekIsRelocInstr()
     ) {
       // A `(@reloc data)` among the children marks the child after it.
-      if (this.peekIsRelocInstr()) this.parseRelocInstr(innerCtx);
-      else this.parseOneInstr(innerCtx);
+      if (this.peekIsRelocInstr()) (yield this.parseRelocInstrSteps(innerCtx)) as Result;
+      else (yield this.parseOneInstrSteps(innerCtx)) as Result;
       inner++;
     }
     // 🔧 Collected WITH their `pop`s: among an instruction's folded children a
@@ -4249,7 +4261,7 @@ export class WastParser {
     return Result.Ok;
   }
 
-  private parseFoldedBlockInstr(ctx: ExprCtx): Result {
+  private *parseFoldedBlockInstrSteps(ctx: ExprCtx): ParseSteps<Result> {
     const loc = this.loc();
     const tt = this.peek();
     this.drop();
@@ -4261,7 +4273,7 @@ export class WastParser {
 
       const bodyCtx = newCtx();
       this.enterLabel(label, blockType, tt === TokenType.Loop);
-      this.parseInstrList(bodyCtx);
+      (yield this.parseInstrListSteps(bodyCtx)) as Result;
       this.leaveLabel();
       flushStack(bodyCtx);
 
@@ -4309,7 +4321,7 @@ export class WastParser {
         (isPlainInstr(this.peek(1)) || isBlockInstr(this.peek(1)))
       ) {
         const before = this.pos;
-        this.parseFoldedInstr(condCtx);
+        (yield this.parseFoldedInstrSteps(condCtx)) as Result;
         if (this.pos === before) break; // nothing consumed — do not spin
         inner++;
       }
@@ -4337,16 +4349,16 @@ export class WastParser {
       this.enterLabel(label, blockType, false);
       const ifTrue: Expr[] = [];
       if (this.matchLpar(TokenType.Then)) {
-        this.parseInstrListInto(ifTrue);
+        yield this.parseInstrListIntoSteps(ifTrue);
         this.expect(TokenType.Rpar);
       } else {
-        this.parseInstrListInto(ifTrue);
+        yield this.parseInstrListIntoSteps(ifTrue);
       }
 
       // else branch
       const ifFalse: Expr[] = [];
       if (this.matchLpar(TokenType.Else)) {
-        this.parseInstrListInto(ifFalse);
+        yield this.parseInstrListIntoSteps(ifFalse);
         this.expect(TokenType.Rpar);
       }
       this.leaveLabel();
@@ -4394,7 +4406,7 @@ export class WastParser {
       }
       const bodyCtx = newCtx();
       this.enterLabel(label, blockType, false);
-      this.parseInstrList(bodyCtx);
+      (yield this.parseInstrListSteps(bodyCtx)) as Result;
       this.leaveLabel();
       flushStack(bodyCtx);
       this.expect(TokenType.Rpar);
@@ -4466,19 +4478,19 @@ export class WastParser {
         if (sub.tokenType === TokenType.Do) {
           if (sawDo) this.error(subLoc, 'multiple do clauses not allowed');
           sawDo = true;
-          this.parseInstrList(bodyCtx);
+          (yield this.parseInstrListSteps(bodyCtx)) as Result;
         } else if (sub.tokenType === TokenType.Catch) {
           // `(catch $tag handler...)` — tag-typed handler.
           const tag = this.parseVar() ?? varIndex(0);
           const handler: Expr[] = [];
-          this.parseInstrListInto(handler);
+          yield this.parseInstrListIntoSteps(handler);
           catches.push({ loc: subLoc, tag, isRef: false, body: region(handler, subLoc) });
         } else if (sub.tokenType === TokenType.CatchAll) {
           // `(catch_all handler...)` — matches any tag, no params.
           if (sawCatchAll) this.error(subLoc, 'multiple catch_all clauses not allowed');
           sawCatchAll = true;
           const handler: Expr[] = [];
-          this.parseInstrListInto(handler);
+          yield this.parseInstrListIntoSteps(handler);
           catches.push({ loc: subLoc, isRef: false, body: region(handler, subLoc) });
         } else {
           // `(delegate $target)` — re-raise to an outer try; no body.
@@ -4603,7 +4615,7 @@ export class WastParser {
     }
   }
 
-  private parseLinearBlockInstr(ctx: ExprCtx): Result {
+  private *parseLinearBlockInstrSteps(ctx: ExprCtx): ParseSteps<Result> {
     const loc = this.loc();
     const tt = this.peek();
     this.drop();
@@ -4614,7 +4626,7 @@ export class WastParser {
       const params = this.takeEntryParams(ctx, blockType, loc);
       const bodyCtx = newCtx();
       this.enterLabel(label, blockType, tt === TokenType.Loop);
-      this.parseInstrList(bodyCtx);
+      (yield this.parseInstrListSteps(bodyCtx)) as Result;
       this.leaveLabel();
       this.expect(TokenType.End);
       this.matchClosingLabel(label);
@@ -4653,7 +4665,7 @@ export class WastParser {
       const ifTrue: Expr[] = [];
       const then_Ctx = newCtx();
       this.enterLabel(label, blockType, false);
-      this.parseInstrList(then_Ctx);
+      (yield this.parseInstrListSteps(then_Ctx)) as Result;
 
       const ifFalse: Expr[] = [];
       if (this.match(TokenType.Else)) {
@@ -4661,7 +4673,7 @@ export class WastParser {
         flushStack(then_Ctx);
         pushAll(ifTrue, then_Ctx.stmts);
         const else_Ctx = newCtx();
-        this.parseInstrList(else_Ctx);
+        (yield this.parseInstrListSteps(else_Ctx)) as Result;
         flushStack(else_Ctx);
         pushAll(ifFalse, else_Ctx.stmts);
       } else {
@@ -4708,7 +4720,7 @@ export class WastParser {
       const params = this.takeEntryParams(ctx, blockType, loc);
       const bodyCtx = newCtx();
       this.enterLabel(label, blockType, false);
-      this.parseInstrList(bodyCtx);
+      (yield this.parseInstrListSteps(bodyCtx)) as Result;
       flushStack(bodyCtx);
       const catches: Catch[] = [];
       let delegate: Var | undefined;
@@ -4724,12 +4736,12 @@ export class WastParser {
         const handler: Expr[] = [];
         if (isCatch) {
           const tag = this.parseVar() ?? varIndex(0);
-          this.parseInstrListInto(handler);
+          yield this.parseInstrListIntoSteps(handler);
           catches.push({ loc: cLoc, tag, isRef: false, body: region(handler, cLoc) });
         } else {
           if (sawCatchAll) this.error(cLoc, 'multiple catch_all clauses not allowed');
           sawCatchAll = true;
-          this.parseInstrListInto(handler);
+          yield this.parseInstrListIntoSteps(handler);
           catches.push({ loc: cLoc, isRef: false, body: region(handler, cLoc) });
         }
       }
@@ -4795,7 +4807,7 @@ export class WastParser {
       }
       const bodyCtx = newCtx();
       this.enterLabel(label, blockType, false);
-      this.parseInstrList(bodyCtx);
+      (yield this.parseInstrListSteps(bodyCtx)) as Result;
       this.leaveLabel();
       flushStack(bodyCtx);
       this.expect(TokenType.End);
@@ -7434,4 +7446,37 @@ export function parseWastScript(src: LexerSource | string): ParseWastResult {
     () => ({ filename: '', commands: [] }),
   );
   return { script, errors };
+}
+
+// ---------------------------------------------------------------------------
+// The instruction-parsing cycle, run without recursion (nesting option 2, 2026-11-30)
+// ---------------------------------------------------------------------------
+
+/**
+ * A parse step: a method of the instruction cycle as a generator. It yields the (unstarted)
+ * steps of a method it calls and is resumed with that method's result.
+ */
+type ParseSteps<R> = Generator<ParseSteps<unknown>, R, unknown>;
+
+/**
+ * Runs `steps` and every method it calls on an explicit stack, not the host's: the folded and
+ * linear block parsers called each other through the instruction list, one host frame each,
+ * and `wat2wasm` gave up at ~850 nested folded blocks on V8 — the lowest ceiling once the reader,
+ * visitor and interpreter were iterative.
+ */
+function runParseSteps<R>(steps: ParseSteps<R>): R {
+  const open: ParseSteps<unknown>[] = [steps];
+  let input: unknown;
+  for (;;) {
+    const top = open[open.length - 1]!;
+    const step = top.next(input);
+    if (step.done) {
+      open.pop();
+      if (open.length === 0) return step.value as R;
+      input = step.value;
+    } else {
+      open.push(step.value);
+      input = undefined;
+    }
+  }
 }

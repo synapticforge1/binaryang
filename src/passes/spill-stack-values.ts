@@ -108,38 +108,55 @@ import { pushAll } from '../core/arrays.ts';
 /** Every sequence of instructions in `e`'s subtree, each with its own stack. */
 function regionsIn(e: Expression): { children: readonly Expression[] }[] {
   const out: { children: readonly Expression[] }[] = [];
-  const add = (holder: { children: readonly Expression[] }): void => {
-    out.push(holder);
-    for (const c of holder.children) walk(c);
+  // On an explicit stack of tasks (nesting option 2, 2026-11-30): a region is recorded, then its
+  // instructions walked; a node's regions, then its operands. Each node's tasks are pushed in
+  // reverse, so they run in that order and `out` lists the regions as the recursion did, which
+  // held ~2,550 nested blocks on V8 at -O1.
+  type Task = { add: { children: readonly Expression[] } } | { walk: Expression };
+  const tasks: Task[] = [{ walk: e }];
+  const schedule = (list: Task[]) => {
+    for (let i = list.length - 1; i >= 0; i--) tasks.push(list[i]!);
   };
-  const walk = (n: Expression): void => {
+  while (tasks.length > 0) {
+    const t = tasks.pop()!;
+    if ('add' in t) {
+      out.push(t.add);
+      schedule(t.add.children.map((c) => ({ walk: c })));
+      continue;
+    }
+    const n = t.walk;
+    const next: Task[] = [];
+    let operands = true;
     switch (n.kind) {
       case ExpressionKind.Region: // a function body, or one reached on its own
-        add(n as RegionExpr);
-        return;
+        next.push({ add: n as RegionExpr });
+        operands = false;
+        break;
       case ExpressionKind.Block:
-        add(n);
-        return;
+        next.push({ add: n });
+        operands = false;
+        break;
       case ExpressionKind.Loop:
       case ExpressionKind.TryTable:
-        add(n.body);
-        return;
+        next.push({ add: n.body });
+        operands = false;
+        break;
       case ExpressionKind.If: {
-        add((n as IfExpr).ifTrue);
-        if ((n as IfExpr).ifFalse !== null) add((n as IfExpr).ifFalse!);
+        next.push({ add: (n as IfExpr).ifTrue });
+        if ((n as IfExpr).ifFalse !== null) next.push({ add: (n as IfExpr).ifFalse! });
         break; // the condition and the parameters belong to the enclosing stack
       }
       case ExpressionKind.Try:
-        add(n.body);
-        for (const c of n.catches) add(c.body);
+        next.push({ add: n.body });
+        for (const c of n.catches) next.push({ add: c.body });
         break;
       default:
         break;
     }
     // Operands can hold carriers of their own: `(i32.add (block …) …)`.
-    for (const c of operandsIn(n)) walk(c);
-  };
-  walk(e);
+    if (operands) { for (const c of operandsIn(n)) next.push({ walk: c }); }
+    schedule(next);
+  }
   return out;
 }
 
@@ -458,8 +475,17 @@ function holdsStackValue(e: Expression): boolean {
     if (n.kind === ExpressionKind.Pop) found = true;
   });
   if (found) return true;
-  const neverReturns = (n: Expression): boolean =>
-    operandsIn(n).some((o) => typeOf(o) === Unreachable || neverReturns(o));
+  // Some operand anywhere under `n` is typed unreachable — asked of a worklist, not the host stack
+  // (nesting option 2, 2026-11-30: recursing, it held ~2,660 levels of operand chain at -O3).
+  const neverReturns = (n: Expression): boolean => {
+    const work = operandsIn(n);
+    while (work.length > 0) {
+      const o = work.pop()!;
+      if (typeOf(o) === Unreachable) return true;
+      pushAll(work, operandsIn(o));
+    }
+    return false;
+  };
   for (const region of regionsIn(e)) {
     const c = region.children;
     for (let i = 0; i < c.length - 1; i++) if (producedCount(c[i]!) > 0) return true;

@@ -148,10 +148,18 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   likewise (`emitGen`). Byte baseline identical.
 - **After stages 1–2 + visitor + derive (Node 24):** `read`, `interp` ≥ 65,536 (both shapes);
   `validate` 2,688 / 7,040; `wasm2wat` 1,312 / 2,688; `write` 1,344 / 1,552; `opt` (-O1)
-  1,184 / 1,632; `wat2wasm` 848 / 2,080 (blocks / chain). Next ceilings, traced: the WAT
-  parser's folded blocks (`parseFoldedInstr` ↔ `parseFoldedBlockInstr`), `writeWasm`'s `copy`
-  and its `visit` through `mapChildrenShallow`, and `mapExpression` (stage 3). The limit can
-  rise only once every stage — every optimizer level too — is past it, and browsers measured.
+  1,184 / 1,632; `wat2wasm` 848 / 2,080 (blocks / chain).
+- **Stages 3–4, the tail (each traced, then converted, the same day):** the WAT parser's
+  instruction cycle (`runParseSteps`), `mapExpression` (recursive to 200, then
+  `mapIteratively`) and `walkExpression`, `writeWasm`'s `copy` and three passes (`rewriteDeep`),
+  name resolution's block arms, the WAT writer's folded output and `canFold`, the validator's
+  `blockTypesIn`, the CFG builder, DCE, spill-stack-values, remove-unused-brs, ssa-nomerge.
+  Each by trace → convert → baseline identical → its tests; parse time +1.6%.
+- **After (Node 24, 2026-11-30):** every stage and every `-O` level ≥ 65,536 on both shapes,
+  except `validate` 4,608 / 9,472, `-O1` chain 5,504 and `wasm2wat` 23,040 / 16,128 (blocks /
+  chain). Only two shapes are probed: other constructs (nested `if`, `try`, `br_table`, calls,
+  GC) and the tools outside these stages (bundle, ctor-eval, objdump) are not measured. The limit
+  can rise only on the owner's word, after every runtime and the browsers are measured.
   ⚠️ A `yield*` chain resumes through every level on the host stack: a recursive call must
   become a step the driver runs, never a `yield*` (each `yield*` here is a constant depth).
   ⚠️ **Private members are API surface** (`surface:check`): renaming or removing one reads as

@@ -67,6 +67,7 @@ import { BARE, type Form, writtenForms } from '../ir/text-form.ts';
 import { withEmptyRecGroups } from '../ir/fidelity.ts';
 import type { ExprVisitorDelegate } from '../ir/expr-visitor.ts';
 import { Result } from '../core/result.ts';
+import { pushAll } from '../core/arrays.ts';
 
 // UTF-8 encoder reused for every writeQuotedString call. Stateless, so a
 // single module-level instance is safe and avoids reallocating per string.
@@ -1638,6 +1639,10 @@ class WatWriter extends ModuleContext {
   // -------------------------------------------------------------------------
 
   private writeExprList(exprs: Expr[]): void {
+    runWriteSteps(this.writeExprListSteps(exprs));
+  }
+
+  private *writeExprListSteps(exprs: Expr[]): WriteSteps<void> {
     if (this.opts.fold) {
       // Decide per TOP-LEVEL expression, and only after `canFold` has walked the
       // whole subtree. Committing output first and discovering a decline halfway
@@ -1650,7 +1655,7 @@ class WatWriter extends ModuleContext {
       let anyFolded = false;
       for (const e of exprs) {
         if (this.canFold(e)) {
-          this.writeFoldedExpr(e);
+          (yield this.writeFoldedExprSteps(e)) as boolean;
           anyFolded = true;
         } else {
           this.writeExprListLinear([e]);
@@ -2245,7 +2250,7 @@ class WatWriter extends ModuleContext {
    * then commits — the same reason `writeFoldedConstExpr` pre-checks its
    * operands rather than discovering the problem halfway through.
    */
-  private writeFoldedExpr(e: Expr): boolean {
+  private *writeFoldedExprSteps(e: Expr): WriteSteps<boolean> {
     // A `pop` is a value already on the stack: folded, as linear, it writes
     // nothing — `(if (then …))` takes its condition from the stack.
     if (e.kind === 'pop') return true;
@@ -2253,10 +2258,10 @@ class WatWriter extends ModuleContext {
       e.kind === 'block' || e.kind === 'loop' || e.kind === 'if' || e.kind === 'try' ||
       e.kind === 'try_table'
     ) {
-      return this.writeFoldedControl(e);
+      return ((yield this.writeFoldedControlSteps(e)) as boolean);
     }
     const spec = this.foldSpec(e);
-    if (spec === null) return this.writeFoldedSiblings(e);
+    if (spec === null) return ((yield this.writeFoldedSiblingsSteps(e)) as boolean);
     this.puts('(', NC.None);
     this.indent += 2;
     if (spec.operands.length === 0) {
@@ -2267,7 +2272,7 @@ class WatWriter extends ModuleContext {
     } else {
       spec.head(this.makeDelegate());
       for (const op of spec.operands) {
-        if (!this.writeFoldedExpr(op)) return false;
+        if (!((yield this.writeFoldedExprSteps(op)) as boolean)) return false;
       }
     }
     this.close(NC.Newline);
@@ -2287,10 +2292,10 @@ class WatWriter extends ModuleContext {
    * every block in it, to the linear writer (divergence W11). A `pop` operand
    * is already on the stack and writes nothing, as in linear form.
    */
-  private writeFoldedSiblings(e: Expr): boolean {
+  private *writeFoldedSiblingsSteps(e: Expr): WriteSteps<boolean> {
     if (STRUCTURED.has(e.kind)) return false; // its body is not operands
     for (const op of this.plainOperands(e)) {
-      if (op.kind !== 'pop' && !this.writeFoldedExpr(op)) return false;
+      if (op.kind !== 'pop' && !((yield this.writeFoldedExprSteps(op)) as boolean)) return false;
     }
     this.puts('(', NC.None);
     this.indent += 2;
@@ -2327,14 +2332,16 @@ class WatWriter extends ModuleContext {
    * while `generateNames` labelled every block, because a labelled one wrapped
    * onto a fresh line.
    */
-  private writeFoldedControl(e: Expr): boolean {
+  private *writeFoldedControlSteps(e: Expr): WriteSteps<boolean> {
     switch (e.kind) {
       case 'block':
       case 'loop': {
         const isLoop = e.kind === 'loop';
         // Entry values run BEFORE the construct, so they fold as its preceding
         // siblings: `(i32.const 7) (block (param i32) …)`.
-        for (const v of e.params?.values ?? []) if (v.kind !== 'pop') this.writeFoldedExpr(v);
+        for (const v of e.params?.values ?? []) {
+          if (v.kind !== 'pop') (yield this.writeFoldedExprSteps(v)) as boolean;
+        }
         this.puts('(', NC.None);
         this.putsSpace(isLoop ? 'loop' : 'block');
         if (this.shownLabel(e.label)) this.writeName(this.shownLabel(e.label), NC.Space);
@@ -2347,7 +2354,7 @@ class WatWriter extends ModuleContext {
           this.declaredBlockType(e),
         );
         this.indent += 2;
-        this.writeExprList(isLoop ? e.body.children : e.children);
+        yield this.writeExprListSteps(isLoop ? e.body.children : e.children);
         this.endBlock();
         this.close(NC.Newline);
         return true;
@@ -2357,7 +2364,9 @@ class WatWriter extends ModuleContext {
         // W11: it never folded, and a `try_table` sent its whole expression
         // linear). The catch clauses name ENCLOSING labels, so they are written
         // BEFORE this one's label is pushed — as the linear writer does.
-        for (const v of e.params?.values ?? []) if (v.kind !== 'pop') this.writeFoldedExpr(v);
+        for (const v of e.params?.values ?? []) {
+          if (v.kind !== 'pop') (yield this.writeFoldedExprSteps(v)) as boolean;
+        }
         this.puts('(', NC.None);
         this.putsSpace('try_table');
         if (this.shownLabel(e.label)) this.writeName(this.shownLabel(e.label), NC.Space);
@@ -2367,7 +2376,7 @@ class WatWriter extends ModuleContext {
         this.indent += 2;
         for (const tc of e.catches) this.writeTableCatch(tc);
         this.beginBlock(this.shownLabel(e.label), LabelType.TryTable, this.declaredBlockType(e));
-        this.writeExprList(e.body.children);
+        yield this.writeExprListSteps(e.body.children);
         this.endBlock();
         this.close(NC.Newline);
         return true;
@@ -2378,7 +2387,9 @@ class WatWriter extends ModuleContext {
         // Unlike `block`, the arms are named CLAUSES rather than a bare
         // sequence, so each gets its own paren. A `delegate` replaces the
         // handlers entirely.
-        for (const v of e.params?.values ?? []) if (v.kind !== 'pop') this.writeFoldedExpr(v);
+        for (const v of e.params?.values ?? []) {
+          if (v.kind !== 'pop') (yield this.writeFoldedExprSteps(v)) as boolean;
+        }
         this.puts('(', NC.None);
         this.putsSpace('try');
         if (this.shownLabel(e.label)) this.writeName(this.shownLabel(e.label), NC.Space);
@@ -2390,7 +2401,7 @@ class WatWriter extends ModuleContext {
         this.puts('(', NC.None);
         this.putsNewline('do');
         this.indent += 2;
-        this.writeExprList(e.body.children);
+        yield this.writeExprListSteps(e.body.children);
         this.close(NC.Newline);
 
         if (e.delegate !== undefined) {
@@ -2409,7 +2420,7 @@ class WatWriter extends ModuleContext {
               this.putsNewline(c.isRef ? 'catch_all_ref' : 'catch_all');
             }
             this.indent += 2;
-            this.writeExprList(c.body.children);
+            yield this.writeExprListSteps(c.body.children);
             this.close(NC.Newline);
           }
         }
@@ -2432,8 +2443,10 @@ class WatWriter extends ModuleContext {
         this.newline(true);
         this.indent += 2;
         // `(if bt foldedinstr* (then …))`: the entry values, then the condition.
-        for (const v of e.params?.values ?? []) if (v.kind !== 'pop') this.writeFoldedExpr(v);
-        this.writeFoldedExpr(e.condition);
+        for (const v of e.params?.values ?? []) {
+          if (v.kind !== 'pop') (yield this.writeFoldedExprSteps(v)) as boolean;
+        }
+        (yield this.writeFoldedExprSteps(e.condition)) as boolean;
         this.beginBlock(this.shownLabel(e.label), LabelType.If, this.declaredBlockType(e));
         // Nothing written before `(then` when every one of those is a `pop`: no
         // blank line for it.
@@ -2443,14 +2456,14 @@ class WatWriter extends ModuleContext {
         this.puts('(', NC.None);
         this.putsNewline('then');
         this.indent += 2;
-        this.writeExprList(e.ifTrue.children);
+        yield this.writeExprListSteps(e.ifTrue.children);
         this.close(NC.Newline);
         if (e.ifFalse !== null && e.ifFalse.children.length > 0) {
           this.newline(true);
           this.puts('(', NC.None);
           this.putsNewline('else');
           this.indent += 2;
-          this.writeExprList(e.ifFalse.children);
+          yield this.writeExprListSteps(e.ifFalse.children);
           this.close(NC.Newline);
         }
         this.endBlock();
@@ -2467,29 +2480,49 @@ class WatWriter extends ModuleContext {
    * already on the stack: it writes nothing, folded as in linear form, so it
    * no longer declines (divergence W11 — it sent the block linear).
    */
-  private canFoldEntry(e: { readonly params?: BlockParams }): boolean {
-    return (e.params?.values ?? []).every((v) => v.kind === 'pop' || this.canFold(v));
+  /** A carrier's entry values: each must fold too (a `pop` writes nothing). */
+  private entryValues(e: { readonly params?: BlockParams }): readonly Expr[] {
+    return e.params?.values ?? [];
   }
 
-  /** Whether `e` and every descendant can be folded — checked before committing output. */
-  private canFold(e: Expr): boolean {
-    if (e.kind === 'pop') return true; // writes nothing (`writeFoldedExpr`)
-    // A folded block or loop wraps an instruction SEQUENCE, so its body may be
-    // linear inside — there is nothing about its contents that can prevent the
-    // wrapper. `if` is different only because its condition is an operand.
-    // `try` wraps CLAUSES, each holding an instruction sequence, so like block
-    // and loop nothing in its contents can prevent the wrapper.
-    if (e.kind === 'block' || e.kind === 'loop' || e.kind === 'try' || e.kind === 'try_table') {
-      return this.canFoldEntry(e);
+  private canFoldEntry(e: { readonly params?: BlockParams }): boolean {
+    return this.entryValues(e).every((v) => this.canFold(v));
+  }
+
+  /**
+   * Whether `e` and every descendant can be folded — checked before committing output. Every
+   * node that must fold goes on a worklist (nesting option 2, 2026-11-30: recursing, a deep
+   * operand chain spent one host frame per level); the answer is no at the first that cannot.
+   */
+  private canFold(root: Expr): boolean {
+    const work: Expr[] = [root];
+    while (work.length > 0) {
+      const e = work.pop()!;
+      if (e.kind === 'pop') continue; // writes nothing (`writeFoldedExpr`)
+      // A folded block or loop wraps an instruction SEQUENCE, so its body may be
+      // linear inside — there is nothing about its contents that can prevent the
+      // wrapper. `if` is different only because its condition is an operand.
+      // `try` wraps CLAUSES, each holding an instruction sequence, so like block
+      // and loop nothing in its contents can prevent the wrapper.
+      if (e.kind === 'block' || e.kind === 'loop' || e.kind === 'try' || e.kind === 'try_table') {
+        pushAll(work, this.entryValues(e));
+        continue;
+      }
+      if (e.kind === 'if') {
+        work.push(e.condition);
+        pushAll(work, this.entryValues(e));
+        continue;
+      }
+      const spec = this.foldSpec(e);
+      if (spec === null) {
+        // `writeFoldedSiblings`: every plain instruction folds, as siblings.
+        if (STRUCTURED.has(e.kind)) return false;
+        pushAll(work, this.plainOperands(e));
+        continue;
+      }
+      pushAll(work, spec.operands);
     }
-    if (e.kind === 'if') return this.canFold(e.condition) && this.canFoldEntry(e);
-    const spec = this.foldSpec(e);
-    if (spec === null) {
-      // `writeFoldedSiblings`: every plain instruction folds, as siblings.
-      if (STRUCTURED.has(e.kind)) return false;
-      return this.plainOperands(e).every((op) => op.kind === 'pop' || this.canFold(op));
-    }
-    return spec.operands.every((op) => this.canFold(op));
+    return true;
   }
 
   /**
@@ -3145,5 +3178,34 @@ function importItemName(imp: Import): string {
       return imp.global.name;
     case ExternalKind.Tag:
       return imp.tag.name;
+  }
+}
+
+// ---------------------------------------------------------------------------
+// Folded output, written without recursion (nesting option 2, 2026-11-30)
+// ---------------------------------------------------------------------------
+
+/** A writing step: it yields the (unstarted) steps it needs written, and gets their result. */
+type WriteSteps<R> = Generator<WriteSteps<unknown>, R, unknown>;
+
+/**
+ * Runs `steps` and everything it yields on an explicit stack: the folded writer's control
+ * constructs wrote their bodies through the expression list, one host frame each, and
+ * `wasm2wat` gave up at ~1,310 nested blocks on V8.
+ */
+function runWriteSteps<R>(steps: WriteSteps<R>): R {
+  const open: WriteSteps<unknown>[] = [steps];
+  let input: unknown;
+  for (;;) {
+    const top = open[open.length - 1]!;
+    const step = top.next(input);
+    if (step.done) {
+      open.pop();
+      if (open.length === 0) return step.value as R;
+      input = step.value;
+    } else {
+      open.push(step.value);
+      input = undefined;
+    }
   }
 }

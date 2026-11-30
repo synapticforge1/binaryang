@@ -213,7 +213,22 @@ class _CFGBuilder {
     throw new Error(`cfg: branch to "${name}", which no enclosing construct declares`);
   }
 
-  visit(e: Expression): void {
+  /**
+   * Visits `e` and everything under it on an explicit stack (nesting option 2, 2026-11-30): each
+   * node's steps yield the child to visit next. The blocks and edges come out as the recursion
+   * made them — its state changes run in the same order — and the recursion held ~950 levels of
+   * operand chain on V8, the ceiling of every pass built on the local graph at -O3.
+   */
+  visit(root: Expression): void {
+    const open: Generator<Expression, void, void>[] = [this.visitSteps(root)];
+    while (open.length > 0) {
+      const step = open[open.length - 1]!.next();
+      if (step.done) open.pop();
+      else open.push(this.visitSteps(step.value));
+    }
+  }
+
+  private *visitSteps(e: Expression): Generator<Expression, void, void> {
     switch (e.kind) {
       // -------------------------------------------------------------------
       // Locals — record the action
@@ -230,7 +245,7 @@ class _CFGBuilder {
 
       case ExpressionKind.LocalSet:
       case ExpressionKind.LocalTee:
-        this.visit(e.value);
+        yield e.value;
         if (this.current) {
           this.current.actions.push({
             kind: 'set',
@@ -247,7 +262,7 @@ class _CFGBuilder {
       case ExpressionKind.Block: {
         const merge = this.newBlock();
         if (e.label) this.pushLabel(e.label, merge);
-        for (const child of e.children) this.visit(child);
+        for (const child of e.children) yield child;
         if (e.label) this.popLabel();
         this.link(this.current, merge);
         this.current = merge;
@@ -261,7 +276,7 @@ class _CFGBuilder {
       // there cannot quietly change how every body is modelled.)
       // -------------------------------------------------------------------
       case ExpressionKind.Region:
-        for (const child of e.children) this.visit(child);
+        for (const child of e.children) yield child;
         return;
 
       // -------------------------------------------------------------------
@@ -273,7 +288,7 @@ class _CFGBuilder {
         this.link(this.current, loopTop);
         this.current = loopTop;
         this.pushLabel(e.label, loopTop);
-        this.visit(e.body);
+        yield e.body;
         this.popLabel();
         // current naturally falls through; the merge happens at whatever
         // wraps the loop. No explicit post-loop block needed.
@@ -284,7 +299,7 @@ class _CFGBuilder {
       // If — condition then split + merge.
       // -------------------------------------------------------------------
       case ExpressionKind.If: {
-        this.visit(e.condition);
+        yield e.condition;
         const pre = this.current;
         const merge = this.newBlock();
         // 🔧 An `if` is a branch TARGET — `br` to its label leaves it, like a
@@ -299,14 +314,14 @@ class _CFGBuilder {
         const thenBlock = this.newBlock();
         this.link(pre, thenBlock);
         this.current = thenBlock;
-        this.visit(e.ifTrue);
+        yield e.ifTrue;
         this.link(this.current, merge);
 
         if (e.ifFalse) {
           const elseBlock = this.newBlock();
           this.link(pre, elseBlock);
           this.current = elseBlock;
-          this.visit(e.ifFalse);
+          yield e.ifFalse;
           this.link(this.current, merge);
         } else {
           // else-less if: the false path bypasses the body
@@ -322,8 +337,8 @@ class _CFGBuilder {
       // Branches — wasm spec evaluation order is value, then condition.
       // -------------------------------------------------------------------
       case ExpressionKind.Break: {
-        for (const v of e.values) this.visit(v);
-        if (e.condition) this.visit(e.condition);
+        for (const v of e.values) yield v;
+        if (e.condition) yield e.condition;
         const target = this.resolveLabel(labelName(e.target));
         if (target) this.link(this.current, target);
         if (e.condition) {
@@ -339,8 +354,8 @@ class _CFGBuilder {
       }
 
       case ExpressionKind.Switch: {
-        for (const v of e.values) this.visit(v);
-        this.visit(e.condition);
+        for (const v of e.values) yield v;
+        yield e.condition;
         const seen = new Set<string>();
         for (const name of [...e.targets, e.defaultTarget].map(labelName)) {
           if (seen.has(name)) continue;
@@ -359,9 +374,9 @@ class _CFGBuilder {
       // invisible: PrecomputePropagate folded a loop's carried value to its
       // first one at -O2 (open-work 52's landing blocks, 2026-11-30).
       case ExpressionKind.BrOn: {
-        for (const v of e.values) this.visit(v);
-        this.visit(e.ref);
-        if (e.desc !== undefined) this.visit(e.desc);
+        for (const v of e.values) yield v;
+        yield e.ref;
+        if (e.desc !== undefined) yield e.desc;
         const target = this.resolveLabel(labelName(e.target));
         if (target) this.link(this.current, target);
         const fall = this.newBlock();
@@ -371,7 +386,7 @@ class _CFGBuilder {
       }
 
       case ExpressionKind.Return: {
-        for (const v of e.values) this.visit(v);
+        for (const v of e.values) yield v;
         this.current = null;
         return;
       }
@@ -384,14 +399,14 @@ class _CFGBuilder {
       // Exception handling — see scope note in module header.
       // -------------------------------------------------------------------
       case ExpressionKind.Throw: {
-        for (const opcode of e.operands) this.visit(opcode);
+        for (const opcode of e.operands) yield opcode;
         this.linkToHandlers(); // exceptional transfer to enclosing catch handler(s)
         this.current = null;
         return;
       }
 
       case ExpressionKind.ThrowRef: {
-        this.visit(e.exnref);
+        yield e.exnref;
         this.linkToHandlers();
         this.current = null;
         return;
@@ -419,7 +434,7 @@ class _CFGBuilder {
         if (e.label) this.pushLabel(e.label, merge);
         this.current = bodyEntry;
         this.handlerStack.push(catchEntries);
-        this.visit(e.body);
+        yield e.body;
         this.handlerStack.pop();
         this.link(this.current, merge);
 
@@ -430,7 +445,7 @@ class _CFGBuilder {
         // the same length by construction.
         for (const [i, c] of e.catches.entries()) {
           this.current = catchEntries[i]!;
-          this.visit(c.body);
+          yield c.body;
           this.link(this.current, merge);
         }
 
@@ -482,7 +497,7 @@ class _CFGBuilder {
         // are branch targets rather than inline handlers. The shape differs; the
         // liveness requirement does not.
         this.handlerStack.push(targets);
-        this.visit(e.body);
+        yield e.body;
         this.handlerStack.pop();
         if (e.label) this.popLabel();
         this.link(this.current, merge);
@@ -506,8 +521,8 @@ class _CFGBuilder {
       case ExpressionKind.CallRef: {
         const before = this.current;
         const startAt = before?.actions.length ?? 0;
-        for (const opcode of e.operands) this.visit(opcode);
-        this.visit(e.callee);
+        for (const opcode of e.operands) yield opcode;
+        yield e.callee;
         if (this.current) {
           const start = this.current === before ? startAt : 0;
           this.current.callPoints.push({ pos: this.current.actions.length, start, call: e });
@@ -523,7 +538,7 @@ class _CFGBuilder {
       case ExpressionKind.Call: {
         const before = this.current;
         const startAt = before?.actions.length ?? 0;
-        for (const opcode of e.operands) this.visit(opcode);
+        for (const opcode of e.operands) yield opcode;
         if (this.current) {
           const start = this.current === before ? startAt : 0;
           this.current.callPoints.push({ pos: this.current.actions.length, start, call: e });
@@ -536,7 +551,11 @@ class _CFGBuilder {
       // Everything else — straight-line evaluation, walk children in order.
       // -------------------------------------------------------------------
       default:
-        visitChildren(e, (c) => this.visit(c));
+        {
+          const kids: Expression[] = [];
+          visitChildren(e, (c) => kids.push(c));
+          for (const c of kids) yield c;
+        }
         return;
     }
   }

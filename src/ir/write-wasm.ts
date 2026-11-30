@@ -49,7 +49,7 @@ import {
 import { FidelityTable, type NodeId } from './fidelity.ts';
 import type { WasmModule } from './module.ts';
 import { type Expression, ExpressionKind, type RegionExpr } from './expressions.ts';
-import { mapChildrenShallow, visitChildren } from './walk.ts';
+import { mapChildrenShallow, mapExpression, visitChildren } from './walk.ts';
 import { requireIndex, type Var, varIndex } from './ir.ts';
 import { Type } from '../core/types.ts';
 import { ExternalKind } from '../core/binary.ts';
@@ -152,27 +152,25 @@ function labelsToDepths(m: WasmModule): void {
       const at = stack.lastIndexOf(v.name);
       return at < 0 ? v : varIndex(stack.length - 1 - at);
     };
-    const inside = (label: string, e: Expression): Expression => {
-      stack.push(label);
-      const r = visit(e);
-      stack.pop();
-      return r;
-    };
     // A label prints as `$name`, and the WAT writer takes the sigil to be part
     // of the name. binaryen-ts names labels without one where a pass or the API
     // made them (`__inlined_func$…`, `makeLoop('l', …)`), and the first letter
     // was eaten: `(loop $"")`. References are depths by now, so a label's
     // spelling can change without touching them.
     const sigil = (label: string) => label === '' || label.startsWith('$') ? label : `$${label}`;
-    const visit = (e: Expression): Expression => {
+    // Steps of `rewriteDeep`: each child is yielded and comes back rewritten. A label is in
+    // scope (`stack`) exactly while its regions' children are, as the recursion had it.
+    const visit = function* (e: Expression): RewriteSteps {
       const n = e as Expression & Record<string, unknown>;
       switch (e.kind) {
         case ExpressionKind.Region:
-          return { ...e, children: e.children.map(visit) } as Expression;
+          return { ...e, children: yield* each(e.children) } as Expression;
         case ExpressionKind.Block: {
-          const params = e.params ? { ...e.params, values: e.params.values.map(visit) } : undefined;
+          const params = e.params
+            ? { ...e.params, values: yield* each(e.params.values) }
+            : undefined;
           stack.push(e.label);
-          const children = e.children.map(visit);
+          const children = yield* each(e.children);
           stack.pop();
           return {
             ...e,
@@ -192,27 +190,34 @@ function labelsToDepths(m: WasmModule): void {
           const delegate = e.kind === ExpressionKind.Try && e.delegate !== undefined
             ? { delegate: depth(e.delegate) }
             : {};
-          const mapped = mapChildrenShallow(
-            e,
-            (c) => c.kind === ExpressionKind.Region ? inside(label, c) : visit(c),
-          );
+          const out: Expression[] = [];
+          for (const c of kidsOf(e)) {
+            if (c.kind !== ExpressionKind.Region) out.push(yield c);
+            else {
+              stack.push(label);
+              out.push(yield c);
+              stack.pop();
+            }
+          }
+          let j = 0;
+          const mapped = mapChildrenShallow(e, () => out[j++]!);
           return { ...mapped, label: sigil(label), ...catches, ...delegate } as Expression;
         }
         case ExpressionKind.Break:
         case ExpressionKind.BrOn:
         case ExpressionKind.Rethrow:
-          return { ...mapChildrenShallow(e, visit), target: depth(n.target as Var) } as Expression;
+          return { ...(yield* kids(e)), target: depth(n.target as Var) } as Expression;
         case ExpressionKind.Switch:
           return {
-            ...mapChildrenShallow(e, visit),
+            ...(yield* kids(e)),
             targets: e.targets.map(depth),
             defaultTarget: depth(e.defaultTarget),
           } as Expression;
         default:
-          return mapChildrenShallow(e, visit);
+          return yield* kids(e);
       }
     };
-    f.body = visit(f.body) as RegionExpr;
+    f.body = rewriteDeep(f.body, visit) as RegionExpr;
   }
 }
 
@@ -236,8 +241,8 @@ function nameTheFrame(f: WasmModule['functions'][number]): void {
   if (f.bodyFrameLabel !== undefined) return;
   f.bodyFrameLabel = FRAME;
   const to = (v: Var): Var => v.kind === 'name' && v.name === '' ? { ...v, name: FRAME } : v;
-  const visit = (e: Expression): Expression => {
-    const mapped = mapChildrenShallow(e, visit);
+  // Bottom-up: `mapExpression` hands each node over with its children done (deep-safe).
+  const visit = (mapped: Expression): Expression => {
     switch (mapped.kind) {
       case ExpressionKind.Break:
       case ExpressionKind.BrOn:
@@ -261,7 +266,7 @@ function nameTheFrame(f: WasmModule['functions'][number]): void {
         return mapped;
     }
   };
-  f.body = visit(f.body) as RegionExpr;
+  f.body = mapExpression(f.body, visit);
 }
 
 /** The storage types that make a `struct.get` / `array.get` signed or unsigned. */
@@ -332,7 +337,8 @@ function checkForWriting(m: WasmModule): void {
     f.sig.results.forEach((t) => valueType(t, `a result of ${f.name}`));
     f.locals.forEach((l) => valueType(l.type, `a local of ${f.name}`));
     let depth = 1; // the function frame
-    const visit = (e: Expression): Expression => {
+    // Steps of `rewriteDeep` (see `labelsToDepths`): `depth` counts the labels in scope.
+    const visit = function* (e: Expression): RewriteSteps {
       const n = e as Expression & Record<string, unknown>;
       const align = n.align;
       if (typeof align === 'number') {
@@ -374,9 +380,9 @@ function checkForWriting(m: WasmModule): void {
           if (e.kind === ExpressionKind.TryTable) e.catches.forEach((c) => target(c.target));
           if (e.kind === ExpressionKind.Try && e.delegate !== undefined) target(e.delegate);
           if (e.kind === ExpressionKind.Block) {
-            const params = e.params?.values.map(visit);
+            const params = e.params === undefined ? undefined : yield* each(e.params.values);
             depth++;
-            const children = e.children.map(visit);
+            const children = yield* each(e.children);
             depth--;
             return {
               ...e,
@@ -384,24 +390,28 @@ function checkForWriting(m: WasmModule): void {
               ...(params ? { params: { ...e.params!, values: params } } : {}),
             } as Expression;
           }
-          return mapChildrenShallow(e, (c) => {
-            if (!slots.has(c)) return visit(c);
-            depth++;
-            const r = { ...c, children: (c as RegionExpr).children.map(visit) } as Expression;
-            depth--;
-            return r;
-          });
+          const out: Expression[] = [];
+          for (const c of kidsOf(e)) {
+            if (!slots.has(c)) out.push(yield c);
+            else {
+              depth++;
+              out.push({ ...c, children: yield* each((c as RegionExpr).children) } as Expression);
+              depth--;
+            }
+          }
+          let j = 0;
+          return mapChildrenShallow(e, () => out[j++]!);
         }
         case ExpressionKind.Region:
           return fail('a region outside a region slot');
         case ExpressionKind.Break:
         case ExpressionKind.BrOn:
           target(n.target as Var);
-          return mapChildrenShallow(e, visit);
+          return yield* kids(e);
         case ExpressionKind.Switch:
           e.targets.forEach(target);
           target(e.defaultTarget);
-          return mapChildrenShallow(e, visit);
+          return yield* kids(e);
         case ExpressionKind.StructGet: {
           const def = typeEntry(e.typeVar, 'struct');
           const field = def.kind === 'struct'
@@ -415,14 +425,14 @@ function checkForWriting(m: WasmModule): void {
               } is out of range for type ${requireIndex(e.typeVar, 'type')} (${count} fields)`,
             );
           }
-          const mapped = mapChildrenShallow(e, visit) as typeof e;
+          const mapped = (yield* kids(e)) as typeof e;
           if (e.signed === undefined || isPacked(field!.type)) return mapped;
           const { signed: _, ...plain } = mapped;
           return plain as Expression;
         }
         case ExpressionKind.ArrayGet: {
           const def = typeEntry(e.typeVar, 'array');
-          const mapped = mapChildrenShallow(e, visit) as typeof e;
+          const mapped = (yield* kids(e)) as typeof e;
           if (e.signed === undefined || (def.kind === 'array' && isPacked(def.field.type))) {
             return mapped;
           }
@@ -430,12 +440,12 @@ function checkForWriting(m: WasmModule): void {
           return plain as Expression;
         }
         default:
-          return mapChildrenShallow(e, visit);
+          return yield* kids(e);
       }
     };
     f.body = {
       ...f.body,
-      children: f.body.children.map(visit),
+      children: f.body.children.map((c) => rewriteDeep(c, visit)),
     } as RegionExpr;
   }
 }
@@ -609,7 +619,14 @@ function copyModule(m: WasmModule): WasmModule {
   const distinct = new Set<object>();
   let held = 0;
   let copied = 0;
-  const copy = (v: unknown): unknown => {
+  // On an explicit stack (nesting option 2, 2026-11-30): a container is made, and each of its
+  // members is a task that fills its slot — in the members' order, so keys, entries and
+  // elements come out ordered as before, and the bound is checked at each value as before.
+  // Recursing, the copy held ~1,300 nested blocks on V8.
+  type Task = { v: unknown; put: (copied: unknown) => void };
+  const tasks: Task[] = [];
+  /** `v` copied one level: a scalar or shared value as it is, a container empty and its members queued. */
+  const shallow = (v: unknown): unknown => {
     if (v === null || typeof v !== 'object') return v;
     const work = dataWork(v);
     if (!distinct.has(v)) {
@@ -622,12 +639,86 @@ function copyModule(m: WasmModule): WasmModule {
     }
     if (ArrayBuffer.isView(v)) return v; // bytes are shared: nothing here writes into them
     if (v instanceof FidelityTable) return v.clone();
-    if (Array.isArray(v)) return v.map(copy);
-    if (v instanceof Map) return new Map([...v].map(([k, x]) => [k, copy(x)]));
-    if (v instanceof Set) return new Set([...v].map(copy));
-    const out: Record<string, unknown> = {};
-    for (const [k, x] of Object.entries(v)) out[k] = copy(x);
+    const members: Task[] = [];
+    let out: unknown;
+    if (Array.isArray(v)) {
+      const a: unknown[] = new Array(v.length);
+      v.forEach((x, i) => members.push({ v: x, put: (c) => (a[i] = c) }));
+      out = a;
+    } else if (v instanceof Map) {
+      const mapped = new Map<unknown, unknown>();
+      for (const [k, x] of v) members.push({ v: x, put: (c) => mapped.set(k, c) });
+      out = mapped;
+    } else if (v instanceof Set) {
+      const set = new Set<unknown>();
+      for (const x of v) members.push({ v: x, put: (c) => set.add(c) });
+      out = set;
+    } else {
+      const o: Record<string, unknown> = {};
+      for (const [k, x] of Object.entries(v)) members.push({ v: x, put: (c) => (o[k] = c) });
+      out = o;
+    }
+    // Last pushed runs first: queued in reverse, the members are filled in their order.
+    for (let i = members.length - 1; i >= 0; i--) tasks.push(members[i]!);
     return out;
   };
-  return copy(m) as WasmModule;
+  const root = shallow(m);
+  while (tasks.length > 0) {
+    const t = tasks.pop()!;
+    t.put(shallow(t.v));
+  }
+  return root as WasmModule;
+}
+
+// ---------------------------------------------------------------------------
+// The writers' own tree passes, run without recursion (nesting option 2, 2026-11-30)
+// ---------------------------------------------------------------------------
+
+/** A rewrite's steps for one node: it yields each child and gets it back rewritten. */
+type RewriteSteps = Generator<Expression, Expression, Expression>;
+
+/**
+ * Rewrites `root` bottom-up through `steps`, on an explicit stack: a yielded child gets its own
+ * steps, and its result is handed back. The recursive passes this replaced held ~1,300 nested
+ * blocks on V8, and were `writeWasm`'s ceiling once the visitor and type derivation were not.
+ */
+function rewriteDeep(root: Expression, steps: (e: Expression) => RewriteSteps): Expression {
+  const open: RewriteSteps[] = [steps(root)];
+  let input: Expression | undefined;
+  for (;;) {
+    const top = open[open.length - 1]!;
+    const step = top.next(input!);
+    if (step.done) {
+      open.pop();
+      if (open.length === 0) return step.value;
+      input = step.value;
+    } else {
+      open.push(steps(step.value));
+      input = undefined;
+    }
+  }
+}
+
+/** A node's direct children, in `mapChildrenShallow`'s own order. */
+function kidsOf(e: Expression): Expression[] {
+  const kids: Expression[] = [];
+  mapChildrenShallow(e, (c) => {
+    kids.push(c);
+    return c;
+  });
+  return kids;
+}
+
+/** Each of `list`, yielded to be rewritten; the rewritten list. */
+function* each(list: readonly Expression[]): Generator<Expression, Expression[], Expression> {
+  const out: Expression[] = [];
+  for (const c of list) out.push(yield c);
+  return out;
+}
+
+/** `e` rebuilt with each direct child yielded to be rewritten. */
+function* kids(e: Expression): RewriteSteps {
+  const out = yield* each(kidsOf(e));
+  let j = 0;
+  return mapChildrenShallow(e, () => out[j++]!);
 }

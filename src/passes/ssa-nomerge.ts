@@ -42,7 +42,7 @@
 import { type Expression, ExpressionKind } from '../ir/expressions.ts';
 import { requireIndex, type Var, varIndex } from '../ir/ir.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
-import { mapChildrenShallow, visitChildren } from '../ir/walk.ts';
+import { mapChildrenShallow, visitChildren, walkExpression } from '../ir/walk.ts';
 import { ENTRY, LOCAL_GRAPH_MAX_WORDS, localGraphSummary } from './local-graph.ts';
 import { COALESCE_MAX_REFERENCED_LOCALS } from './coalesce-locals.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
@@ -71,7 +71,13 @@ export function ssaNoMerge(fn: WasmFunction): boolean {
   // its local is left as it is (as ConstantPropagation leaves a set the CFG met twice).
   const seen = new Set<Expression>();
   const shared = new Set<number>();
-  const scan = (e: Expression): void => {
+  // Pre-order on an explicit stack (nesting option 2, 2026-11-30: recursing, it held ~3,040
+  // nested blocks on V8 at -O3): each node, then its children in order. A `try` ends the scan —
+  // the pass gives up on the function — so what follows it is never needed.
+  const work: Expression[] = [fn.body];
+  const kids: Expression[] = [];
+  while (work.length > 0 && !unsupported) {
+    const e = work.pop()!;
     if (e.kind === ExpressionKind.Try || e.kind === ExpressionKind.TryTable) unsupported = true;
     if (
       e.kind === ExpressionKind.LocalSet || e.kind === ExpressionKind.LocalTee ||
@@ -86,9 +92,10 @@ export function ssaNoMerge(fn: WasmFunction): boolean {
         setsOf.set(i, list);
       }
     }
-    if (!unsupported) visitChildren(e, scan);
-  };
-  scan(fn.body);
+    kids.length = 0;
+    visitChildren(e, (c) => kids.push(c));
+    for (let k = kids.length - 1; k >= 0; k--) work.push(kids[k]!);
+  }
   if (unsupported) return false;
 
   const graph = localGraphSummary(fn, LOCAL_GRAPH_MAX_WORDS);
@@ -98,16 +105,15 @@ export function ssaNoMerge(fn: WasmFunction): boolean {
   // A read the graph has no answer for (no path reaches it) would keep the old local while its
   // set moved: its local is left as it is.
   const unknown = new Set<number>();
-  const findGets = (e: Expression): void => {
+  // Every read in the body, through `walkExpression` (no host frame per level, nesting option 2).
+  walkExpression(fn.body, (e) => {
     if (e.kind === ExpressionKind.LocalGet) {
       const i = requireIndex(e.var, 'local index');
       const r = reads.get(e);
       if (r === undefined) unknown.add(i);
       else if (r.entry) readsEntry.add(i);
     }
-    visitChildren(e, findGets);
-  };
-  findGets(fn.body);
+  });
 
   const toRename: [Expression, number][] = []; // set / tee → the local it comes from
   for (const [local, sets] of setsOf) {
@@ -134,11 +140,35 @@ export function ssaNoMerge(fn: WasmFunction): boolean {
     if (v !== undefined) moved.set(g, v);
   }
 
-  const rewrite = (e: Expression): Expression => {
-    const r = mapChildrenShallow(e, rewrite);
-    const v = renamed.get(e) ?? moved.get(e);
-    return v === undefined ? r : { ...r, var: v } as Expression;
+  // Bottom-up on an explicit stack (nesting option 2, 2026-11-30): each node rebuilt from its
+  // rewritten children, then given its fresh local — looked up by the ORIGINAL node, which is
+  // why this keeps the node it started from (`mapExpression` hands over the rebuilt one).
+  type Frame = { e: Expression; kids: Expression[]; out: Expression[] };
+  const frame = (e: Expression): Frame => {
+    const kids: Expression[] = [];
+    mapChildrenShallow(e, (c) => {
+      kids.push(c);
+      return c;
+    });
+    return { e, kids, out: [] };
   };
-  fn.body = rewrite(fn.body) as typeof fn.body;
-  return true;
+  const stack: Frame[] = [frame(fn.body)];
+  for (;;) {
+    const top = stack[stack.length - 1]!;
+    if (top.out.length < top.kids.length) {
+      stack.push(frame(top.kids[top.out.length]!));
+      continue;
+    }
+    stack.pop();
+    let j = 0;
+    const r = mapChildrenShallow(top.e, () => top.out[j++]!);
+    const v = renamed.get(top.e) ?? moved.get(top.e);
+    const done = v === undefined ? r : { ...r, var: v } as Expression;
+    const parent = stack[stack.length - 1];
+    if (parent === undefined) {
+      fn.body = done as typeof fn.body;
+      return true;
+    }
+    parent.out.push(done);
+  }
 }
