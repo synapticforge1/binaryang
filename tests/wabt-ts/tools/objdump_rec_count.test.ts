@@ -18,7 +18,7 @@ const typeLine = (wat: string) => {
   const r = wat2wasm(wat, { textForm: false, features: allFeatures() });
   assert(!hasErrors(r.errors), formatErrors(r.errors));
   const { text } = wasmObjdump(r.binary);
-  return text.split('\n').find((l) => l.trim().startsWith('type ')) ?? text;
+  return text.split('\n').find((l) => l.trim().startsWith('Type start=')) ?? text;
 };
 
 describe('open-work 50 — wasm-objdump counts the type section in rec groups', () => {

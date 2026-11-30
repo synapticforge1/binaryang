@@ -1,6 +1,6 @@
 # Divergences — open defect rows
 
-DEFECT rows still open: T2 (not reproduced), the code-lens findings CL7–CL11 and CL14, and CL19 (open-work 50, 52).
+DEFECT rows still open: T2 (not reproduced), the code-lens findings CL7–CL11 and CL14, and CL19 (open-work 50, 52 — both closed 2026-11-30; CL7 fixed that day).
 Last verified 2026-11-20. The register, its classes and the checklist are in [divergences.md](divergences.md).
 
 ## Open defects
@@ -32,9 +32,18 @@ Last verified 2026-11-20. The register, its classes and the checklist are in [di
     1 (a MINOR, on `main`):** `-x` / `--details` is the details flag; `-d` still prints them with a
     deprecation warning; the lines we print are upstream 1.0.41's character for character — Type,
     Import (every kind), Function, Export, the `Section Details:` heading — pinned against the
-    oracle by `tests/wabt-ts/tools/objdump_details_upstream.test.ts`. ⬚ **Still open:** the sections
-    we do not print (Table, Memory, Global, Start, Elem, Code, Data, Tag, Custom) and upstream's
-    leading blank line before `file format`. ✅ **Step 2 LANDED 2026-11-09 for 3.0.0** (owner: "Land
+    oracle by `tests/wabt-ts/tools/objdump_details_upstream.test.ts`. ✅ **FIXED 2026-11-30**
+    (open-work 50): every section is printed, in the binary's order — Table, Memory, Tag, Global
+    (each init form; a subnormal normalized as upstream's `WriteHex`), Start, DataCount, Elem,
+    Code (sizes from the bytes), Data (the hex dump), and the `name`, `target_features`, `linking`
+    and `reloc.*` customs (others: their ` - name:` line); names by upstream's prepass, the name
+    section and linking symbols read from the BYTES; `module name: <m>` and the leading blank
+    line. Upstream's quirks kept (a memory and a defined tag unnamed; a passive or non-constant
+    segment dumped from the LAST constant offset). Measured against wabt 1.0.41: 400 corpus
+    modules identical; 4,533 of the 4,545 spec modules both read — the 12 others are the three
+    differences kept on purpose (stale init state upstream: a `v128` global, a non-constant
+    instruction in an invalid module; names made printable). Not printed yet: `dylink.0` and
+    code-metadata details. The `-h` header layout is CL8's, still upstream's only in its counts. ✅ **Step 2 LANDED 2026-11-09 for 3.0.0** (owner: "Land
     queued, then 3.0.0"): `-d` and `--disassemble` are upstream's disassembly flag and are REFUSED
     (exit 1, "use -x for the section details") until binaryang has a disassembler;
     `objdump_flags.test.ts` pins it, inverted (`-d` printing details again fails it). ⬚ A
@@ -45,9 +54,17 @@ Last verified 2026-11-20. The register, its classes and the checklist are in [di
     counted too) — `wasm-objdump`'s Type section `count:` is the number of TYPES (5 for a `(rec
     (type) (type))` plus three); the section's own vector counts rec GROUPS (`01 18 04 …`: 4, as
     `wasm-tools objdump` says). `sectionCount` returns `m.types.length`. Also the header layout
-    (lowercase names, `"name"` for `Custom … "name"`, no `start: N`, a missing blank line)
+    (lowercase names, `"name"` for `Custom … "name"`, no `start: N`, a missing blank line) —
+    ✅ FIXED 2026-11-30: `%9s` and upstream's capitalized names, `start: N`, `DataCount … count:`,
+    `Custom … "name"`, `%#010x` (a zero as ten zeros), the leading blank line and `module name:`,
+    no blank line after the table (pinned in `objdump_details_upstream.test.ts`). With it, two
+    `-x` relocation details: a symbol's name is its entity's FINAL one (`GetSymbolName`), and a
+    relocated custom section's `file=` start is the `reloc.*` section's own (`GetSectionStart` is
+    keyed by section kind). Measured: 413 corpus and fixture modules identical in `-h`, `-h -x`
+    and `-x`
   - class: DEFECT
-  - status / authority: found 2026-10-28, code lens pass 2. Open — open-work 50
+  - status / authority: found 2026-10-28, code lens pass 2. Closed 2026-11-30 (owner: "lets go
+    ahead with the CL8 fix")
 - **id:** CL9
   - vs: binaryen
   - what differs: ✅ FIXED 2026-10-28 (`c246edcc3`: text output keeps the names; a binary without

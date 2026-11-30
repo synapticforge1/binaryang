@@ -833,3 +833,51 @@ SENT 2026-09-29 and asks nothing — a reply is welcome, above all their custom-
 with the pass. § 17 (item 1 fixed in 1.7.1) was answered by § 18: on 1.7.1 their gate is 64,473
 passed / 0 failed / 66 skipped, all 11 of our skips pass, and "none of the 66 is yours". § 11 was
 sent and answered (their reply reached us 2026-09-29) — closed in [handoffs.md](../handoffs.md).
+
+## Closed 2026-11-30 (after 4.2.0): items 52 and 50, verbatim, then how each closed
+
+52. ◐ **Code lens pass 3's recorded findings — FIXED 2026-10-28 but two** (owner: "fix the 52
+    and 50 items"; branch `fix/open-50-52`). ✅ (a) the binaryen facade mirrors binaryen.js 132:
+    type IDs, Features, `getFeatures()`, shrink default 1, import handles, exnref's ID
+    (`a1618195c`, `61541dff2`; every ID old → new in [divergences.md](divergences.md) § "Numeric
+    IDs — the register"). ✅ (b) the wabt facade: `validate()`, `toBinary`'s `log`, a gating
+    `parseWat` feature bag (`5984b5a79`; ⚠️ wasmtk's one partial bag, CL24). ✅ (c) `wasm-opt`
+    judges its output with our validator, not the host engine (`5b1e64999`); MergeLocals,
+    SSANoMerge and StackIR fail loudly (`d9c271195`, corpus and six modules unchanged). ✅ (d)
+    raw control characters in strings refused (`4b03ff338`); a missing segment offset refused by
+    the parser (`23f5d9570`). ✅ (e) `parseS32Literal` / `parseS64Literal` refuse past the range
+    (`458af6c10`). **Open:** ⬚ `i64.const(low, high)` (CL19) — the check needed a lint
+    suppression and was reverted (`052e8f5fa`; owner: "if it needs an ignore statement it is
+    not a fix"): a second parameter (surface gate: MAJOR) or leave it, the owner's to choose.
+    **Decided 2026-11-05 (owner): the second parameter**, `high?: never`, throwing. ✅ **LANDED
+    2026-11-09 for 3.0.0** (owner: "Land queued, then 3.0.0"; divergence CL19, closed).
+    ⬚ LowerBlockParams refuses a `try_table` catch (and a `br_on_*`) to a loop with parameters
+    (`lower-block-params.ts:426`): `-O1`, `-O2`, even `--vacuum` exit 1 on a valid module — not
+    yet done (a lowering to design: the catch's values must reach the loop's parameters).
+
+**Item 52 closed 2026-11-30** (owner: "proceed with the work on the defects and gaps"): the last
+part, LowerBlockParams' refusal of a `br_on_*` or a `try_table` catch to a parametrised loop, is
+LOWERED through a landing block; and the first `-O2` run exposed a CFG defect of our own
+(`passes/cfg.ts` had no `br_on_*` edge), fixed with it. The record:
+[ir-convergence-optimizer.md](../ir-convergence-optimizer.md) § R15, "Landing blocks".
+
+50. ◐ **Code lens pass 2's recorded findings — FIXED 2026-10-28 but two** (owner: "fix the 52
+    and 50 items"). ✅ CL6 `--generate-names` (`efbfc6f8e`), CL8 objdump's rec-group count
+    (`ef56a7d32`), CL9 `-S` names (`c246edcc3`), CL10 / CL11 `wasm-interp` (`7170ac901`), CL13
+    `wasm-validate` silent (`030ddebb8`), CL14 `wasm2wat` flags and validation (`631055f4f`);
+    (b) branch hints on an instruction only (`f27ffb263`); (c) a tag with no type index refused
+    (`cd6c5874d`); (d) export errors located, `Export.loc` (`b93cbe456`); (e) 2^63 alignment
+    printed exactly (`827178d5b`). **Held for the owner:** ⚖️ CL12 — enforcing wabt's
+    bulk-memory → reference-types coupling would reverse the owner's 2026-10-24 ruling ("RECORDED,
+    NOT ENFORCED … nothing turns a feature on or off with another"); ⚖️ CL7 — upstream's `-x` is
+    details and its `-d` a disassembly binaryang lacks, so matching it changes what our `-d`
+    means (a CLI-contract decision), and upstream's details cover every section.
+    **Decided 2026-11-05 (owner):** CL12 → DESIGN, the ruling kept, no code. CL7 → upstream's
+    flags in two steps: ✅ `-x` / `--details`, `-d` deprecated with a warning, and the printed
+    lines upstream's character for character (on `main`, a MINOR); ⬚ the sections not yet printed
+    (Table, Memory, Global, Start, Elem, Code, Data, Tag, Custom) — mine; ✅ `-d` as
+    `--disassemble`, refused until there is a disassembler — LANDED 2026-11-09 for 3.0.0.
+
+**Item 50 closed 2026-11-30** (same direction): CL7's last part — every section of
+`wasm-objdump -x`, upstream's lines — is done; CL12 stays DESIGN as decided. The record:
+[divergences-open.md](../divergences-open.md), row CL7.

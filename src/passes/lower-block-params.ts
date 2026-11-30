@@ -58,10 +58,29 @@
  *   a trampoline: the table selects a case, each case branches in its target's
  *   convention.
  *
- * Refused rather than mis-lowered: a `br_on_*` to a parametrised loop, a
- * `try_table` catch to one, and a branch that names its target by depth. None
- * occurs in the corpus; each needs a rewrite of the control flow rather than of
- * a node.
+ * - **A `br_on_*` or a `try_table` catch** to a parametrised loop delivers its
+ *   values by a branch that cannot write locals on the way, so it goes through
+ *   a LANDING block: the edge is retargeted to a fresh block whose results are
+ *   the loop's parameters, and the code after that block writes the loop's
+ *   locals and branches back with nothing. The instruction's own fallthrough
+ *   leaves by a `br` past the landing:
+ *
+ *       block $after (result <fallthrough>)
+ *         block $land (result <loop params>)
+ *           br_on_* $land …  /  try_table (catch … $land) … end
+ *           br $after                    ;; the fallthrough, carried out
+ *         end
+ *         local.set <loop locals>        ;; what the edge delivered
+ *         br $loop
+ *       end
+ *
+ *   A `br_on_*`'s operands go into temporaries first: the landing blocks
+ *   could not reach values already on the stack. 🔧 Both were refused until
+ *   2026-11-30 (open-work 52): `-O1`, `-O2` and `--vacuum` exited 1 on a valid
+ *   module.
+ *
+ * Refused rather than mis-lowered: a branch that names its target by depth.
+ * Passes require names, so none reaches here.
  *
  * Nothing here runs unless a construct actually keeps parameters: 8 of 3,083
  * corpus modules, 41 constructs (14 `block`, 13 `loop`, 13 `if`, 1
@@ -81,16 +100,18 @@ import {
   makePop,
   makeRegion,
   makeSwitch,
+  makeUnreachable,
+  refNullType,
   type RegionExpr,
   typeOf,
 } from '../ir/expressions.ts';
 import { deriveTypes, slots } from '../ir/derive-types.ts';
-import type { ValueType } from '../ir/gc-types.ts';
+import { AbstractHeapType, type HeapType, isRefType, type ValueType } from '../ir/gc-types.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { mapChildrenShallow, walkExpression } from '../ir/walk.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
-import { type Var, varIndex } from '../ir/ir.ts';
+import { type BlockResult, BrOnOp, heapAbstract, type Var, varIndex, varName } from '../ir/ir.ts';
 import { pushAll } from '../core/arrays.ts';
 
 /** Whether any construct in `e` keeps block parameters. */
@@ -118,6 +139,54 @@ function paramsOf(e: Expression): BlockParams | undefined {
 function popFor(e: Expression): Expression {
   const values = slots(typeOf(e));
   return makePop(values.length > 0 ? values[values.length - 1]! : Unreachable);
+}
+
+/** A block's declared result for these slot types. */
+function resultOf(types: readonly ValueType[]): BlockResult {
+  if (types.length === 0) return None;
+  return types.length === 1 ? types[0]! : [...types];
+}
+
+/**
+ * The reference a `br_on_*` leaves when it does NOT branch — none for
+ * `br_on_non_null`. Its node type is the operand's (`derive-types.ts`), wider
+ * than this; a block declaring the fallthrough needs the exact one.
+ */
+function refThrough(n: Expression & { kind: typeof ExpressionKind.BrOn }): ValueType[] {
+  const ref = (heapType: HeapType, nullable: boolean): ValueType =>
+    nullable && heapType.kind === 'abstract' ? refNullType(heapType) : { heapType, nullable };
+  switch (n.opcode) {
+    case BrOnOp.NonNull:
+      return [];
+    case BrOnOp.Null: {
+      const t = typeOf(n.ref) as ValueType;
+      if (isRefType(t)) return [ref(t.heapType, false)];
+      // A shorthand (`externref` …): the abstract heap whose `ref.null` it is.
+      const heap = Object.values(AbstractHeapType).map((h) => heapAbstract(h)).find((h) => {
+        try {
+          return refNullType(h) === t;
+        } catch {
+          return false; // an abstract heap with no shorthand
+        }
+      });
+      if (heap === undefined) throw new Error('lower-block-params: br_on_null of a non-reference');
+      return [ref(heap, false)];
+    }
+    case BrOnOp.Cast:
+    case BrOnOp.CastDescEq:
+      // rt1 minus rt2: a null goes to the target when rt2 takes it.
+      return [ref(n.from!.heapType, n.from!.nullable && !n.to!.nullable)];
+    default:
+      // The `_fail` pair falls through with what the cast succeeded on.
+      return [ref(n.to!.heapType, n.to!.nullable)];
+  }
+}
+
+/** A landing block: edges retargeted to `label` land there, for the loop `loop`. */
+interface Landing {
+  readonly label: string;
+  readonly loop: string;
+  readonly into: Slots;
 }
 
 /** A region with `lead` in front of its instructions. */
@@ -161,7 +230,8 @@ class Lowering {
     if (e.kind === ExpressionKind.Block || e.kind === ExpressionKind.Region) {
       return { ...e, children: this.sequence(e.children) } as Expression;
     }
-    return mapChildrenShallow(e, (c) => this.inside(c));
+    const mapped = mapChildrenShallow(e, (c) => this.inside(c));
+    return mapped.kind === ExpressionKind.TryTable ? this.landCatches(mapped) : mapped;
   }
 
   /** Statements that leave `e`'s values on the stack, lowered. */
@@ -283,13 +353,95 @@ class Lowering {
         }));
         break;
       case ExpressionKind.TryTable:
-        this.refuseCatchTo(c);
         (bare as { body: RegionExpr }).body = region(c.body);
-        break;
+        out.push(this.landCatches(bare as typeof c));
+        return out;
       default:
         throw new Error(`lower-block-params: ${String(c.kind)} keeps parameters`);
     }
     out.push(bare);
+    return out;
+  }
+
+  /**
+   * `inner`, whose edges were retargeted to `landings`, wrapped so that each
+   * landing writes its loop's locals and branches back with nothing, and
+   * `inner`'s own fallthrough (`through`) leaves past them. See the module doc.
+   */
+  private land(
+    inner: Expression,
+    through: readonly ValueType[],
+    landings: readonly Landing[],
+  ): Expression {
+    const after = this.fresh('$after');
+    let chain: Expression[] = [inner, makeBreak(after, undefined, through.map((t) => makePop(t)))];
+    for (const { label, loop, into } of landings) {
+      const sets: Expression[] = [];
+      for (let i = into.slots.length - 1; i >= 0; i--) {
+        sets.push(makeLocalSet(varIndex(into.slots[i]!), makePop(into.types[i]!)));
+      }
+      chain = [makeBlock(chain, label, resultOf(into.types)), ...sets, makeBreak(loop)];
+    }
+    return makeBlock(chain, after, resultOf(through));
+  }
+
+  /** A `try_table` whose catches to parametrised loops go through landings. */
+  private landCatches(t: Expression & { kind: typeof ExpressionKind.TryTable }): Expression {
+    const landings: Landing[] = [];
+    const byLoop = new Map<string, string>();
+    const catches = t.catches.map((k) => {
+      const into = this.loopAt(k.target);
+      if (into === undefined) return k;
+      const loop = this.labelOf(k.target);
+      let label = byLoop.get(loop);
+      if (label === undefined) {
+        label = this.fresh('$land');
+        byLoop.set(loop, label);
+        landings.push({ label, loop, into });
+      }
+      return { ...k, target: varName(label) };
+    });
+    if (landings.length === 0) return t;
+    return this.land({ ...t, catches } as Expression, slots(typeOf(t)), landings);
+  }
+
+  /**
+   * A `br_on_*` to a parametrised loop: its operands into temporaries — the
+   * landing blocks around it could not reach them on the stack — then the
+   * instruction, reading them back, through a landing.
+   */
+  private landBrOn(
+    n: Expression & { kind: typeof ExpressionKind.BrOn },
+    into: Slots,
+  ): Expression[] {
+    const out: Expression[] = [];
+    if (operandsInOrder(n).some((o) => typeOf(o) === Unreachable)) {
+      // Never reached: the operands for their effects, then a barrier.
+      for (const o of operandsInOrder(n)) pushAll(out, this.hoist(o));
+      out.push(makeUnreachable());
+      return out;
+    }
+    // The values carried below the ref: those the node holds, and before them
+    // any it leaves on the stack — the decoder's route holds none (`BrOnExpr`).
+    const all = n.opcode === BrOnOp.Null ? into.types.length : into.types.length - 1;
+    const held = n.values.reduce((sum, v) => sum + slots(typeOf(v)).length, 0);
+    const implicit = into.types.slice(0, all - held);
+    const ops = [...implicit.map((t) => makePop(t)), ...operandsInOrder(n)];
+    const types = ops.flatMap((o) => slots(typeOf(o)));
+    const temps: Slots = { slots: types.map((t) => this.local(t)), types };
+    pushAll(out, this.take(ops, temps).out);
+    const gets = temps.slots.map((s, i) => makeLocalGet(varIndex(s), types[i]!));
+    const label = this.fresh('$land');
+    const rebuilt = {
+      ...n,
+      target: varName(label),
+      values: gets.slice(0, all),
+      ref: gets[all]!,
+      ...(n.desc === undefined ? {} : { desc: gets[all + 1]! }),
+    } as Expression & { kind: typeof ExpressionKind.BrOn };
+    const through = [...types.slice(0, all), ...refThrough(rebuilt)];
+    const loop = this.labelOf(n.target);
+    out.push(this.land(rebuilt, through, [{ label, loop, into }]));
     return out;
   }
 
@@ -314,6 +466,7 @@ class Lowering {
       }
       return this.trampoline(n, loop.types);
     }
+    if (n.kind === ExpressionKind.BrOn) return this.landBrOn(n, loop);
     throw new Error(`lower-block-params: ${String(n.kind)} is not a branch`);
   }
 
@@ -386,7 +539,7 @@ class Lowering {
   }
 
   /** A label the function does not already use. */
-  private fresh(): string {
+  private fresh(prefix = '$case'): string {
     if (this.used === undefined) {
       this.used = new Set();
       walkExpression(this.f.body, (e) => {
@@ -394,8 +547,8 @@ class Lowering {
         if (label) this.used!.add(label);
       });
     }
-    while (this.used.has(`$case${this.cases}`)) this.cases++;
-    const name = `$case${this.cases++}`;
+    while (this.used.has(`${prefix}${this.cases}`)) this.cases++;
+    const name = `${prefix}${this.cases++}`;
     this.used.add(name);
     return name;
   }
@@ -415,24 +568,11 @@ class Lowering {
         // through a trampoline when the targets mix.
         return [...e.targets, e.defaultTarget].map((v) => this.loopAt(v)).find((l) => l);
       case ExpressionKind.BrOn:
-        if (this.loopAt(e.target) !== undefined) {
-          throw new Error('lower-block-params: a br_on_* to a parametrised loop is not lowered');
-        }
-        return undefined;
-      case ExpressionKind.TryTable:
-        this.refuseCatchTo(e);
-        return undefined;
+        // Lowered through a landing by `branch`. A `try_table`'s catches are
+        // not operands: `inside` and `construct` land them, with no split.
+        return this.loopAt(e.target);
       default:
         return undefined;
-    }
-  }
-
-  /** A `try_table` catch delivers values to its target: to a parametrised loop, refused. */
-  private refuseCatchTo(e: Expression & { catches: readonly { target: Var }[] }): void {
-    if (e.catches.some((k) => this.loopAt(k.target) !== undefined)) {
-      throw new Error(
-        'lower-block-params: a try_table catch to a parametrised loop is not lowered',
-      );
     }
   }
 

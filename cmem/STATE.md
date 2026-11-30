@@ -1,23 +1,21 @@
 # STATE: binaryang
 
-Updated: 2026-11-27, machine-only material pulled in before the drive leaves
+Updated: 2026-11-30, open-work 52, 50 (CL7), CL8 and nesting stage 1 committed on `fix/defects-gaps`
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
   publish.yml run 45712317393 green in every job, first attempt
 - 4.1.2 on 2026-11-20, run 44782414500 green in every job, first attempt
-- 4.1.1 on 2026-11-19 (release.md § 4.1.1);
-  publish.yml run 44639032099 GREEN since the owner's re-run (attempt 1 red only in npm's
-  provenance read-back: npm lagged ~3 min)
+- 4.1.1 on 2026-11-19 (release.md § 4.1.1); run 44639032099 green on the owner's re-run
 - 4.1.0 on 2026-11-19, run 44621909375 green in every job
-- Unreleased on main: nothing (unreleased.md)
-- Working branch: none (main)
+- Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
+- Working branch: `fix/defects-gaps`, committed, not merged or pushed (the owner's word)
 
 ## Now
-- 2026-11-27: the drive leaves the dev machine for the platform checks (workspace
-  machine-setup.md). Everything machine-only was pulled in first: the 11-24 memory probes
-  (hardening.md § "Peak memory on linux-x64"), the Linux-run script, and the rebuild notes for
-  what stays (`cmem/local/environment.md` § "What stays behind"); scratch and temp emptied
+- 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
+  50 / CL7 and CL8 (`wasm-objdump`), nesting option 2 stage 1 (name resolution) done; gate 32/32
+- 2026-11-27: machine-only material pulled into cmem before the platform checks (hardening.md,
+  `cmem/local/environment.md` § "What stays behind")
 - Bun runs with memory64 on; the Bun known-differences list is EMPTY; no test skips anywhere
 - H39 is merged and reviewed (`src/host.ts`, its gate, `--self-check`; `-o NUL` on Deno fixed)
 - H38 is done in all seven steps (4–6 on 2026-11-20); `check-cmem`: all limits hold
@@ -32,7 +30,8 @@ Updated: 2026-11-27, machine-only material pulled in before the drive leaves
   --self-check); pending: four
 
 ## Next
-1. Nothing queued but open-work 55 (D1 rules text, next release); the next work is the owner's call
+1. Owner's call: "commit" the branch; then nesting option 2 stage 2, the interpreter's
+   executor (~480, now the lowest; hardening.md); open-work 55 for the next release
 2. Workspace: C48's "shipped in 4.2.0" bullet committed and pushed there (277b3f0, 2026-11-27,
    owner-directed); C48 stays open for wasmtk. C49's answer 71fea74. C52 answered (2c9c272,
    owner-directed): D1's names intended, the encoding the key — open-work 55 for the next release

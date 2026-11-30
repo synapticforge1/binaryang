@@ -27,6 +27,24 @@ trampoline. Its behaviour check found Q1–Q3; the same check over the whole tes
 statements are not operands, and a bare `pop` statement is not a phantom — the `fac-ssa` route-A
 fixture caught the pair.
 
+**Landing blocks (open-work 52, 2026-11-30).** A `br_on_*` or a `try_table` catch to a
+parametrised loop was REFUSED (`-O1`, `-O2`, `--vacuum` exited 1 on a valid module): its branch
+cannot write the loop's locals on the way. Now the edge is retargeted to a fresh block whose
+results are the loop's parameters; after that block, `local.set`s of `pop`s write the loop's
+locals and a value-less `br` goes back; the instruction's own fallthrough leaves by a `br` past the
+landing (`$after`). A `br_on_*`'s operands go into temporaries first — the blocks around it cannot
+reach the stack — including the carried values the decoder's route leaves ON the stack, not in
+`values` (`BrOnExpr`). `$after` declares the fallthrough EXACTLY (`refThrough`): the node's type is
+the operand's, wider than what `br_on_null` / the cast pair leave.
+🔧 The first `-O2` run of the `br_on_null` fixture HUNG, and the bisect (prefixes of the default
+pipeline, run on V8) named PrecomputePropagate: `passes/cfg.ts` had no `BrOn` case, so a
+`br_on_*` was straight-line code with NO edge to its target. The landing's sets reached the loop
+head only through that edge, so the carried value folded to its first one. That defect was ours
+on any GC module (a set before a `br_on_*`, read only where it branches to) since the CFG was
+ported: `tests/binaryen-ts/passes/cfg_br_on.test.ts` fails 6 of 9 without the fix, with no block
+parameter. **How to apply:** a fixture with a loop gets a trip guard (`unreachable` past 100
+trips), so a lowering that loses the carried value traps instead of hanging the suite.
+
 #### The first attempt, as its commit recorded it (folded 2026-11-05, open-work 43)
 
 Its only record was the commit message of the local branch `wip/r15-tree-pass` (2026-09-20; id

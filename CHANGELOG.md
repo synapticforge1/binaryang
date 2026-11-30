@@ -1,5 +1,27 @@
 # Changelog
 
+## Unreleased
+
+- **Fixed: the optimizer could change what a GC module computes.** Its control-flow graph had no
+  edge for `br_on_null`, `br_on_non_null`, `br_on_cast` or `br_on_cast_fail`, so a local set
+  before one of them and read only where it branches to looked dead from that set:
+  `-O2` / `-O3` (PrecomputePropagate, CoalesceLocals) rewrote the read. Through 4.2.0.
+- **`-O1`, `-O2` and `--vacuum` now optimize a module with a `br_on_*` or a `try_table` catch
+  that branches to a loop with parameters.** Through 4.2.0 the optimizer refused such a valid
+  module and exited 1.
+- **`wasm-objdump -x` prints every section, as wabt's `wasm-objdump -x` 1.0.41 does**: tables,
+  memories, tags, globals with their initial values, the start function, data count, element
+  segments, code sizes, data segments with a hex dump, and the `name`, `target_features`,
+  `linking` and `reloc.*` custom sections (any other custom section: its name). Names come from
+  imports, exports, the name section and linking symbols, as upstream's; the output starts with
+  a blank line and the module's name, as upstream's. Through 4.2.0 it stopped after the exports.
+  Where we differ on purpose: a `v128` global's initial value is printed (upstream prints a
+  leftover value), and names are made printable.
+- **`wasm-objdump` (and `-h`) prints the section table as wabt's does**: capitalized section
+  names in a 9-character column, `start: N` for the start section, a custom section's name at
+  the end of its line, and no blank line after the table. Through 4.2.0 the names were lower
+  case, padded wider, and a custom section's name stood in the name column.
+
 ## 4.2.0
 
 A minor release: hardening against hostile input, and fixes to how the command-line tools write

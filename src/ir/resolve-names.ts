@@ -38,6 +38,7 @@ import type {
 } from './ir.ts';
 import { isRefValueType, locOf, mapHeapVar, varIndex } from './ir.ts';
 import { countImports } from './ir.ts';
+import { visitChildren } from './walk.ts';
 
 // ---------------------------------------------------------------------------
 // Name binding map
@@ -83,6 +84,9 @@ export function resolveNames(module: Module, errors: ErrorList = makeErrorList()
 // ---------------------------------------------------------------------------
 // ResolveContext
 // ---------------------------------------------------------------------------
+
+/** The constructs with regions: each resolved whole by its own arm, labels in scope. */
+const STRUCTURED: ReadonlySet<string> = new Set(['block', 'loop', 'if', 'try', 'try_table']);
 
 class ResolveContext {
   private readonly module: Module;
@@ -333,9 +337,67 @@ class ResolveContext {
    * {@link resolveOperator} is 700 lines, so EVERY level of nesting paid its
    * whole frame — name resolution gave up near 400 nested blocks, the lowest
    * ceiling of any stage. The constructs that nest now recurse through small
-   * frames: this one and `resolve<Kind>`.
+   * frames: this one and `resolve<Kind>`. An operator no longer recurses at all:
+   * {@link resolveOperatorTree} works its operands out first.
    */
   private resolveExpr(e: Expr): [Result, Expr] {
+    const ready = this.ready.get(e);
+    if (ready !== undefined) {
+      this.ready.delete(e);
+      return ready;
+    }
+    return STRUCTURED.has(e.kind) ? this.resolveStructured(e) : this.resolveOperatorTree(e);
+  }
+
+  /**
+   * Results {@link resolveOperatorTree} worked out ahead, each waiting for the arm of
+   * {@link resolveOperator} that asks for it — which then takes it instead of recursing.
+   */
+  private readonly ready = new Map<Expr, [Result, Expr]>();
+
+  /**
+   * An operator and its operand tree, resolved with NO recursion through
+   * {@link resolveOperator} (nesting option 2, 2026-11-30). Every operand below `root` is
+   * resolved first, bottom-up and left to right, by an explicit stack — a structured operand
+   * (`block`, `if` …) through its own small arm — and held in {@link ready}; then each operator's
+   * arm finds its operands there. That frame, sized by a 700-line switch, was the lowest ceiling
+   * of any stage: 424 levels of operand chain on Node 22 / 24 / 26 (`wat2wasm` and every writer
+   * call it), where the reader holds 780. The arms themselves are unchanged.
+   */
+  private resolveOperatorTree(root: Expr): [Result, Expr] {
+    const added: Expr[] = [];
+    const stack: { e: Expr; expanded: boolean }[] = [{ e: root, expanded: false }];
+    try {
+      while (stack.length > 0) {
+        const top = stack[stack.length - 1]!;
+        if (!top.expanded) {
+          top.expanded = true;
+          if (STRUCTURED.has(top.e.kind)) continue; // resolved whole, by its own arm
+          const kids: Expr[] = [];
+          visitChildren(top.e, (c) => {
+            if (c.kind !== 'region' && !this.ready.has(c)) kids.push(c);
+          });
+          for (let i = kids.length - 1; i >= 0; i--) stack.push({ e: kids[i]!, expanded: false });
+          continue;
+        }
+        stack.pop();
+        if (top.e === root) return this.resolveOperator(root);
+        if (this.ready.has(top.e)) continue; // one node reached twice (a shared operand)
+        const done = STRUCTURED.has(top.e.kind)
+          ? this.resolveStructured(top.e)
+          : this.resolveOperator(top.e);
+        this.ready.set(top.e, done);
+        added.push(top.e);
+      }
+      throw new Error('resolve-names: the operand walk lost its root');
+    } finally {
+      // Every arm takes what it asked for; nothing worked out here outlives this call.
+      for (const e of added) this.ready.delete(e);
+    }
+  }
+
+  /** A structured construct, through its own small arm. */
+  private resolveStructured(e: Expr): [Result, Expr] {
     switch (e.kind) {
       case 'block':
         return this.resolveBlock(e);
@@ -348,7 +410,7 @@ class ResolveContext {
       case 'try_table':
         return this.resolveTryTable(e);
       default:
-        return this.resolveOperator(e);
+        return this.resolveOperatorTree(e);
     }
   }
 

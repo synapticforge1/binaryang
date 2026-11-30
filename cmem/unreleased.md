@@ -1,8 +1,18 @@
 # Unreleased on `main` — what the next release note must say
 
 **As of 2026-11-25 (UTC): the last release is `v4.2.0`, on JSR AND npm, both with provenance**
-([release.md](release.md) § "4.2.0"). Nothing is unreleased on `main`. (Check:
+([release.md](release.md) § "4.2.0"). (Check:
 `git log --oneline v4.2.0..main -- src/ main.ts jsr.json README.md`.)
+
+**Unreleased (branch `fix/defects-gaps`, 2026-11-30; CHANGELOG § Unreleased):**
+- **Fixed, wrong output:** `passes/cfg.ts` gave a `br_on_*` no edge to its target, so -O2/-O3
+  could rewrite a local read on the branch path (any GC module; `cfg_br_on.test.ts`).
+- **Open-work 52's last part:** LowerBlockParams lowers a `br_on_*` / `try_table` catch to a
+  parametrised loop through a landing block (it refused: `-O1`, `-O2`, `--vacuum` exit 1).
+- **Open-work 50 / CL7:** `wasm-objdump -x` prints every section, upstream's lines; output
+  starts with upstream's blank line and `module name:` line (in `-h` mode too). A MINOR by
+  behaviour: the CLI's output and the library's `text` grow; no declaration changes.
+- **CL8:** the `-h` table is upstream's line for line (names, widths, `start:`, customs).
 
 **Shipped in 4.2.0** (CHANGELOG § 4.2.0; kept here until the next release): the fixes batch,
 reviewed in 11 rounds (the last with no items), gated on win-x64 and linux-x64. The API surface

@@ -352,6 +352,24 @@ class _CFGBuilder {
         return;
       }
 
+      // A `br_on_*` is a conditional branch, as `br_if` is: its operands in
+      // order (carried values, the ref, a descriptor), an edge to its target,
+      // and a fallthrough. 🔧 It fell to the `default` arm — straight-line code
+      // with NO edge — so a set reaching the target only through it was
+      // invisible: PrecomputePropagate folded a loop's carried value to its
+      // first one at -O2 (open-work 52's landing blocks, 2026-11-30).
+      case ExpressionKind.BrOn: {
+        for (const v of e.values) this.visit(v);
+        this.visit(e.ref);
+        if (e.desc !== undefined) this.visit(e.desc);
+        const target = this.resolveLabel(labelName(e.target));
+        if (target) this.link(this.current, target);
+        const fall = this.newBlock();
+        this.link(this.current, fall);
+        this.current = fall;
+        return;
+      }
+
       case ExpressionKind.Return: {
         for (const v of e.values) this.visit(v);
         this.current = null;

@@ -117,3 +117,30 @@ reader's double count, fixed in 4.2.0, C-H2…C-H6) and three `csedeep` (7.5 MB)
 reading, "local variable out of range (max 1)" after 12–17 s and 2.8–4.7 GB — most likely the
 generator's module, NOT checked. One timed out: `straight` 100,000 sets, Bun `-O2`, killed at 150 s
 (1.2 GB), measured before the 2026-11-25 pass bounds; not re-run on 4.2.0.
+
+## Nesting option 2 — the cold capacities, measured 2026-11-30
+
+Each figure is the deepest nesting a FRESH process completes (win-x64, bisected to 2%), with
+`MAX_NESTING_DEPTH` lifted in a scratch copy of `src/` (the limit refuses at 256 first). Shapes:
+an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the same bytes; stages:
+`wat2wasm` (folded text), `read` (`readBinaryIr`), `validate`, `wasm2wat`, `write`
+(`readForPasses` + `writeWasm`), `interp` (runs the export), `opt` (-O1 and write).
+
+- **V8 (Node 22.23 / 24.21 / 26.12, Deno 2.9.6), before:** chain — `wat2wasm`, `write`, `opt`
+  424–440; `interp` 544–552; `read`, `validate`, `wasm2wat` 752–800. Blocks — `interp` 480–488;
+  the rest 656–704.
+- **Bun 1.4.5:** 6,080 (`write`, blocks) at the lowest; 10,000–18,700 elsewhere.
+- 🔑 **The 424 was name resolution, not the parser or the writers** (open-work's stage list said
+  "folded-WAT parsing and the writers' operand recursion"): a stack trace at 600 showed only
+  `ResolveContext.resolveExpr` ↔ `resolveOperator`, whose 700-line switch sizes every frame.
+  `writeWasm` runs it, so every writer and `wat2wasm` inherited it. **Fixed (stage 1):**
+  `resolveOperatorTree` resolves an operator's operand tree bottom-up by an explicit stack and
+  hands each arm its operands ready-made — the arms unchanged. After: chain `write` / `opt` /
+  `wat2wasm` 744–776 on Node 22 and 24, level with the reader.
+- **Now lowest: the interpreter, ~480 (blocks).** `Interpreter.exec` walks the tree
+  recursively; making it iterative is a rewrite of the executor (stage 2). Then the reader,
+  `ExprVisitor` (validator and writers) and the walkers, all ~650–800 — so the limit can rise
+  only once those are done too, and browsers are measured.
+- Measured by `bun scripts/nesting/capacity.ts` (`--stages=`, `--runtimes=`): one stage at one depth in a
+  fresh process, against a temp copy of `src/` with the limit lifted (removed after); a stage's own
+  "too deeply nested" report counts as running out.

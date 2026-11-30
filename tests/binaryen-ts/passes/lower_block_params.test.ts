@@ -21,7 +21,7 @@
 // because the encoder writes parameters as written, and read as a success.
 
 import { describe, it } from 'node:test';
-import { assert, assertEquals, assertThrows } from '@std/assert';
+import { assert, assertEquals } from '@std/assert';
 
 import { wat2wasm } from '../../../src/tools/wat2wasm.ts';
 import { readBinaryIr } from '../../../src/reader/binary-reader.ts';
@@ -201,6 +201,69 @@ const FIXTURES: { name: string; wat: string; args: unknown[][]; routes?: string[
             (br_table $out $l (i32.sub (local.get 0) (i32.const 1)) (local.get 0))))))`,
     args: [[0], [3]],
   },
+  // Open-work 52: the three below were REFUSED until 2026-11-30, so `-O1`, `-O2`
+  // and `--vacuum` exited 1 on these valid modules. Each adds 3 per pass, so a
+  // lowering that drops or repeats a pass changes the answer, and the
+  // guard makes one that loses the loop's value TRAP rather than spin (the first
+  // -O2 run hung here: open-work 52's landing exposed `cfg_br_on.test.ts`'s defect).
+  {
+    // The branch carries the accumulator BELOW the ref it tests: both must
+    // reach the landing, and the fallthrough keeps both.
+    name: 'a br_on_null to a parametrised loop, carrying a value below the ref',
+    wat: `(module
+      (global $trips (mut i32) (i32.const 0))
+      (func (export "f") (param i32) (result i32)
+        (i32.const 0)
+        (loop $l (param i32) (result i32)
+          (global.set $trips (i32.add (global.get $trips) (i32.const 1)))
+          (if (i32.gt_u (global.get $trips) (i32.const 100)) (then unreachable))
+          (i32.const 3) (i32.add)
+          (local.set 0 (i32.sub (local.get 0) (i32.const 1)))
+          (if (result i31ref) (local.get 0)
+            (then (ref.null i31))
+            (else (ref.i31 (i32.const 0))))
+          (br_on_null $l)
+          (drop))))`,
+    args: [[1], [4]],
+  },
+  {
+    // The thrown value becomes the loop's parameter: the catch delivers it.
+    name: 'a try_table catch to a parametrised loop',
+    wat: `(module
+      (global $trips (mut i32) (i32.const 0))
+      (tag $t (param i32))
+      (func (export "f") (param i32) (result i32) (local $a i32)
+        (i32.const 0)
+        (loop $l (param i32) (result i32)
+          (global.set $trips (i32.add (global.get $trips) (i32.const 1)))
+          (if (i32.gt_u (global.get $trips) (i32.const 100)) (then unreachable))
+          (local.set $a (i32.add (i32.const 3)))
+          (local.set 0 (i32.sub (local.get 0) (i32.const 1)))
+          (try_table (catch $t $l)
+            (if (local.get 0) (then (throw $t (local.get $a)))))
+          (local.get $a))))`,
+    args: [[1], [4]],
+  },
+  {
+    // The try_table keeps a parameter of its own AND catches to the loop: its
+    // entry value lowered as any construct's, its catch through a landing.
+    name: 'a parametrised try_table whose catch is to a parametrised loop',
+    wat: `(module
+      (global $trips (mut i32) (i32.const 0))
+      (tag $t (param i32))
+      (func (export "f") (param i32) (result i32) (local $a i32)
+        (i32.const 0)
+        (loop $l (param i32) (result i32)
+          (global.set $trips (i32.add (global.get $trips) (i32.const 1)))
+          (if (i32.gt_u (global.get $trips) (i32.const 100)) (then unreachable))
+          (local.set $a (i32.add (i32.const 3)))
+          (local.set 0 (i32.sub (local.get 0) (i32.const 1)))
+          (local.get $a)
+          (try_table (param i32) (result i32) (catch $t $l)
+            (local.get 0) (i32.eqz) (br_if 0)
+            (throw $t)))))`,
+    args: [[1], [4]],
+  },
 ];
 
 describe('lowerBlockParams: each shape, lowered alone and at -O2, on both routes', () => {
@@ -223,20 +286,6 @@ describe('lowerBlockParams: each shape, lowered alone and at -O2, on both routes
       });
     }
   }
-});
-
-describe('lowerBlockParams: what it refuses rather than mis-lowers', () => {
-  it('a br_on_* to a parametrised loop', () => {
-    const bytes = asm(`(module
-      (func (export "f") (param externref) (result i32)
-        (i32.const 1)
-        (loop $l (param i32) (result i32)
-          (br_on_null $l (local.get 0))
-          (drop))))`);
-    for (const load of Object.values(ROUTES)) {
-      assertThrows(() => lowerBlockParams(load(bytes)), Error, 'br_on_* to a parametrised loop');
-    }
-  });
 });
 
 describe('lowerBlockParams: a tree pass, not a round trip', () => {

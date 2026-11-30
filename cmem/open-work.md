@@ -23,38 +23,21 @@ chain through `wat2wasm` and the writer; blocks through the interpreter ~490) an
 real code nests 25 (421 real-compiler modules) and 40 (spec). **Option 2, stage by stage, lowest
 ceiling first** — each stage made iterative (an explicit stack), its cold capacity re-measured
 on every runtime, and the limit raised only to what EVERY stage then holds with margin (the
-test's `LOWEST_MEASURED_CAPACITY` and README move with it): (1) folded-WAT parsing and the
-writers' operand recursion (425); (2) the interpreter's `exec` (~490); (3) the shared walkers
-`walkExpression` / `mapExpression` (86 call sites in 30 files inherit them); (4) the validator,
-`wasm2wat`, and the passes with recursion of their own. Browsers (Chrome / Firefox / Safari) are
-not measured yet: measure them before raising the limit.
+test's `LOWEST_MEASURED_CAPACITY` and README move with it): (1) ✅ 2026-11-30 — the 425 was
+NAME RESOLUTION on the write path, not the parser or writers ([hardening.md](hardening.md)
+§ "Nesting option 2"): `resolveOperatorTree`, chain 424 → ~760 on V8; (2) the interpreter's
+`exec` (~480, now the lowest); (3) the shared walkers `walkExpression` / `mapExpression` (86
+call sites in 30 files inherit them); (4) the reader, `ExprVisitor` (validator, writers),
+`wasm2wat`, and the passes with recursion of their own (all ~650–800). Browsers (Chrome /
+Firefox / Safari) are not measured yet: measure them before raising the limit.
 
 § The dated State paragraphs and the security-review rounds 1–4 (2026-10-23 to 2026-11-18): moved to [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md)
 
-§ Closed items 33–49, 53, 54 and the "(Item N closed …)" notes, "Conformance", "The wasmtk thread": moved to [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md)
+§ Closed items 33–50, 52–54 and the "(Item N closed …)" notes, "Conformance", "The wasmtk thread": moved to [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md)
 
 **Owner's order (2026-09-28):** defects and gaps first, then optimizer and IR, then re-evaluate.
 
 ## Defects and gaps — the owner's first
-
-52. ◐ **Code lens pass 3's recorded findings — FIXED 2026-10-28 but two** (owner: "fix the 52
-    and 50 items"; branch `fix/open-50-52`). ✅ (a) the binaryen facade mirrors binaryen.js 132:
-    type IDs, Features, `getFeatures()`, shrink default 1, import handles, exnref's ID
-    (`a1618195c`, `61541dff2`; every ID old → new in [divergences.md](divergences.md) § "Numeric
-    IDs — the register"). ✅ (b) the wabt facade: `validate()`, `toBinary`'s `log`, a gating
-    `parseWat` feature bag (`5984b5a79`; ⚠️ wasmtk's one partial bag, CL24). ✅ (c) `wasm-opt`
-    judges its output with our validator, not the host engine (`5b1e64999`); MergeLocals,
-    SSANoMerge and StackIR fail loudly (`d9c271195`, corpus and six modules unchanged). ✅ (d)
-    raw control characters in strings refused (`4b03ff338`); a missing segment offset refused by
-    the parser (`23f5d9570`). ✅ (e) `parseS32Literal` / `parseS64Literal` refuse past the range
-    (`458af6c10`). **Open:** ⬚ `i64.const(low, high)` (CL19) — the check needed a lint
-    suppression and was reverted (`052e8f5fa`; owner: "if it needs an ignore statement it is
-    not a fix"): a second parameter (surface gate: MAJOR) or leave it, the owner's to choose.
-    **Decided 2026-11-05 (owner): the second parameter**, `high?: never`, throwing. ✅ **LANDED
-    2026-11-09 for 3.0.0** (owner: "Land queued, then 3.0.0"; divergence CL19, closed).
-    ⬚ LowerBlockParams refuses a `try_table` catch (and a `br_on_*`) to a loop with parameters
-    (`lower-block-params.ts:426`): `-O1`, `-O2`, even `--vacuum` exit 1 on a valid module — not
-    yet done (a lowering to design: the catch's values must reach the loop's parameters).
 
 51. **The last Deno uses on this machine** (owner, 2026-10-28: "migrating everything to bun").
     Done the same day ([bun-migration.md](bun-migration.md) § "B8"): the publish dry runs,
@@ -69,23 +52,6 @@ not measured yet: measure them before raising the limit.
     publish.yml keeps `setup-deno`: its `deno publish` runs directly, for provenance. **Open,
     option only:** `@deno/doc` (WASM) for `deno doc` with no Deno binary, only if every surface hash
     holds.
-
-50. ◐ **Code lens pass 2's recorded findings — FIXED 2026-10-28 but two** (owner: "fix the 52
-    and 50 items"). ✅ CL6 `--generate-names` (`efbfc6f8e`), CL8 objdump's rec-group count
-    (`ef56a7d32`), CL9 `-S` names (`c246edcc3`), CL10 / CL11 `wasm-interp` (`7170ac901`), CL13
-    `wasm-validate` silent (`030ddebb8`), CL14 `wasm2wat` flags and validation (`631055f4f`);
-    (b) branch hints on an instruction only (`f27ffb263`); (c) a tag with no type index refused
-    (`cd6c5874d`); (d) export errors located, `Export.loc` (`b93cbe456`); (e) 2^63 alignment
-    printed exactly (`827178d5b`). **Held for the owner:** ⚖️ CL12 — enforcing wabt's
-    bulk-memory → reference-types coupling would reverse the owner's 2026-10-24 ruling ("RECORDED,
-    NOT ENFORCED … nothing turns a feature on or off with another"); ⚖️ CL7 — upstream's `-x` is
-    details and its `-d` a disassembly binaryang lacks, so matching it changes what our `-d`
-    means (a CLI-contract decision), and upstream's details cover every section.
-    **Decided 2026-11-05 (owner):** CL12 → DESIGN, the ruling kept, no code. CL7 → upstream's
-    flags in two steps: ✅ `-x` / `--details`, `-d` deprecated with a warning, and the printed
-    lines upstream's character for character (on `main`, a MINOR); ⬚ the sections not yet printed
-    (Table, Memory, Global, Start, Elem, Code, Data, Tag, Custom) — mine; ✅ `-d` as
-    `--disassemble`, refused until there is a disassembler — LANDED 2026-11-09 for 3.0.0.
 
 ## Optimizer and IR
 
