@@ -21,7 +21,7 @@ twelve slots U1–U12; this is binaryang's filling of them. §§ 1–4 of that f
 create the release page and publish, and skip any version already published"): the CHECKS run
 LOCALLY** — the review set and every gate, before the bump is pushed. CI runs no test.
 
-**Local, on the owner's word and level (U1 — "release" = "push", then this; Tooling rule 12):**
+**Local, on the owner's word and level (U1 — "release" = "merge to main", then this; Tooling rule 12, H44):**
 
 1. **U2 Merge first.** The release notes (`CHANGELOG.md` § X.Y.Z, from
    [unreleased.md](unreleased.md)) on a `release/X.Y.Z` branch, gated, merged `--no-ff` into
