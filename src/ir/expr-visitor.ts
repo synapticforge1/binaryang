@@ -360,598 +360,696 @@ export class ExprVisitor {
   // Internal dispatch — post-order: children first, then callback on parent
   // ---------------------------------------------------------------------------
 
+  /**
+   * Visits `root` and everything under it, post-order, with NO recursion (nesting option 2,
+   * 2026-11-30): each node's steps are a generator ({@link dispatchGen}) that yields the child to
+   * visit next and is resumed with that child's result; the open generators are this loop's
+   * stack, not the host's. A leaf, about half of all nodes, is visited directly. The callbacks,
+   * their order and the level count are the recursive walk's: `dispatchGen` is its code, each
+   * `this.dispatch(child)` a `yield child`. The recursion held ~690 nested blocks on V8 and was
+   * the ceiling of the reader, the validator, both writers and `wasm2wat`.
+   */
   private dispatch(e: Expr): Result {
-    if (this.shallowOperand !== undefined && e !== this.shallowTop) {
-      this.shallowOperand(e);
-      return Result.Ok;
+    const open: { gen: Generator<Expr, Result, Result>; counted: boolean }[] = [];
+    let result: Result = Result.Ok;
+    let next: Expr | undefined = e;
+    for (;;) {
+      if (next !== undefined) {
+        const node: Expr = next;
+        next = undefined;
+        if (this.shallowOperand !== undefined && node !== this.shallowTop) {
+          this.shallowOperand(node);
+          result = Result.Ok;
+        } else {
+          const counted = node.kind !== 'region'; // a region is a list, not a level
+          if (counted) {
+            if (this.level >= MAX_NESTING_DEPTH) throw new NestingLimitError('ExprVisitor');
+            this.level++;
+          }
+          if (LEAVES.has(node.kind)) {
+            result = this.dispatchNode(node);
+            if (counted) this.level--;
+          } else {
+            // First, as the recursive walk did: the hook every node gets, then a carrier's entry
+            // values (which run before it). Then its steps, from the top.
+            this.d.everyExpr?.(node);
+            result = this.visitEntryValues(node as { readonly params?: BlockParams }); // none: Ok at once
+            if (result === Result.Error) {
+              if (counted) this.level--;
+            } else {
+              open.push({ gen: nodeSteps(this, node), counted });
+              result = Result.Ok; // the first `next` starts the generator; its argument is unused
+            }
+          }
+        }
+      }
+      const top = open[open.length - 1];
+      if (top === undefined) return result;
+      const step = top.gen.next(result);
+      if (step.done) {
+        open.pop();
+        if (top.counted) this.level--;
+        result = step.value;
+      } else next = step.value;
     }
-    if (e.kind === 'region') return this.dispatchNode(e);
-    if (this.level >= MAX_NESTING_DEPTH) throw new NestingLimitError('ExprVisitor');
-    this.level++;
-    const r = this.dispatchNode(e);
-    this.level--;
-    return r;
   }
 
+  /**
+   * A node with nothing under it ({@link LEAVES}), visited at once: its arm of {@link nodeSteps}
+   * runs to its end without yielding.
+   */
   private dispatchNode(e: Expr): Result {
     this.d.everyExpr?.(e);
-    switch (e.kind) {
-      // --- No children, single callback ---
-      case 'nop':
-        return this.d.onNopExpr?.(e) ?? Result.Ok;
-      case 'unreachable':
-        return this.d.onUnreachableExpr?.(e) ?? Result.Ok;
-      case 'const':
-        return this.d.onConstExpr?.(e) ?? Result.Ok;
-      case 'local.get':
-        return this.d.onLocalGetExpr?.(e) ?? Result.Ok;
-      case 'global.get':
-        return this.d.onGlobalGetExpr?.(e) ?? Result.Ok;
-      case 'memory.size':
-        return this.d.onMemorySizeExpr?.(e) ?? Result.Ok;
-      case 'table.size':
-        return this.d.onTableSizeExpr?.(e) ?? Result.Ok;
-      case 'ref.null':
-        return this.d.onRefNullExpr?.(e) ?? Result.Ok;
-      case 'ref.func':
-        return this.d.onRefFuncExpr?.(e) ?? Result.Ok;
-      case 'atomic.fence':
-        return this.d.onAtomicFenceExpr?.(e) ?? Result.Ok;
-      case 'data.drop':
-        return this.d.onDataDropExpr?.(e) ?? Result.Ok;
-      case 'elem.drop':
-        return this.d.onElemDropExpr?.(e) ?? Result.Ok;
-      case 'rethrow':
-        return this.d.onRethrowExpr?.(e) ?? Result.Ok;
-      case 'code_metadata':
-        return this.d.onCodeMetadataExpr?.(e) ?? Result.Ok;
+    const step = nodeSteps(this, e).next(Result.Ok);
+    if (!step.done) throw new Error(`ExprVisitor: ${e.kind} is not a leaf`);
+    return step.value;
+  }
+}
 
-      // --- N children then callback ---
-      case 'return': {
-        for (const v of e.values) {
-          const r = this.dispatch(v);
-          if (r === Result.Error) return r;
-        }
-        return this.d.onReturnExpr?.(e) ?? Result.Ok;
-      }
-      case 'drop': {
-        const r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onDropExpr?.(e) ?? Result.Ok;
-      }
-      case 'local.set': {
-        const r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onLocalSetExpr?.(e) ?? Result.Ok;
-      }
-      case 'local.tee': {
-        const r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onLocalTeeExpr?.(e) ?? Result.Ok;
-      }
-      case 'global.set': {
-        const r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onGlobalSetExpr?.(e) ?? Result.Ok;
-      }
-      case 'unary': {
-        const r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onUnaryExpr?.(e) ?? Result.Ok;
-      }
-      case 'ref.is_null': {
-        const r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onRefIsNullExpr?.(e) ?? Result.Ok;
-      }
-      case 'ref.as': {
-        const r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onRefAsNonNullExpr?.(e) ?? Result.Ok;
-      }
-      case 'ref.eq': {
-        let r = this.dispatch(e.left);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.right);
-        if (r === Result.Error) return r;
-        return this.d.onRefEqExpr?.(e) ?? Result.Ok;
-      }
-      case 'ref.i31': {
-        const r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onRefI31Expr?.(e) ?? Result.Ok;
-      }
-      case 'any.convert_extern':
-      case 'extern.convert_any': {
-        const r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onExternConvertExpr?.(e) ?? Result.Ok;
-      }
-      case 'i31.get': {
-        const r = this.dispatch(e.i31);
-        if (r === Result.Error) return r;
-        return this.d.onI31GetExpr?.(e) ?? Result.Ok;
-      }
-      case 'struct.new': {
-        for (const op of e.operands) {
-          const r = this.dispatch(op);
-          if (r === Result.Error) return r;
-        }
-        // `struct.new(_default)_desc`: the descriptor is the LAST operand.
-        if (e.desc !== undefined) {
-          const r = this.dispatch(e.desc);
-          if (r === Result.Error) return r;
-        }
-        return this.d.onStructNewExpr?.(e) ?? Result.Ok;
-      }
-      case 'struct.get': {
-        const r = this.dispatch(e.ref);
-        if (r === Result.Error) return r;
-        return this.d.onStructGetExpr?.(e) ?? Result.Ok;
-      }
-      case 'struct.set': {
-        let r = this.dispatch(e.ref);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onStructSetExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.new': {
-        // `init` is absent for the default form, which walks only the length.
-        let r = e.init === undefined ? Result.Ok : this.dispatch(e.init);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.length);
-        if (r === Result.Error) return r;
-        return this.d.onArrayNewExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.new_fixed': {
-        for (const op of e.operands) {
-          const r = this.dispatch(op);
-          if (r === Result.Error) return r;
-        }
-        return this.d.onArrayNewFixedExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.new_data': {
-        let r = this.dispatch(e.offset);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.length);
-        if (r === Result.Error) return r;
-        return this.d.onArrayNewDataExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.new_elem': {
-        let r = this.dispatch(e.offset);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.length);
-        if (r === Result.Error) return r;
-        return this.d.onArrayNewElemExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.get': {
-        let r = this.dispatch(e.ref);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.index);
-        if (r === Result.Error) return r;
-        return this.d.onArrayGetExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.set': {
-        let r = this.dispatch(e.ref);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.index);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onArraySetExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.fill': {
-        for (const sub of [e.ref, e.offset, e.value, e.size]) {
-          if (this.dispatch(sub) === Result.Error) return Result.Error;
-        }
-        return this.d.onArrayFillExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.copy': {
-        for (const sub of [e.destRef, e.destOffset, e.srcRef, e.srcOffset, e.size]) {
-          if (this.dispatch(sub) === Result.Error) return Result.Error;
-        }
-        return this.d.onArrayCopyExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.init_data':
-      case 'array.init_elem': {
-        for (const sub of [e.ref, e.destOffset, e.srcOffset, e.size]) {
-          if (this.dispatch(sub) === Result.Error) return Result.Error;
-        }
-        return this.d.onArrayInitSegmentExpr?.(e) ?? Result.Ok;
-      }
-      case 'array.len': {
-        const r = this.dispatch(e.ref);
-        if (r === Result.Error) return r;
-        return this.d.onArrayLenExpr?.(e) ?? Result.Ok;
-      }
-      case 'ref.test': {
-        const r = this.dispatch(e.ref);
-        if (r === Result.Error) return r;
-        return this.d.onRefTestExpr?.(e) ?? Result.Ok;
-      }
-      case 'ref.cast': {
-        const r = this.dispatch(e.ref);
-        if (r === Result.Error) return r;
-        // `ref.cast_desc_eq`: the descriptor is above the ref.
-        if (e.desc !== undefined) {
-          const rd = this.dispatch(e.desc);
-          if (rd === Result.Error) return rd;
-        }
-        return this.d.onRefCastExpr?.(e) ?? Result.Ok;
-      }
-      case 'ref.get_desc': {
-        const r = this.dispatch(e.ref);
-        if (r === Result.Error) return r;
-        return this.d.onRefGetDescExpr?.(e) ?? Result.Ok;
-      }
-      case 'memory.grow': {
-        const r = this.dispatch(e.delta);
-        if (r === Result.Error) return r;
-        return this.d.onMemoryGrowExpr?.(e) ?? Result.Ok;
-      }
-      case 'table.get': {
-        const r = this.dispatch(e.index);
-        if (r === Result.Error) return r;
-        return this.d.onTableGetExpr?.(e) ?? Result.Ok;
-      }
-      case 'load': {
-        const r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        return this.d.onLoadExpr?.(e) ?? Result.Ok;
-      }
-      case 'atomic.load': {
-        const r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        return this.d.onAtomicLoadExpr?.(e) ?? Result.Ok;
-      }
-      case 'simd.load': {
-        const r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        return this.d.onLoadSplatExpr?.(e) ?? Result.Ok;
-      }
-      case 'simd.extract': {
-        const r = this.dispatch(e.vec);
-        if (r === Result.Error) return r;
-        return this.d.onSimdExtractExpr?.(e) ?? Result.Ok;
-      }
-      case 'simd.replace': {
-        let r = this.dispatch(e.vec);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onSimdReplaceExpr?.(e) ?? Result.Ok;
-      }
-      case 'throw_ref': {
-        const r = this.dispatch(e.exnref);
-        if (r === Result.Error) return r;
-        return this.d.onThrowRefExpr?.(e) ?? Result.Ok;
-      }
+// ---------------------------------------------------------------------------
+// The walk's steps (nesting option 2, 2026-11-30) — outside the class, so its members stay as
+// they were: the API surface counts private ones. They read the visitor's own fields.
+// ---------------------------------------------------------------------------
 
-      // --- Two children then callback ---
-      case 'binary': {
-        let r = this.dispatch(e.left);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.right);
-        if (r === Result.Error) return r;
-        return this.d.onBinaryExpr?.(e) ?? Result.Ok;
-      }
-      case 'store': {
-        let r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onStoreExpr?.(e) ?? Result.Ok;
-      }
-      case 'atomic.store': {
-        let r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onAtomicStoreExpr?.(e) ?? Result.Ok;
-      }
-      case 'atomic.rmw': {
-        let r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onAtomicRmwExpr?.(e) ?? Result.Ok;
-      }
-      case 'atomic.notify': {
-        let r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.count);
-        if (r === Result.Error) return r;
-        return this.d.onAtomicNotifyExpr?.(e) ?? Result.Ok;
-      }
-      case 'table.set': {
-        let r = this.dispatch(e.index);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        return this.d.onTableSetExpr?.(e) ?? Result.Ok;
-      }
-      case 'table.grow': {
-        let r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.delta);
-        if (r === Result.Error) return r;
-        return this.d.onTableGrowExpr?.(e) ?? Result.Ok;
-      }
-      case 'simd.shuffle': {
-        let r = this.dispatch(e.left);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.right);
-        if (r === Result.Error) return r;
-        return this.d.onSimdShuffleOpExpr?.(e) ?? Result.Ok;
-      }
-      case 'simd.load_store_lane': {
-        let r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.vec);
-        if (r === Result.Error) return r;
-        return this.d.onSimdLoadLaneExpr?.(e) ?? Result.Ok;
-      }
+/** A node's steps: it yields the next node to visit and is resumed with that node's result. */
+type Steps = Generator<Expr, Result, Result>;
 
-      // --- Branches with optional values ---
-      case 'br': {
-        // Values are pushed in stack order before the branch opcode.
-        for (const v of e.values) {
-          const r = this.dispatch(v);
-          if (r === Result.Error) return r;
-        }
-        // A `br` with a condition is `br_if`: the condition is pushed after
-        // the carried values, so it dispatches last.
-        if (e.condition !== undefined) {
-          const rc = this.dispatch(e.condition);
-          if (rc === Result.Error) return rc;
-        }
-        return this.d.onBrExpr?.(e) ?? Result.Ok;
-      }
-      case 'br_table': {
-        // Carried values are pushed first, then the index.
-        for (const v of e.values) {
-          const rv = this.dispatch(v);
-          if (rv === Result.Error) return rv;
-        }
-        const r = this.dispatch(e.condition);
-        if (r === Result.Error) return r;
-        return this.d.onBrTableExpr?.(e) ?? Result.Ok;
-      }
-      case 'br_on': {
-        // Carried values are pushed first, then the ref being tested.
-        for (const v of e.values) {
-          const rv = this.dispatch(v);
-          if (rv === Result.Error) return rv;
-        }
-        const r = this.dispatch(e.ref);
-        if (r === Result.Error) return r;
-        // `br_on_cast_desc_eq(_fail)`: the descriptor is above the ref.
-        if (e.desc !== undefined) {
-          const rd = this.dispatch(e.desc);
-          if (rd === Result.Error) return rd;
-        }
-        return this.d.onBrOnExpr?.(e) ?? Result.Ok;
-      }
+/** The kinds with nothing under them: visited at once, with no generator kept open. */
+const LEAVES: ReadonlySet<string> = new Set([
+  'nop',
+  'unreachable',
+  'const',
+  'local.get',
+  'global.get',
+  'memory.size',
+  'table.size',
+  'ref.null',
+  'ref.func',
+  'atomic.fence',
+  'data.drop',
+  'elem.drop',
+  'rethrow',
+  'code_metadata',
+  'pop',
+]);
 
-      // --- Three children ---
-      case 'select': {
-        let r = this.dispatch(e.val1);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.val2);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.condition);
-        if (r === Result.Error) return r;
-        return this.d.onSelectExpr?.(e) ?? Result.Ok;
+/** `visitList` as steps: each instruction yielded, to be visited; an annotation told at once. */
+function* listSteps(v: ExprVisitor, exprs: Expr[]): Steps {
+  for (let i = 0; i < exprs.length; i++) {
+    const expr = exprs[i]!;
+    let r: Result;
+    if (expr.kind === 'code_metadata') {
+      // As in `visitList`: the annotation is a node one level under what holds it.
+      if (v['level'] >= MAX_NESTING_DEPTH) throw new NestingLimitError('ExprVisitor');
+      v['level']++;
+      try {
+        r = v['d'].onCodeMetadataExpr?.(expr, exprs[i + 1]) ?? Result.Ok;
+      } finally {
+        v['level']--;
       }
-      case 'memory.copy': {
-        let r = this.dispatch(e.dest);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.source);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.size);
-        if (r === Result.Error) return r;
-        return this.d.onMemoryCopyExpr?.(e) ?? Result.Ok;
-      }
-      case 'memory.fill': {
-        let r = this.dispatch(e.dest);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.size);
-        if (r === Result.Error) return r;
-        return this.d.onMemoryFillExpr?.(e) ?? Result.Ok;
-      }
-      case 'memory.init': {
-        let r = this.dispatch(e.dest);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.source);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.size);
-        if (r === Result.Error) return r;
-        return this.d.onMemoryInitExpr?.(e) ?? Result.Ok;
-      }
-      case 'table.copy': {
-        let r = this.dispatch(e.dest);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.source);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.size);
-        if (r === Result.Error) return r;
-        return this.d.onTableCopyExpr?.(e) ?? Result.Ok;
-      }
-      case 'table.fill': {
-        let r = this.dispatch(e.dest);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.value);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.size);
-        if (r === Result.Error) return r;
-        return this.d.onTableFillExpr?.(e) ?? Result.Ok;
-      }
-      case 'table.init': {
-        let r = this.dispatch(e.dest);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.source);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.size);
-        if (r === Result.Error) return r;
-        return this.d.onTableInitExpr?.(e) ?? Result.Ok;
-      }
-      case 'atomic.cmpxchg': {
-        let r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.expected);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.replacement);
-        if (r === Result.Error) return r;
-        return this.d.onAtomicRmwCmpxchgExpr?.(e) ?? Result.Ok;
-      }
-      case 'atomic.wait': {
-        let r = this.dispatch(e.address);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.expected);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.timeout);
-        if (r === Result.Error) return r;
-        return this.d.onAtomicWaitExpr?.(e) ?? Result.Ok;
-      }
-      case 'simd.ternary': {
-        let r = this.dispatch(e.a);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.b);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.c);
-        if (r === Result.Error) return r;
-        return this.d.onTernaryExpr?.(e) ?? Result.Ok;
-      }
+    } else r = yield expr;
+    if (r === Result.Error) return Result.Error;
+  }
+  return Result.Ok;
+}
 
-      // --- Four children ---
-      case 'quaternary': {
-        let r = this.dispatch(e.a);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.b);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.c);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.d);
-        if (r === Result.Error) return r;
-        return this.d.onQuaternaryExpr?.(e) ?? Result.Ok;
-      }
+/**
+ * One node's visit, post-order — the recursive walk's `dispatchNode`, mechanically: each
+ * `this.dispatch(child)` is a `yield child`, each `this.visitList(list)` a `yield*` of its
+ * steps. `everyExpr` and a carrier's entry values come first, from the visitor (`dispatch`).
+ */
+function* nodeSteps(v: ExprVisitor, e: Expr): Steps {
+  switch (e.kind) {
+    // --- No children, single callback ---
+    case 'nop':
+      return v['d'].onNopExpr?.(e) ?? Result.Ok;
+    case 'unreachable':
+      return v['d'].onUnreachableExpr?.(e) ?? Result.Ok;
+    case 'const':
+      return v['d'].onConstExpr?.(e) ?? Result.Ok;
+    case 'local.get':
+      return v['d'].onLocalGetExpr?.(e) ?? Result.Ok;
+    case 'global.get':
+      return v['d'].onGlobalGetExpr?.(e) ?? Result.Ok;
+    case 'memory.size':
+      return v['d'].onMemorySizeExpr?.(e) ?? Result.Ok;
+    case 'table.size':
+      return v['d'].onTableSizeExpr?.(e) ?? Result.Ok;
+    case 'ref.null':
+      return v['d'].onRefNullExpr?.(e) ?? Result.Ok;
+    case 'ref.func':
+      return v['d'].onRefFuncExpr?.(e) ?? Result.Ok;
+    case 'atomic.fence':
+      return v['d'].onAtomicFenceExpr?.(e) ?? Result.Ok;
+    case 'data.drop':
+      return v['d'].onDataDropExpr?.(e) ?? Result.Ok;
+    case 'elem.drop':
+      return v['d'].onElemDropExpr?.(e) ?? Result.Ok;
+    case 'rethrow':
+      return v['d'].onRethrowExpr?.(e) ?? Result.Ok;
+    case 'code_metadata':
+      return v['d'].onCodeMetadataExpr?.(e) ?? Result.Ok;
 
-      // --- Calls: visit args in order, then callback ---
-      case 'call': {
-        for (const arg of e.operands) {
-          const r = this.dispatch(arg);
-          if (r === Result.Error) return r;
-        }
-        return this.d.onCallExpr?.(e) ?? Result.Ok;
-      }
-      case 'call_indirect': {
-        for (const arg of e.operands) {
-          const r = this.dispatch(arg);
-          if (r === Result.Error) return r;
-        }
-        const r = this.dispatch(e.callee);
+    // --- N children then callback ---
+    case 'return': {
+      for (const v of e.values) {
+        const r: Result = yield v;
         if (r === Result.Error) return r;
-        return this.d.onCallIndirectExpr?.(e) ?? Result.Ok;
       }
-      case 'call_ref': {
-        for (const arg of e.operands) {
-          const r = this.dispatch(arg);
-          if (r === Result.Error) return r;
-        }
-        const r = this.dispatch(e.callee);
+      return v['d'].onReturnExpr?.(e) ?? Result.Ok;
+    }
+    case 'drop': {
+      const r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onDropExpr?.(e) ?? Result.Ok;
+    }
+    case 'local.set': {
+      const r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onLocalSetExpr?.(e) ?? Result.Ok;
+    }
+    case 'local.tee': {
+      const r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onLocalTeeExpr?.(e) ?? Result.Ok;
+    }
+    case 'global.set': {
+      const r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onGlobalSetExpr?.(e) ?? Result.Ok;
+    }
+    case 'unary': {
+      const r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onUnaryExpr?.(e) ?? Result.Ok;
+    }
+    case 'ref.is_null': {
+      const r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onRefIsNullExpr?.(e) ?? Result.Ok;
+    }
+    case 'ref.as': {
+      const r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onRefAsNonNullExpr?.(e) ?? Result.Ok;
+    }
+    case 'ref.eq': {
+      let r: Result = yield e.left;
+      if (r === Result.Error) return r;
+      r = yield e.right;
+      if (r === Result.Error) return r;
+      return v['d'].onRefEqExpr?.(e) ?? Result.Ok;
+    }
+    case 'ref.i31': {
+      const r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onRefI31Expr?.(e) ?? Result.Ok;
+    }
+    case 'any.convert_extern':
+    case 'extern.convert_any': {
+      const r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onExternConvertExpr?.(e) ?? Result.Ok;
+    }
+    case 'i31.get': {
+      const r: Result = yield e.i31;
+      if (r === Result.Error) return r;
+      return v['d'].onI31GetExpr?.(e) ?? Result.Ok;
+    }
+    case 'struct.new': {
+      for (const op of e.operands) {
+        const r: Result = yield op;
         if (r === Result.Error) return r;
-        return this.d.onCallRefExpr?.(e) ?? Result.Ok;
       }
+      // `struct.new(_default)_desc`: the descriptor is the LAST operand.
+      if (e.desc !== undefined) {
+        const r: Result = yield e.desc;
+        if (r === Result.Error) return r;
+      }
+      return v['d'].onStructNewExpr?.(e) ?? Result.Ok;
+    }
+    case 'struct.get': {
+      const r: Result = yield e.ref;
+      if (r === Result.Error) return r;
+      return v['d'].onStructGetExpr?.(e) ?? Result.Ok;
+    }
+    case 'struct.set': {
+      let r: Result = yield e.ref;
+      if (r === Result.Error) return r;
+      r = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onStructSetExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.new': {
+      // `init` is absent for the default form, which walks only the length.
+      let r = e.init === undefined ? Result.Ok : (yield e.init);
+      if (r === Result.Error) return r;
+      r = yield e.length;
+      if (r === Result.Error) return r;
+      return v['d'].onArrayNewExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.new_fixed': {
+      for (const op of e.operands) {
+        const r: Result = yield op;
+        if (r === Result.Error) return r;
+      }
+      return v['d'].onArrayNewFixedExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.new_data': {
+      let r: Result = yield e.offset;
+      if (r === Result.Error) return r;
+      r = yield e.length;
+      if (r === Result.Error) return r;
+      return v['d'].onArrayNewDataExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.new_elem': {
+      let r: Result = yield e.offset;
+      if (r === Result.Error) return r;
+      r = yield e.length;
+      if (r === Result.Error) return r;
+      return v['d'].onArrayNewElemExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.get': {
+      let r: Result = yield e.ref;
+      if (r === Result.Error) return r;
+      r = yield e.index;
+      if (r === Result.Error) return r;
+      return v['d'].onArrayGetExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.set': {
+      let r: Result = yield e.ref;
+      if (r === Result.Error) return r;
+      r = yield e.index;
+      if (r === Result.Error) return r;
+      r = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onArraySetExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.fill': {
+      for (const sub of [e.ref, e.offset, e.value, e.size]) {
+        if ((yield sub) === Result.Error) return Result.Error;
+      }
+      return v['d'].onArrayFillExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.copy': {
+      for (const sub of [e.destRef, e.destOffset, e.srcRef, e.srcOffset, e.size]) {
+        if ((yield sub) === Result.Error) return Result.Error;
+      }
+      return v['d'].onArrayCopyExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.init_data':
+    case 'array.init_elem': {
+      for (const sub of [e.ref, e.destOffset, e.srcOffset, e.size]) {
+        if ((yield sub) === Result.Error) return Result.Error;
+      }
+      return v['d'].onArrayInitSegmentExpr?.(e) ?? Result.Ok;
+    }
+    case 'array.len': {
+      const r: Result = yield e.ref;
+      if (r === Result.Error) return r;
+      return v['d'].onArrayLenExpr?.(e) ?? Result.Ok;
+    }
+    case 'ref.test': {
+      const r: Result = yield e.ref;
+      if (r === Result.Error) return r;
+      return v['d'].onRefTestExpr?.(e) ?? Result.Ok;
+    }
+    case 'ref.cast': {
+      const r: Result = yield e.ref;
+      if (r === Result.Error) return r;
+      // `ref.cast_desc_eq`: the descriptor is above the ref.
+      if (e.desc !== undefined) {
+        const rd = yield e.desc;
+        if (rd === Result.Error) return rd;
+      }
+      return v['d'].onRefCastExpr?.(e) ?? Result.Ok;
+    }
+    case 'ref.get_desc': {
+      const r: Result = yield e.ref;
+      if (r === Result.Error) return r;
+      return v['d'].onRefGetDescExpr?.(e) ?? Result.Ok;
+    }
+    case 'memory.grow': {
+      const r: Result = yield e.delta;
+      if (r === Result.Error) return r;
+      return v['d'].onMemoryGrowExpr?.(e) ?? Result.Ok;
+    }
+    case 'table.get': {
+      const r: Result = yield e.index;
+      if (r === Result.Error) return r;
+      return v['d'].onTableGetExpr?.(e) ?? Result.Ok;
+    }
+    case 'load': {
+      const r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      return v['d'].onLoadExpr?.(e) ?? Result.Ok;
+    }
+    case 'atomic.load': {
+      const r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      return v['d'].onAtomicLoadExpr?.(e) ?? Result.Ok;
+    }
+    case 'simd.load': {
+      const r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      return v['d'].onLoadSplatExpr?.(e) ?? Result.Ok;
+    }
+    case 'simd.extract': {
+      const r: Result = yield e.vec;
+      if (r === Result.Error) return r;
+      return v['d'].onSimdExtractExpr?.(e) ?? Result.Ok;
+    }
+    case 'simd.replace': {
+      let r: Result = yield e.vec;
+      if (r === Result.Error) return r;
+      r = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onSimdReplaceExpr?.(e) ?? Result.Ok;
+    }
+    case 'throw_ref': {
+      const r: Result = yield e.exnref;
+      if (r === Result.Error) return r;
+      return v['d'].onThrowRefExpr?.(e) ?? Result.Ok;
+    }
 
-      // --- Throw: visit args ---
-      case 'throw': {
-        for (const arg of e.operands) {
-          const r = this.dispatch(arg);
-          if (r === Result.Error) return r;
-        }
-        return this.d.onThrowExpr?.(e) ?? Result.Ok;
-      }
+    // --- Two children then callback ---
+    case 'binary': {
+      let r: Result = yield e.left;
+      if (r === Result.Error) return r;
+      r = yield e.right;
+      if (r === Result.Error) return r;
+      return v['d'].onBinaryExpr?.(e) ?? Result.Ok;
+    }
+    case 'store': {
+      let r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      r = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onStoreExpr?.(e) ?? Result.Ok;
+    }
+    case 'atomic.store': {
+      let r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      r = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onAtomicStoreExpr?.(e) ?? Result.Ok;
+    }
+    case 'atomic.rmw': {
+      let r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      r = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onAtomicRmwExpr?.(e) ?? Result.Ok;
+    }
+    case 'atomic.notify': {
+      let r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      r = yield e.count;
+      if (r === Result.Error) return r;
+      return v['d'].onAtomicNotifyExpr?.(e) ?? Result.Ok;
+    }
+    case 'table.set': {
+      let r: Result = yield e.index;
+      if (r === Result.Error) return r;
+      r = yield e.value;
+      if (r === Result.Error) return r;
+      return v['d'].onTableSetExpr?.(e) ?? Result.Ok;
+    }
+    case 'table.grow': {
+      let r: Result = yield e.value;
+      if (r === Result.Error) return r;
+      r = yield e.delta;
+      if (r === Result.Error) return r;
+      return v['d'].onTableGrowExpr?.(e) ?? Result.Ok;
+    }
+    case 'simd.shuffle': {
+      let r: Result = yield e.left;
+      if (r === Result.Error) return r;
+      r = yield e.right;
+      if (r === Result.Error) return r;
+      return v['d'].onSimdShuffleOpExpr?.(e) ?? Result.Ok;
+    }
+    case 'simd.load_store_lane': {
+      let r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      r = yield e.vec;
+      if (r === Result.Error) return r;
+      return v['d'].onSimdLoadLaneExpr?.(e) ?? Result.Ok;
+    }
 
-      // --- Block-like: Begin / body / End ---
-      case 'block': {
-        let r = this.visitEntryValues(e);
+    // --- Branches with optional values ---
+    case 'br': {
+      // Values are pushed in stack order before the branch opcode.
+      for (const v of e.values) {
+        const r: Result = yield v;
         if (r === Result.Error) return r;
-        r = this.d.beginBlockExpr?.(e) ?? Result.Ok;
-        if (r === Result.Error) return r;
-        r = this.visitList(e.children);
-        if (r === Result.Error) return r;
-        return this.d.endBlockExpr?.(e) ?? Result.Ok;
       }
-      case 'loop': {
-        let r = this.visitEntryValues(e);
-        if (r === Result.Error) return r;
-        r = this.d.beginLoopExpr?.(e) ?? Result.Ok;
-        if (r === Result.Error) return r;
-        r = this.visitList(e.body.children);
-        if (r === Result.Error) return r;
-        return this.d.endLoopExpr?.(e) ?? Result.Ok;
+      // A `br` with a condition is `br_if`: the condition is pushed after
+      // the carried values, so it dispatches last.
+      if (e.condition !== undefined) {
+        const rc = yield e.condition;
+        if (rc === Result.Error) return rc;
       }
-      case 'if': {
-        // Entry values sit BENEATH the condition on the stack.
-        let r = this.visitEntryValues(e);
-        if (r === Result.Error) return r;
-        r = this.dispatch(e.condition);
-        if (r === Result.Error) return r;
-        r = this.d.beginIfExpr?.(e) ?? Result.Ok;
-        if (r === Result.Error) return r;
-        r = this.visitList(e.ifTrue.children);
-        if (r === Result.Error) return r;
-        r = this.d.afterIfTrueExpr?.(e) ?? Result.Ok;
-        if (r === Result.Error) return r;
-        r = this.visitList(e.ifFalse?.children ?? []);
-        if (r === Result.Error) return r;
-        return this.d.endIfExpr?.(e) ?? Result.Ok;
+      return v['d'].onBrExpr?.(e) ?? Result.Ok;
+    }
+    case 'br_table': {
+      // Carried values are pushed first, then the index.
+      for (const v of e.values) {
+        const rv = yield v;
+        if (rv === Result.Error) return rv;
       }
-      case 'try': {
-        let r = this.visitEntryValues(e);
-        if (r === Result.Error) return r;
-        r = this.d.beginTryExpr?.(e) ?? Result.Ok;
-        if (r === Result.Error) return r;
-        r = this.visitList(e.body.children);
-        if (r === Result.Error) return r;
-        if (e.delegate !== undefined) {
-          return this.d.onDelegateExpr?.(e) ?? Result.Ok;
-        }
-        for (const [i, c] of e.catches.entries()) {
-          r = this.d.onCatchExpr?.(e, c, i) ?? Result.Ok;
-          if (r === Result.Error) return r;
-          r = this.visitList(c.body.children);
-          if (r === Result.Error) return r;
-        }
-        return this.d.endTryExpr?.(e) ?? Result.Ok;
+      const r: Result = yield e.condition;
+      if (r === Result.Error) return r;
+      return v['d'].onBrTableExpr?.(e) ?? Result.Ok;
+    }
+    case 'br_on': {
+      // Carried values are pushed first, then the ref being tested.
+      for (const v of e.values) {
+        const rv = yield v;
+        if (rv === Result.Error) return rv;
       }
-      case 'try_table': {
-        let r = this.visitEntryValues(e);
-        if (r === Result.Error) return r;
-        r = this.d.beginTryTableExpr?.(e) ?? Result.Ok;
-        if (r === Result.Error) return r;
-        r = this.visitList(e.body.children);
-        if (r === Result.Error) return r;
-        return this.d.endTryTableExpr?.(e) ?? Result.Ok;
+      const r: Result = yield e.ref;
+      if (r === Result.Error) return r;
+      // `br_on_cast_desc_eq(_fail)`: the descriptor is above the ref.
+      if (e.desc !== undefined) {
+        const rd = yield e.desc;
+        if (rd === Result.Error) return rd;
       }
+      return v['d'].onBrOnExpr?.(e) ?? Result.Ok;
+    }
 
-      // A region reached as an expression (its slots are walked above, through
-      // 'children', so no hook fires twice): its instructions, nothing else.
-      case 'region':
-        return this.visitList(e.children);
+    // --- Three children ---
+    case 'select': {
+      let r: Result = yield e.val1;
+      if (r === Result.Error) return r;
+      r = yield e.val2;
+      if (r === Result.Error) return r;
+      r = yield e.condition;
+      if (r === Result.Error) return r;
+      return v['d'].onSelectExpr?.(e) ?? Result.Ok;
+    }
+    case 'memory.copy': {
+      let r: Result = yield e.dest;
+      if (r === Result.Error) return r;
+      r = yield e.source;
+      if (r === Result.Error) return r;
+      r = yield e.size;
+      if (r === Result.Error) return r;
+      return v['d'].onMemoryCopyExpr?.(e) ?? Result.Ok;
+    }
+    case 'memory.fill': {
+      let r: Result = yield e.dest;
+      if (r === Result.Error) return r;
+      r = yield e.value;
+      if (r === Result.Error) return r;
+      r = yield e.size;
+      if (r === Result.Error) return r;
+      return v['d'].onMemoryFillExpr?.(e) ?? Result.Ok;
+    }
+    case 'memory.init': {
+      let r: Result = yield e.dest;
+      if (r === Result.Error) return r;
+      r = yield e.source;
+      if (r === Result.Error) return r;
+      r = yield e.size;
+      if (r === Result.Error) return r;
+      return v['d'].onMemoryInitExpr?.(e) ?? Result.Ok;
+    }
+    case 'table.copy': {
+      let r: Result = yield e.dest;
+      if (r === Result.Error) return r;
+      r = yield e.source;
+      if (r === Result.Error) return r;
+      r = yield e.size;
+      if (r === Result.Error) return r;
+      return v['d'].onTableCopyExpr?.(e) ?? Result.Ok;
+    }
+    case 'table.fill': {
+      let r: Result = yield e.dest;
+      if (r === Result.Error) return r;
+      r = yield e.value;
+      if (r === Result.Error) return r;
+      r = yield e.size;
+      if (r === Result.Error) return r;
+      return v['d'].onTableFillExpr?.(e) ?? Result.Ok;
+    }
+    case 'table.init': {
+      let r: Result = yield e.dest;
+      if (r === Result.Error) return r;
+      r = yield e.source;
+      if (r === Result.Error) return r;
+      r = yield e.size;
+      if (r === Result.Error) return r;
+      return v['d'].onTableInitExpr?.(e) ?? Result.Ok;
+    }
+    case 'atomic.cmpxchg': {
+      let r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      r = yield e.expected;
+      if (r === Result.Error) return r;
+      r = yield e.replacement;
+      if (r === Result.Error) return r;
+      return v['d'].onAtomicRmwCmpxchgExpr?.(e) ?? Result.Ok;
+    }
+    case 'atomic.wait': {
+      let r: Result = yield e.address;
+      if (r === Result.Error) return r;
+      r = yield e.expected;
+      if (r === Result.Error) return r;
+      r = yield e.timeout;
+      if (r === Result.Error) return r;
+      return v['d'].onAtomicWaitExpr?.(e) ?? Result.Ok;
+    }
+    case 'simd.ternary': {
+      let r: Result = yield e.a;
+      if (r === Result.Error) return r;
+      r = yield e.b;
+      if (r === Result.Error) return r;
+      r = yield e.c;
+      if (r === Result.Error) return r;
+      return v['d'].onTernaryExpr?.(e) ?? Result.Ok;
+    }
 
-      // A leaf: it stands for a value already on the stack, so there is
-      // nothing below it to walk and no delegate hook to fire.
-      case 'pop':
-        return Result.Ok;
-      default: {
-        // Exhaustiveness: a new expression kind makes this a type error.
-        e satisfies never;
-        return Result.Ok;
+    // --- Four children ---
+    case 'quaternary': {
+      let r: Result = yield e.a;
+      if (r === Result.Error) return r;
+      r = yield e.b;
+      if (r === Result.Error) return r;
+      r = yield e.c;
+      if (r === Result.Error) return r;
+      r = yield e.d;
+      if (r === Result.Error) return r;
+      return v['d'].onQuaternaryExpr?.(e) ?? Result.Ok;
+    }
+
+    // --- Calls: visit args in order, then callback ---
+    case 'call': {
+      for (const arg of e.operands) {
+        const r: Result = yield arg;
+        if (r === Result.Error) return r;
       }
+      return v['d'].onCallExpr?.(e) ?? Result.Ok;
+    }
+    case 'call_indirect': {
+      for (const arg of e.operands) {
+        const r: Result = yield arg;
+        if (r === Result.Error) return r;
+      }
+      const r: Result = yield e.callee;
+      if (r === Result.Error) return r;
+      return v['d'].onCallIndirectExpr?.(e) ?? Result.Ok;
+    }
+    case 'call_ref': {
+      for (const arg of e.operands) {
+        const r: Result = yield arg;
+        if (r === Result.Error) return r;
+      }
+      const r: Result = yield e.callee;
+      if (r === Result.Error) return r;
+      return v['d'].onCallRefExpr?.(e) ?? Result.Ok;
+    }
+
+    // --- Throw: visit args ---
+    case 'throw': {
+      for (const arg of e.operands) {
+        const r: Result = yield arg;
+        if (r === Result.Error) return r;
+      }
+      return v['d'].onThrowExpr?.(e) ?? Result.Ok;
+    }
+
+    // --- Block-like: Begin / body / End ---
+    case 'block': {
+      let r: Result;
+      r = v['d'].beginBlockExpr?.(e) ?? Result.Ok;
+      if (r === Result.Error) return r;
+      r = yield* listSteps(v, e.children);
+      if (r === Result.Error) return r;
+      return v['d'].endBlockExpr?.(e) ?? Result.Ok;
+    }
+    case 'loop': {
+      let r: Result;
+      r = v['d'].beginLoopExpr?.(e) ?? Result.Ok;
+      if (r === Result.Error) return r;
+      r = yield* listSteps(v, e.body.children);
+      if (r === Result.Error) return r;
+      return v['d'].endLoopExpr?.(e) ?? Result.Ok;
+    }
+    case 'if': {
+      // Entry values sit BENEATH the condition on the stack.
+      let r: Result;
+      r = yield e.condition;
+      if (r === Result.Error) return r;
+      r = v['d'].beginIfExpr?.(e) ?? Result.Ok;
+      if (r === Result.Error) return r;
+      r = yield* listSteps(v, e.ifTrue.children);
+      if (r === Result.Error) return r;
+      r = v['d'].afterIfTrueExpr?.(e) ?? Result.Ok;
+      if (r === Result.Error) return r;
+      r = yield* listSteps(v, e.ifFalse?.children ?? []);
+      if (r === Result.Error) return r;
+      return v['d'].endIfExpr?.(e) ?? Result.Ok;
+    }
+    case 'try': {
+      let r: Result;
+      r = v['d'].beginTryExpr?.(e) ?? Result.Ok;
+      if (r === Result.Error) return r;
+      r = yield* listSteps(v, e.body.children);
+      if (r === Result.Error) return r;
+      if (e.delegate !== undefined) {
+        return v['d'].onDelegateExpr?.(e) ?? Result.Ok;
+      }
+      for (const [i, c] of e.catches.entries()) {
+        r = v['d'].onCatchExpr?.(e, c, i) ?? Result.Ok;
+        if (r === Result.Error) return r;
+        r = yield* listSteps(v, c.body.children);
+        if (r === Result.Error) return r;
+      }
+      return v['d'].endTryExpr?.(e) ?? Result.Ok;
+    }
+    case 'try_table': {
+      let r: Result;
+      r = v['d'].beginTryTableExpr?.(e) ?? Result.Ok;
+      if (r === Result.Error) return r;
+      r = yield* listSteps(v, e.body.children);
+      if (r === Result.Error) return r;
+      return v['d'].endTryTableExpr?.(e) ?? Result.Ok;
+    }
+
+    // A region reached as an expression (its slots are walked above, through
+    // 'children', so no hook fires twice): its instructions, nothing else.
+    case 'region':
+      return yield* listSteps(v, e.children);
+
+    // A leaf: it stands for a value already on the stack, so there is
+    // nothing below it to walk and no delegate hook to fire.
+    case 'pop':
+      return Result.Ok;
+    default: {
+      // Exhaustiveness: a new expression kind makes this a type error.
+      e satisfies never;
+      return Result.Ok;
     }
   }
 }

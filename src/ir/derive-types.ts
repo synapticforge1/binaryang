@@ -185,6 +185,9 @@ class Stack {
   }
 }
 
+/** A step generator of {@link Deriver.emit}: it yields the next node to emit, and on which stack. */
+type Steps<R> = Generator<[Expression, Stack], R, void>;
+
 /** Derives every node's type in one function (or one constant expression). */
 class Deriver {
   /** The branch targets in scope, innermost last: each label and the values a branch to it carries. */
@@ -231,8 +234,45 @@ class Deriver {
     return last === undefined ? None : typeOf(last);
   }
 
-  private regionNode(r: W.RegionExpr, seed: readonly ValueType[]): void {
-    (r as Mut<W.RegionExpr>).type = this.region(r.children, seed);
+  /** {@link region} as steps of {@link emitGen}: each instruction yielded, to be emitted. */
+  private *regionGen(children: readonly Expression[], seed: readonly ValueType[]): Steps<ExprType> {
+    const stack = new Stack(seed, this.discarded);
+    for (const c of children) yield [c, stack];
+    const last = children[children.length - 1];
+    return last === undefined ? None : typeOf(last);
+  }
+
+  private *regionNodeGen(r: W.RegionExpr, seed: readonly ValueType[]): Steps<void> {
+    (r as Mut<W.RegionExpr>).type = yield* this.regionGen(r.children, seed);
+  }
+
+  /**
+   * Emits `root` and everything under it with NO recursion (nesting option 2, 2026-11-30): each
+   * node's work is a generator ({@link emitGen}) that yields the operand or region instruction to
+   * emit next; the open generators are this loop's stack, not the host's. The recursion held
+   * ~1,150 nested blocks on V8 and was the ceiling of `writeWasm` and the optimizer. A throw
+   * closes every open generator first, so each `finally` (a label's pop) runs as it did.
+   */
+  private emit(root: Expression, stack: Stack): void {
+    const open: Steps<void>[] = [];
+    let next: [Expression, Stack] | undefined = [root, stack];
+    try {
+      for (;;) {
+        if (next !== undefined) {
+          const [e, s] = next;
+          next = undefined;
+          if (e.kind !== ExpressionKind.Pop) open.push(this.emitGen(e, s)); // a pop writes nothing
+        }
+        const top = open[open.length - 1];
+        if (top === undefined) return;
+        const step = top.next();
+        if (step.done) open.pop();
+        else next = step.value;
+      }
+    } catch (x) {
+      for (let i = open.length - 1; i >= 0; i--) open[i]!.return();
+      throw x;
+    }
   }
 
   /**
@@ -247,10 +287,9 @@ class Deriver {
    * arity: a branch's target's, `return`'s results; otherwise what its
    * operands claim.
    */
-  private emit(e: Expression, stack: Stack): void {
-    if (e.kind === ExpressionKind.Pop) return; // written as nothing
+  private *emitGen(e: Expression, stack: Stack): Steps<void> {
     const operands = this.operandsOf(e);
-    for (const o of operands) this.emit(o, stack);
+    for (const o of operands) yield [o, stack];
     const pops = operands.filter((o) => o.kind === ExpressionKind.Pop);
     const claimed = operands.reduce(
       (n, o) => n + (o.kind === ExpressionKind.Pop || slots(typeOf(o)).length > 0 ? 1 : 0),
@@ -273,7 +312,7 @@ class Deriver {
     if (this.discarded !== undefined && this.takesFromBeneath(e, claimed)) stack.carryAll();
     stack.drop(this.consumes(e, claimed), what);
     const params = carrierParams(e);
-    if (params !== undefined) this.carrierBody(e, params.types);
+    if (params !== undefined) yield* this.carrierBody(e, params.types);
     (e as Mut<typeof e>).type = this.typeOfNode(e);
     this.leave(e, stack);
   }
@@ -369,40 +408,40 @@ class Deriver {
   }
 
   /** A carrier's regions, each on a stack seeded with the carrier's parameters, its label in scope. */
-  private carrierBody(e: Expression, params: readonly ValueType[]): void {
+  private *carrierBody(e: Expression, params: readonly ValueType[]): Steps<void> {
     // A branch to a loop carries its parameters; to any other carrier, its results.
     const label = (e as { label: string }).label;
     const types = e.kind === ExpressionKind.Loop ? params : slots(typeOf(e as Expression));
     this.labels.push({ name: label, types });
     try {
-      this.carrierRegions(e, params);
+      yield* this.carrierRegions(e, params);
     } finally {
       this.labels.pop();
     }
   }
 
-  private carrierRegions(e: Expression, params: readonly ValueType[]): void {
+  private *carrierRegions(e: Expression, params: readonly ValueType[]): Steps<void> {
     switch (e.kind) {
       case ExpressionKind.Block:
-        this.region(e.children, params);
+        yield* this.regionGen(e.children, params);
         return;
       case ExpressionKind.Loop:
-        this.regionNode(e.body, params);
+        yield* this.regionNodeGen(e.body, params);
         return;
       case ExpressionKind.If:
-        this.regionNode(e.ifTrue, params);
-        if (e.ifFalse !== null) this.regionNode(e.ifFalse, params);
+        yield* this.regionNodeGen(e.ifTrue, params);
+        if (e.ifFalse !== null) yield* this.regionNodeGen(e.ifFalse, params);
         return;
       case ExpressionKind.TryTable:
-        this.regionNode(e.body, params);
+        yield* this.regionNodeGen(e.body, params);
         return;
       case ExpressionKind.Try:
-        this.regionNode(e.body, params);
+        yield* this.regionNodeGen(e.body, params);
         // A handler starts with what was thrown: the tag's values, then the
         // exnref for a `_ref` clause.
         for (const c of e.catches) {
           const thrown = c.tag === undefined ? [] : [...this.m.tags.get(c.tag).sig.params];
-          this.regionNode(c.body, c.isRef ? [...thrown, ValType.ExnRef] : thrown);
+          yield* this.regionNodeGen(c.body, c.isRef ? [...thrown, ValType.ExnRef] : thrown);
         }
         return;
     }

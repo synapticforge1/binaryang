@@ -137,10 +137,28 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   `resolveOperatorTree` resolves an operator's operand tree bottom-up by an explicit stack and
   hands each arm its operands ready-made — the arms unchanged. After: chain `write` / `opt` /
   `wat2wasm` 744–776 on Node 22 and 24, level with the reader.
-- **Now lowest: the interpreter, ~480 (blocks).** `Interpreter.exec` walks the tree
-  recursively; making it iterative is a rewrite of the executor (stage 2). Then the reader,
-  `ExprVisitor` (validator and writers) and the walkers, all ~650–800 — so the limit can rise
-  only once those are done too, and browsers are measured.
+- **Stage 2, the interpreter:** `block` / `loop` / `if` run on a control stack
+  (`runStructured`; a branch unwinds it, as `scope` and the loop arm did), and an operand tree
+  deeper than 32 runs by `execDeep` (operands run ahead, post-order; the arm reads them as
+  `pending`, one map per activation). Every arm of `exec` unchanged. Checked with the pre-pass
+  forced onto EVERY statement: the interp corpus 57,678 pass, 0 fail, 40 stopped, as before.
+- **The visitor and type derivation:** the reader's ~690 was `ExprVisitor`'s recursion (the
+  reader, validator, writers and `wasm2wat` all walk with it). `dispatchGen` is the old
+  `dispatchNode` mechanically (`this.dispatch(x)` → `yield x`), run by one loop; `Deriver.emit`
+  likewise (`emitGen`). Byte baseline identical.
+- **After stages 1–2 + visitor + derive (Node 24):** `read`, `interp` ≥ 65,536 (both shapes);
+  `validate` 2,688 / 7,040; `wasm2wat` 1,312 / 2,688; `write` 1,344 / 1,552; `opt` (-O1)
+  1,184 / 1,632; `wat2wasm` 848 / 2,080 (blocks / chain). Next ceilings, traced: the WAT
+  parser's folded blocks (`parseFoldedInstr` ↔ `parseFoldedBlockInstr`), `writeWasm`'s `copy`
+  and its `visit` through `mapChildrenShallow`, and `mapExpression` (stage 3). The limit can
+  rise only once every stage — every optimizer level too — is past it, and browsers measured.
+  ⚠️ A `yield*` chain resumes through every level on the host stack: a recursive call must
+  become a step the driver runs, never a `yield*` (each `yield*` here is a constant depth).
+  ⚠️ **Private members are API surface** (`surface:check`): renaming or removing one reads as
+  MAJOR. The first visitor version did both and failed the gate; the kept one leaves every
+  member's name and signature as it was (`dispatch(e)`, `dispatchNode(e)` now the leaf path,
+  `visitEntryValues` run by the driver) and puts the new steps at module level (`nodeSteps`,
+  `listSteps`). Do the same in every later stage.
 - Measured by `bun scripts/nesting/capacity.ts` (`--stages=`, `--runtimes=`): one stage at one depth in a
   fresh process, against a temp copy of `src/` with the limit lifted (removed after); a stage's own
   "too deeply nested" report counts as running out.

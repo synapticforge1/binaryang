@@ -25,11 +25,13 @@ ceiling first** — each stage made iterative (an explicit stack), its cold capa
 on every runtime, and the limit raised only to what EVERY stage then holds with margin (the
 test's `LOWEST_MEASURED_CAPACITY` and README move with it): (1) ✅ 2026-11-30 — the 425 was
 NAME RESOLUTION on the write path, not the parser or writers ([hardening.md](hardening.md)
-§ "Nesting option 2"): `resolveOperatorTree`, chain 424 → ~760 on V8; (2) the interpreter's
-`exec` (~480, now the lowest); (3) the shared walkers `walkExpression` / `mapExpression` (86
-call sites in 30 files inherit them); (4) the reader, `ExprVisitor` (validator, writers),
-`wasm2wat`, and the passes with recursion of their own (all ~650–800). Browsers (Chrome /
-Firefox / Safari) are not measured yet: measure them before raising the limit.
+§ "Nesting option 2"): `resolveOperatorTree`, chain 424 → ~760 on V8; (2) ✅ 2026-11-30 the
+interpreter (control stack + `execDeep`), and with it `ExprVisitor` and `Deriver.emit` (the
+reader and interpreter ≥ 65,536 on Node 24); (3) the shared walkers `walkExpression` /
+`mapExpression` (86 call sites in 30 files inherit them); (4) the WAT parser's folded blocks
+(848, now the lowest), `writeWasm`'s `copy` / `visit`, and the passes with recursion of their
+own. Browsers (Chrome / Firefox / Safari) are not measured yet: measure them before raising
+the limit.
 
 § The dated State paragraphs and the security-review rounds 1–4 (2026-10-23 to 2026-11-18): moved to [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md)
 

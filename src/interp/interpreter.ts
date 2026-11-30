@@ -78,6 +78,7 @@ import { MemoryCell, OutOfBounds, TooLarge } from './memory.ts';
 import { TableCell, TableOutOfBounds, TableTooLarge } from './table.ts';
 import { inHeap, ModuleTypes, type RefShape, type ResolvedHeap, type RttType } from './types.ts';
 import { pushAll } from '../core/arrays.ts';
+import { operandsInOrder } from '../ir/phantoms.ts';
 
 export { MemoryCell } from './memory.ts';
 export { TableCell } from './table.ts';
@@ -381,6 +382,84 @@ export interface InstanceState {
   readonly tables: readonly TableCell<Value>[];
   readonly data: Uint8Array[];
   readonly elems: Value[][];
+}
+
+// ---------------------------------------------------------------------------
+// Nesting option 2, stage 2: the walk's explicit stacks
+// ---------------------------------------------------------------------------
+
+/** The constructs the driver runs on its own control stack (`runStructured`). */
+const DRIVEN: ReadonlySet<string> = new Set([
+  ExpressionKind.Block,
+  ExpressionKind.Loop,
+  ExpressionKind.If,
+]);
+
+/** Kinds with regions: run whole when met as an operand, never taken apart by `execDeep`. */
+const LEAF_IN_OPERANDS: ReadonlySet<string> = new Set([
+  ExpressionKind.Block,
+  ExpressionKind.Loop,
+  ExpressionKind.If,
+  ExpressionKind.Try,
+  ExpressionKind.TryTable,
+]);
+
+/**
+ * How deep an operand tree may run by the arms' own recursion. Deeper, `execDeep` runs it on
+ * an explicit stack. Low enough that the host's stack never matters, high enough that ordinary
+ * code keeps the plain path.
+ */
+const INLINE_OPERAND_DEPTH = 32;
+
+/** Each node's operand depth, worked out once: a module's trees do not change while it runs. */
+const OPERAND_DEPTH = new WeakMap<Expression, number>();
+
+/**
+ * How many levels of OPERAND the tree under `root` has — a construct with regions counts as
+ * one, since it is run whole. Worked out by an explicit stack and remembered per node.
+ */
+function operandDepth(root: Expression): number {
+  const known = OPERAND_DEPTH.get(root);
+  if (known !== undefined) return known;
+  const work: { e: Expression; kids: Expression[] | undefined }[] = [{ e: root, kids: undefined }];
+  while (work.length > 0) {
+    const top = work[work.length - 1]!;
+    if (top.kids === undefined) {
+      top.kids = [];
+      if (!LEAF_IN_OPERANDS.has(top.e.kind)) {
+        for (const k of operandsInOrder(top.e)) {
+          if (k.kind !== ExpressionKind.Region && !OPERAND_DEPTH.has(k)) top.kids.push(k);
+        }
+      }
+      for (const k of top.kids) work.push({ e: k, kids: undefined });
+      continue;
+    }
+    work.pop();
+    let deepest = 0;
+    if (!LEAF_IN_OPERANDS.has(top.e.kind)) {
+      for (const k of operandsInOrder(top.e)) {
+        if (k.kind !== ExpressionKind.Region) {
+          deepest = Math.max(deepest, OPERAND_DEPTH.get(k) ?? 0);
+        }
+      }
+    }
+    OPERAND_DEPTH.set(top.e, deepest + 1);
+  }
+  return OPERAND_DEPTH.get(root)!;
+}
+
+/** One open `block`, `loop` or `if` on the driver's control stack. */
+interface ControlFrame {
+  readonly node: Expression;
+  readonly loop: boolean;
+  readonly label: string;
+  /** The instructions of the region being run, and the next one's index. */
+  readonly items: readonly Expression[];
+  i: number;
+  /** The stack's height under the construct's entry values. */
+  readonly base: number;
+  readonly arity: number;
+  readonly params: number;
 }
 
 // ---------------------------------------------------------------------------
@@ -1062,9 +1141,13 @@ export class Interpreter {
     const base = this.stack.length;
     const n = sig.results.length;
     this.depth++;
+    // A function's body owns no operand its caller ran ahead (`execDeep`): a recursive call
+    // reaches the same nodes.
+    const savedPending = this.pending;
+    this.pending = undefined;
     try {
       for (const [k, e] of fn.body.children.entries()) {
-        this.exec(e, locals);
+        this.run(e, locals);
         after(k, locals, this.stack.length === base);
       }
     } catch (t) {
@@ -1080,6 +1163,7 @@ export class Interpreter {
         throw t;
       }
     } finally {
+      this.pending = savedPending;
       this.depth--;
       this.stackLocals -= locals.length;
     }
@@ -1223,7 +1307,7 @@ export class Interpreter {
    */
   private evaluate(exprs: Expression[], results: number): Value[] {
     const base = this.stack.length;
-    for (const e of exprs) this.exec(e, []);
+    for (const e of exprs) this.run(e, []);
     const left = this.stack.length - base;
     if (left < results) {
       this.stack.length = base;
@@ -1259,8 +1343,11 @@ export class Interpreter {
       }
       const base = this.stack.length;
       const n = sig.results.length;
+      // As in `statements`: the callee owns none of its caller's pending operands.
+      const savedPending = this.pending;
+      this.pending = undefined;
       try {
-        for (const e of fn.body.children) this.exec(e, locals);
+        for (const e of fn.body.children) this.run(e, locals);
       } catch (t) {
         if (t instanceof TailCall) {
           this.depth--;
@@ -1292,6 +1379,7 @@ export class Interpreter {
         // Every way out — the end, a `return`, a throw, a tail call's `continue` — releases
         // this frame's locals.
         this.stackLocals -= locals.length;
+        this.pending = savedPending;
       }
       this.depth--;
       const results = this.stack.splice(this.stack.length - n, n);
@@ -1343,6 +1431,217 @@ export class Interpreter {
     const v = this.pop();
     if (v.type !== ValType.I64) throw invalid('expected an i64 operand');
     return BigInt.asIntN(64, v.value);
+  }
+
+  // -------------------------------------------------------------------------
+  // Nesting option 2, stage 2 (2026-11-30): structured control and deep operand trees run on
+  // explicit stacks, so how deep a function nests no longer spends the host's stack. Every
+  // instruction's own arm in `exec` is unchanged; only how the tree is walked moved here.
+  // -------------------------------------------------------------------------
+
+  /** Operands {@link execDeep} has run ahead, by node — each count read once by its parent. */
+  private pending: Map<Expression, number> | undefined = undefined;
+
+  /** One statement (or a structured construct's operand): run without nesting the host's stack. */
+  private run(e: Expression, locals: Value[]): void {
+    // An entry value `execDeep` ran ahead (a carrier's `params`): `exec` takes it as it is.
+    if (this.pending?.has(e)) this.exec(e, locals);
+    else if (DRIVEN.has(e.kind)) this.runStructured(e, locals, true);
+    else if (operandDepth(e) <= INLINE_OPERAND_DEPTH) this.exec(e, locals);
+    else this.execDeep(e, locals);
+  }
+
+  /**
+   * A `block`, `loop` or `if` and every one nested in its regions, on a stack of
+   * {@link ControlFrame}s: a branch unwinds that stack to its target, as `scope` and the
+   * loop's catch did when each construct was a host frame (a `delegate` the same).
+   */
+  private runStructured(root: Expression, locals: Value[], tickRoot: boolean): void {
+    const s = this.stack;
+    const frames: ControlFrame[] = [];
+    if (tickRoot) this.tick(root);
+    this.enter(root, locals, frames);
+    try {
+      while (frames.length > 0) {
+        const f = frames[frames.length - 1]!;
+        if (f.i < f.items.length) {
+          const e = f.items[f.i++]!;
+          try {
+            if (DRIVEN.has(e.kind)) {
+              this.tick(e);
+              this.enter(e, locals, frames);
+            } else this.run(e, locals);
+          } catch (t) {
+            this.unwind(t, frames, locals);
+          }
+          continue;
+        }
+        frames.pop();
+        this.leaveFrame(f, locals);
+        const out = s.splice(s.length - f.arity, f.arity);
+        s.length = f.base;
+        pushAll(s, out);
+      }
+    } catch (t) {
+      // Leaving by a throw nothing here handles: every construct still open is left too.
+      for (let i = frames.length - 1; i >= 0; i--) this.leaveFrame(frames[i]!, locals);
+      frames.length = 0;
+      throw t;
+    }
+  }
+
+  /** Begins a construct: its entry values (and an `if`'s condition), then its frame. */
+  private enter(e: Expression, locals: Value[], frames: ControlFrame[]): void {
+    const s = this.stack;
+    switch (e.kind) {
+      case ExpressionKind.Block: {
+        const params = this.params(e, locals);
+        frames.push({
+          node: e,
+          loop: false,
+          label: e.label,
+          items: e.children,
+          i: 0,
+          base: s.length - params,
+          arity: arityOf(e.type as BlockResult),
+          params,
+        });
+        return;
+      }
+      case ExpressionKind.Loop: {
+        const params = this.params(e, locals);
+        frames.push({
+          node: e,
+          loop: true,
+          label: e.label,
+          items: e.body.children,
+          i: 0,
+          base: s.length - params,
+          arity: arityOf(e.type as BlockResult),
+          params,
+        });
+        return;
+      }
+      case ExpressionKind.If: {
+        const params = this.params(e, locals);
+        this.run(e.condition, locals);
+        const c = this.i32();
+        const arm = c !== 0 ? e.ifTrue : e.ifFalse;
+        frames.push({
+          node: e,
+          loop: false,
+          label: e.label,
+          items: arm?.children ?? [],
+          i: 0,
+          base: s.length - params,
+          arity: arityOf(e.type as BlockResult),
+          params,
+        });
+        return;
+      }
+      default:
+        throw new Error(`interpreter: ${e.kind} is not a driven construct`);
+    }
+  }
+
+  /**
+   * `t` was thrown inside the innermost frame: pop frames until one takes it — a branch to its
+   * label (a block or `if` ends with its results; a loop goes back to its top with its
+   * parameters), or a `delegate` to its label, which goes on outward as the exception it
+   * carries. Thrown on when none does. The rules are `scope`'s and the old loop arm's: a block
+   * or `if` with no label takes nothing, a loop matches its label as written.
+   */
+  private unwind(thrown: unknown, frames: ControlFrame[], locals: Value[]): void {
+    const s = this.stack;
+    let t = thrown;
+    for (;;) {
+      const f = frames.pop();
+      if (f === undefined) throw t;
+      const named = f.loop || f.label !== '';
+      if (named && t instanceof Delegate && t.label === f.label) {
+        this.leaveFrame(f, locals);
+        t = t.exn;
+        continue;
+      }
+      if (named && t instanceof Branch && t.label === f.label) {
+        if (f.loop) {
+          const carried = s.splice(s.length - f.params, f.params);
+          s.length = f.base;
+          pushAll(s, carried);
+          f.i = 0;
+          frames.push(f); // still open: a hang `Stop` from the check leaves it like any throw
+          if (this.hangArmed || this.hangWatch !== null) this.backEdge(f.node, locals);
+          return;
+        }
+        this.leaveFrame(f, locals);
+        const out = s.splice(s.length - f.arity, f.arity);
+        s.length = f.base;
+        pushAll(s, out);
+        return;
+      }
+      this.leaveFrame(f, locals);
+    }
+  }
+
+  /**
+   * A frame closes: a loop's hang sample belongs to THIS run of the loop, so leaving it, by any
+   * way, closes the sample, and a later run of the same node is never held to it. 🔧 One loop node
+   * at two sites (reused through the API) was held to the first site's sample and reported a
+   * `hang` that was not (security review round 3, class 1, eleventh retest).
+   */
+  private leaveFrame(f: ControlFrame, locals: Value[]): void {
+    if (!f.loop) return;
+    const w = this.hangWatch;
+    if (w !== null && w.loop === f.node && w.frame === locals) this.hangReschedule(Date.now());
+  }
+
+  /**
+   * An operand tree deeper than {@link INLINE_OPERAND_DEPTH}: every operand is run first,
+   * bottom-up and left to right, by an explicit stack — each one past that depth expanded, each
+   * one within it (or a structured one) run whole — and its value left on the stack, as the
+   * parent's arm would have left it. The parent's arm then finds each operand already run
+   * ({@link pending}) and takes its value. Wasm evaluates operands in exactly this order, so the
+   * stack and every side effect come out as the recursive walk made them. An arm that does not
+   * read an operand it was handed is an internal error, said at once.
+   */
+  private execDeep(root: Expression, locals: Value[]): void {
+    const saved = this.pending;
+    const pending = new Map<Expression, number>();
+    const work: { e: Expression; kids: Expression[] | undefined }[] = [{
+      e: root,
+      kids: undefined,
+    }];
+    try {
+      while (work.length > 0) {
+        const top = work[work.length - 1]!;
+        if (top.kids === undefined) {
+          top.kids = [];
+          if (
+            top.e === root ||
+            (!LEAF_IN_OPERANDS.has(top.e.kind) && operandDepth(top.e) > INLINE_OPERAND_DEPTH)
+          ) {
+            for (const k of operandsInOrder(top.e)) {
+              if (k.kind !== ExpressionKind.Region) top.kids.push(k);
+            }
+            for (let i = top.kids.length - 1; i >= 0; i--) {
+              work.push({ e: top.kids[i]!, kids: undefined });
+            }
+          }
+          continue;
+        }
+        work.pop();
+        this.pending = top.kids.length > 0 ? pending : undefined;
+        this.exec(top.e, locals);
+        for (const k of top.kids) {
+          if (pending.has(k)) {
+            throw new Error(`interpreter: ${top.e.kind} left an operand it was given unread`);
+          }
+        }
+        if (top.e !== root) pending.set(top.e, (pending.get(top.e) ?? 0) + 1);
+      }
+    } finally {
+      this.pending = saved;
+    }
   }
 
   /** Runs a labelled construct whose body is `run`; a branch to `label` ends it with `arity` values. */
@@ -1416,7 +1715,8 @@ export class Interpreter {
     this.hangReschedule(Date.now());
   }
 
-  private exec(e: Expression, locals: Value[]): void {
+  /** The one unit every instruction costs, and the hang check's bookkeeping. */
+  private tick(e: Expression): void {
     if (--this.fuel < 0) throw new Stop('fuel', 'out of fuel');
     if (this.hangInterval !== null) {
       // While a sample is open, anything that could change state outside the
@@ -1424,6 +1724,20 @@ export class Interpreter {
       if (this.hangWatch !== null && !HANG_SAFE.has(e.kind)) this.hangWatch.dirty = true;
       if ((++this.ticks & 0xffff) === 0) this.hangClock();
     }
+  }
+
+  private exec(e: Expression, locals: Value[]): void {
+    // An operand {@link execDeep} already ran: its value is on the stack.
+    const pending = this.pending;
+    if (pending !== undefined) {
+      const n = pending.get(e);
+      if (n !== undefined) {
+        if (n === 1) pending.delete(e);
+        else pending.set(e, n - 1);
+        return;
+      }
+    }
+    this.tick(e);
     const s = this.stack;
     switch (e.kind) {
       case ExpressionKind.Nop:
@@ -1578,63 +1892,15 @@ export class Interpreter {
         return;
 
       case ExpressionKind.Region:
-        for (const c of e.children) this.exec(c, locals);
+        for (const c of e.children) this.run(c, locals);
         return;
 
-      case ExpressionKind.Block: {
-        const params = this.params(e, locals);
-        const base = s.length - params;
-        this.scope(e.label, base, arityOf(e.type as BlockResult), () => {
-          for (const c of e.children) this.exec(c, locals);
-        });
+      // Ticked already, above: the driver enters it without a second tick.
+      case ExpressionKind.Block:
+      case ExpressionKind.Loop:
+      case ExpressionKind.If:
+        this.runStructured(e, locals, false);
         return;
-      }
-
-      case ExpressionKind.Loop: {
-        const params = this.params(e, locals);
-        const base = s.length - params;
-        const results = arityOf(e.type as BlockResult);
-        try {
-          for (;;) {
-            try {
-              this.exec(e.body, locals);
-            } catch (t) {
-              if (t instanceof Delegate && t.label === e.label) throw t.exn;
-              if (!(t instanceof Branch) || t.label !== e.label) throw t;
-              // Back to the top, with the loop's parameters.
-              const carried = s.splice(s.length - params, params);
-              s.length = base;
-              pushAll(s, carried);
-              if (this.hangArmed || this.hangWatch !== null) this.backEdge(e, locals);
-              continue;
-            }
-            break;
-          }
-        } finally {
-          // A sample belongs to THIS run of the loop: leaving it, by any way, closes the sample,
-          // so a later run of the same node is never held to it. 🔧 One loop node at two sites
-          // (reused through the API) was held to the first site's sample and reported a `hang`
-          // that was not (security review round 3, class 1, eleventh retest).
-          const w = this.hangWatch;
-          if (w !== null && w.loop === e && w.frame === locals) this.hangReschedule(Date.now());
-        }
-        const out = s.splice(s.length - results, results);
-        s.length = base;
-        pushAll(s, out);
-        return;
-      }
-
-      case ExpressionKind.If: {
-        const params = this.params(e, locals);
-        this.exec(e.condition, locals);
-        const c = this.i32();
-        const base = s.length - params;
-        const arm = c !== 0 ? e.ifTrue : e.ifFalse;
-        this.scope(e.label, base, arityOf(e.type as BlockResult), () => {
-          if (arm !== null) this.exec(arm, locals);
-        });
-        return;
-      }
 
       case ExpressionKind.Break: {
         for (const v of e.values) this.exec(v, locals);
@@ -2427,7 +2693,7 @@ export class Interpreter {
   private params(e: Expression, locals: Value[]): number {
     const p = blockParamsOf(e);
     if (p === undefined) return 0;
-    for (const v of p.values) this.exec(v, locals);
+    for (const v of p.values) this.run(v, locals);
     return p.types.length;
   }
 }

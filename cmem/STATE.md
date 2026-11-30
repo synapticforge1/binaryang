@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-11-30, open-work 52, 50 (CL7), CL8 and nesting stage 1 committed on `fix/defects-gaps`
+Updated: 2026-11-30, nesting stages 1–2 (interpreter, visitor, type derivation) pushed on `fix/defects-gaps`
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -9,11 +9,11 @@ Updated: 2026-11-30, open-work 52, 50 (CL7), CL8 and nesting stage 1 committed o
 - 4.1.1 on 2026-11-19 (release.md § 4.1.1); run 44639032099 green on the owner's re-run
 - 4.1.0 on 2026-11-19, run 44621909375 green in every job
 - Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
-- Working branch: `fix/defects-gaps`, committed, not merged or pushed (the owner's word)
+- Working branch: `fix/defects-gaps`, pushed (see Pushed), not merged; `main` unchanged
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
-  50 / CL7 and CL8 (`wasm-objdump`), nesting option 2 stage 1 (name resolution) done; gate 32/32
+  50 / CL7, CL8; nesting stages 1–2 + visitor + type derivation (hardening.md); see open-work
 - 2026-11-27: machine-only material pulled into cmem before the platform checks (hardening.md,
   `cmem/local/environment.md` § "What stays behind")
 - Bun runs with memory64 on; the Bun known-differences list is EMPTY; no test skips anywhere
@@ -30,13 +30,15 @@ Updated: 2026-11-30, open-work 52, 50 (CL7), CL8 and nesting stage 1 committed o
   --self-check); pending: four
 
 ## Next
-1. Owner's call: "commit" the branch; then nesting option 2 stage 2, the interpreter's
-   executor (~480, now the lowest; hardening.md); open-work 55 for the next release
+1. Nesting option 2 next: the WAT parser's folded blocks (848), `writeWasm`'s copy, the
+   shared walkers (stage 3); open-work 55 for the next release
 2. Workspace: C48's "shipped in 4.2.0" bullet committed and pushed there (277b3f0, 2026-11-27,
    owner-directed); C48 stays open for wasmtk. C49's answer 71fea74. C52 answered (2c9c272,
    owner-directed): D1's names intended, the encoding the key — open-work 55 for the next release
 
 ## Pushed
+- 2026-11-30: `fix/defects-gaps` pushed twice (letter H44: its own branch, read back each time):
+  b40e614ea, then the nesting stage 2 commit; `main` unchanged at 72fcae3e0. H44 answered.
 - 2026-11-27: local branches cleaned on the owner's rule (working-rules § Git): 58 merged ones
   deleted, none unmerged, so no `wip/` branch; only `main` is local. Remote branches untouched.
 - 2026-11-27: `main` at ff1178746 (the 4.2.0 record, run 46089585871 green: not a release);
@@ -47,8 +49,6 @@ Updated: 2026-11-30, open-work 52, 50 (CL7), CL8 and nesting stage 1 committed o
 - 2026-11-19: rulesets read back — `main` (27683565: the default branch; deletion, force push)
   and a TAG ruleset (27687370, `refs/tags/v*`: deletion, force push, update; creation allowed,
   so CI tags). A history purge needs both switched off for it.
-- 2026-11-19: `main` at e77d6fdd1 (`bump to v4.1.1`), tag `v4.1.1` (read back); issue #1 answered
-  and closed by the owner.
 
 ## Waiting on owner
 - Note on issue #1 that the fixes shipped in 4.1.1 (closed already)
