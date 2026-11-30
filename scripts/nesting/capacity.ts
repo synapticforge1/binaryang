@@ -14,6 +14,7 @@
  * temp folder as its working directory, so no `deno.lock` lands in the repo.
  *
  * Usage: bun scripts/nesting/capacity.ts [--stages=a,b] [--runtimes=bun,node22,node24,node26,deno]
+ *   [--shapes=chain,blocks,if,loop,trytable,call,tee,select] (default chain,blocks; probe.ts SHAPES)
  */
 
 import { spawn } from 'node:child_process';
@@ -28,13 +29,13 @@ import { nodeCommand } from '../v8.ts';
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const PROBE = fileURLToPath(new URL('./probe.ts', import.meta.url));
 const ALL_STAGES = ['wat2wasm', 'read', 'validate', 'wasm2wat', 'write', 'interp', 'opt'];
-const SHAPES = ['chain', 'blocks'];
 const CAP = 100_000;
 
 const arg = (name: string): string[] | undefined =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3).split(',');
 const stages = arg('stages') ?? ALL_STAGES;
 const runtimes = arg('runtimes') ?? ['bun', 'node22', 'node24', 'node26', 'deno'];
+const shapes = arg('shapes') ?? ['chain', 'blocks'];
 
 function command(runtime: string, args: string[]): [string, string[]] {
   if (runtime === 'bun') return ['bun', args];
@@ -106,7 +107,7 @@ if (import.meta.main) {
     if (lifted === text) throw new Error('nesting.ts: MAX_NESTING_DEPTH is not where it was');
     writeFileSync(nesting, lifted);
 
-    const jobs = runtimes.flatMap((r) => stages.flatMap((s) => SHAPES.map((h) => [r, s, h])));
+    const jobs = runtimes.flatMap((r) => stages.flatMap((s) => shapes.map((h) => [r, s, h])));
     let next = 0;
     const lines: string[] = [];
     await Promise.all(

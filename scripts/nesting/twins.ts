@@ -45,7 +45,8 @@ function block(text: string, header: string, close: string): string {
 
 /** Every `yield` replaced by `call(…)`: statements, then parenthesized expressions. Exact or throws. */
 function callsFor(text: string, call: string): string {
-  let out = text.replace(/\(yield ([^()]+)\)/g, `${call}($1)`);
+  // A grouping parenthesis only: never a call's own, after a name or a closing bracket.
+  let out = text.replace(/(?<![\w$\])])\(yield ([^()]+)\)/g, `${call}($1)`);
   out = out.replace(/\byield ([^;]+);/g, `${call}($1);`);
   if (/\byield\b/.test(out)) {
     throw new Error(`twins: a yield is left: ${out.match(/.*\byield\b.*/)![0].trim()}`);
@@ -99,6 +100,144 @@ export const TWINS: readonly Twin[] = [
           .replaceAll('(yield* list(', '(list(')
           .replaceAll('yield* list(', 'list('),
         'flowChild',
+      ),
+  },
+  {
+    name: 'cse',
+    file: 'src/passes/local-cse.ts',
+    source: (t) =>
+      block(
+        t,
+        '  const visitSteps = function* (e: Expression): Generator<Expression, void, void> {',
+        '  };',
+      ),
+    derive: (g) =>
+      callsFor(
+        g.replace(
+          '  const visitSteps = function* (e: Expression): Generator<Expression, void, void> {',
+          '  const visitRecursive = (e: Expression): void => {',
+        ),
+        'visitChild',
+      ),
+  },
+  {
+    name: 'simplify-visit',
+    file: 'src/passes/simplify-locals.ts',
+    source: (t) =>
+      block(
+        t,
+        '  const visitSteps = function* (e: Expression): Generator<Expression, void, void> {',
+        '  };',
+      ),
+    derive: (g) =>
+      g.replace(
+        '  const visitSteps = function* (e: Expression): Generator<Expression, void, void> {',
+        '  const visitRecursive = (e: Expression): void => {',
+      ).replaceAll('yield* nodeSteps(e);', 'nodeRecursive(e);'),
+  },
+  {
+    name: 'simplify-node',
+    file: 'src/passes/simplify-locals.ts',
+    source: (t) =>
+      block(
+        t,
+        '  const nodeSteps = function* (e: Expression): Generator<Expression, void, void> {',
+        '  };',
+      ),
+    derive: (g) =>
+      callsFor(
+        g.replace(
+          '  const nodeSteps = function* (e: Expression): Generator<Expression, void, void> {',
+          '  const nodeRecursive = (e: Expression): void => {',
+        ),
+        'visitChild',
+      ),
+  },
+  {
+    name: 'deep-key',
+    file: 'src/passes/code-folding.ts',
+    source: (t) =>
+      block(
+        t,
+        'function* deepKeySteps(\n  e: Expression,\n  labels: string[],\n): Generator<[Expression, string[]], string, string> {',
+        '}',
+      ),
+    derive: (g) =>
+      callsFor(
+        g.replace(
+          'function* deepKeySteps(\n  e: Expression,\n  labels: string[],\n): Generator<[Expression, string[]], string, string> {',
+          'function deepKeyRecursive(e: Expression, labels: string[]): string {',
+        ),
+        'deepKeyChild',
+      ),
+  },
+  {
+    name: 'map-seq',
+    file: 'src/ir/walk.ts',
+    source: (t) =>
+      block(
+        t,
+        'function* _mapSeqSteps(\n  expr: Expression,\n  fn: (e: Expression) => Mapped,\n): Generator<Expression, Mapped, Mapped> {',
+        '}',
+      ),
+    derive: (g) =>
+      callsFor(
+        g.replace(
+          'function* _mapSeqSteps(\n  expr: Expression,\n  fn: (e: Expression) => Mapped,\n): Generator<Expression, Mapped, Mapped> {',
+          'function _mapSeqRecursive(expr: Expression, fn: (e: Expression) => Mapped): Mapped {',
+        ),
+        '_mapSeq',
+      ).replace(/_mapSeq\(([^()]+)\)/g, '_mapSeq($1, fn)'),
+  },
+  {
+    name: 'simplify-rebuild',
+    file: 'src/passes/simplify-locals.ts',
+    source: (t) =>
+      block(
+        t,
+        '  const rebuildSteps = function* (e: Expression): Generator<Expression, Expression, Expression> {',
+        '  };',
+      ),
+    derive: (g) =>
+      callsFor(
+        g.replace(
+          '  const rebuildSteps = function* (e: Expression): Generator<Expression, Expression, Expression> {',
+          '  const rebuildRecursive = (e: Expression): Expression => {',
+        ),
+        'rebuildChild',
+      ),
+  },
+  {
+    name: 'stack-ir-emit',
+    file: 'src/passes/stack-ir.ts',
+    source: (t) =>
+      block(
+        t,
+        '  const emitSteps = function* (e: Expression): Generator<Expression, void, void> {',
+        '  };',
+      ),
+    derive: (g) =>
+      g.replace(
+        '  const emitSteps = function* (e: Expression): Generator<Expression, void, void> {',
+        '  const emitRecursive = (e: Expression): void => {',
+      ).replaceAll('yield* emitNodeSteps(e);', 'emitNodeRecursive(e);'),
+  },
+  {
+    name: 'stack-ir-node',
+    file: 'src/passes/stack-ir.ts',
+    source: (t) =>
+      block(
+        t,
+        '  const emitNodeSteps = function* (e: Expression): Generator<Expression, void, void> {',
+        '  };',
+      ),
+    derive: (g) =>
+      callsFor(
+        g.replace(
+          '  const emitNodeSteps = function* (e: Expression): Generator<Expression, void, void> {',
+          '  const emitNodeRecursive = (e: Expression): void => {',
+        ),
+        'emitChild',
       ),
   },
   {

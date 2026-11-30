@@ -76,25 +76,39 @@ function eachTypeRef(
     if (isVar(h)) onVar(h);
     else if (isObj(h) && h['kind'] === 'exact' && isVar(h['type'])) onVar(h['type']);
   };
-  const visit = (x: unknown): void => {
+  // A stack of cursors, one per object being walked (nesting option 2, 2026-11-30: recursing, it
+  // held ~1,100 nested `if`s at -O1). Each entry's callbacks run, then its value is walked, before
+  // the next entry — the recursion's order exactly.
+  type Cursor = { holder: Obj | undefined; entries: [string, unknown][]; i: number };
+  const open: Cursor[] = [];
+  const enter = (x: unknown): void => {
     if (!isObj(x) && !Array.isArray(x)) return;
     if (seen.has(x) || skip.has(x)) return;
     seen.add(x);
-    if (Array.isArray(x)) {
-      for (const e of x) visit(e);
-      return;
+    open.push(
+      Array.isArray(x)
+        ? { holder: undefined, entries: x.map((e, i) => [String(i), e]), i: 0 }
+        : { holder: x, entries: Object.entries(x), i: 0 },
+    );
+  };
+  enter(root);
+  while (open.length > 0) {
+    const c = open[open.length - 1]!;
+    if (c.i >= c.entries.length) {
+      open.pop();
+      continue;
     }
-    for (const [k, v] of Object.entries(x)) {
+    const [k, v] = c.entries[c.i++]!;
+    if (c.holder !== undefined) {
       if (VAR_KEYS.has(k) && isVar(v)) onVar(v);
       else if (HEAP_KEYS.has(k)) heap(v);
-      else if (k === 'typeIndex' && typeof v === 'number') onIndex(x, v);
+      else if (k === 'typeIndex' && typeof v === 'number') onIndex(c.holder, v);
       else if (k === 'supertypes' && Array.isArray(v)) {
         for (const s of v) if (isVar(s)) onVar(s);
       }
-      if (typeof v === 'object') visit(v);
     }
-  };
-  visit(root);
+    if (typeof v === 'object') enter(v);
+  }
 }
 
 export class RemoveUnusedTypesPass implements Pass {

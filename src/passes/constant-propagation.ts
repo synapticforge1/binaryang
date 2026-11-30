@@ -343,14 +343,41 @@ export function propagateFunction(fn: WasmFunction): boolean {
   // rebuilt. 🔧 The first version rewrote bottom-up (`mapExpression`, whose callback gets a
   // rebuilt parent) and keyed the set by its constant instead — a constant node can sit in two
   // places, and a needed write went with a redundant one (the -Oz fuzz, seed 163).
-  const rewrite = (e: Expression): Expression => {
-    if (redundant.has(e)) {
-      return e.kind === ExpressionKind.LocalTee ? e.value : makeNop();
-    }
+  // On an explicit stack (nesting option 2, 2026-11-30: recursing, it held ~800 nested calls at
+  // -O2): a node the CFG saw is replaced whole; any other is rebuilt from its rewritten children.
+  const replaced = (e: Expression): Expression | undefined => {
+    if (redundant.has(e)) return e.kind === ExpressionKind.LocalTee ? e.value : makeNop();
     const lit = replace.get(e);
-    if (lit !== undefined) return makeConst(lit);
-    return mapChildrenShallow(e, rewrite);
+    return lit === undefined ? undefined : makeConst(lit);
   };
-  fn.body = rewrite(fn.body) as RegionExpr;
+  type Frame = { e: Expression; kids: Expression[]; out: Expression[] };
+  const frame = (e: Expression): Frame => {
+    const kids: Expression[] = [];
+    mapChildrenShallow(e, (c) => {
+      kids.push(c);
+      return c;
+    });
+    return { e, kids, out: [] };
+  };
+  const stack: Frame[] = [frame(fn.body)];
+  for (;;) {
+    const top = stack[stack.length - 1]!;
+    if (top.out.length < top.kids.length) {
+      const c = top.kids[top.out.length]!;
+      const r = replaced(c);
+      if (r !== undefined) top.out.push(r);
+      else stack.push(frame(c));
+      continue;
+    }
+    stack.pop();
+    let j = 0;
+    const done = mapChildrenShallow(top.e, () => top.out[j++]!);
+    const parent = stack[stack.length - 1];
+    if (parent === undefined) {
+      fn.body = done as RegionExpr;
+      break;
+    }
+    parent.out.push(done);
+  }
   return true;
 }

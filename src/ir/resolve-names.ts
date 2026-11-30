@@ -365,6 +365,15 @@ class ResolveContext {
    * call it), where the reader holds 780. The arms themselves are unchanged.
    */
   private resolveOperatorTree(root: Expr): [Result, Expr] {
+    return runResolveSteps(this.operatorTreeSteps(root));
+  }
+
+  /**
+   * {@link resolveOperatorTree} as steps: a structured operand is yielded to the driver (its own
+   * steps), never resolved by a nested driver — a block in an operand in a block … (inlined calls)
+   * was one host frame per level, ~1,420 on Node 22 at -O2.
+   */
+  private *operatorTreeSteps(root: Expr): ResolveSteps<[Result, Expr]> {
     const added: Expr[] = [];
     const stack: { e: Expr; expanded: boolean }[] = [{ e: root, expanded: false }];
     try {
@@ -384,7 +393,7 @@ class ResolveContext {
         if (top.e === root) return this.resolveOperator(root);
         if (this.ready.has(top.e)) continue; // one node reached twice (a shared operand)
         const done = STRUCTURED.has(top.e.kind)
-          ? this.resolveStructured(top.e)
+          ? ((yield this.structuredSteps(top.e)) as [Result, Expr])
           : this.resolveOperator(top.e);
         this.ready.set(top.e, done);
         added.push(top.e);
@@ -414,7 +423,7 @@ class ResolveContext {
       case 'try_table':
         return yield* this.resolveTryTableSteps(e);
       default:
-        return this.resolveOperatorTree(e);
+        return yield* this.operatorTreeSteps(e);
     }
   }
 
@@ -431,7 +440,7 @@ class ResolveContext {
       return ready;
     }
     if (STRUCTURED.has(e.kind)) return yield* this.structuredSteps(e);
-    return this.resolveOperatorTree(e);
+    return yield* this.operatorTreeSteps(e);
   }
 
   /** `block` — split out of {@link resolveExpr}'s switch (open-work 13, pass 2). */

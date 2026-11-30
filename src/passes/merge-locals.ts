@@ -48,7 +48,7 @@ import {
 } from '../ir/expressions.ts';
 import { requireIndex, valueTypeEquals } from '../ir/ir.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
-import { mapExpression, visitChildren } from '../ir/walk.ts';
+import { mapExpression, visitChildren, walkExpression } from '../ir/walk.ts';
 import { LOCAL_GRAPH_MAX_WORDS, localGraphSummary } from './local-graph.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 
@@ -77,17 +77,20 @@ const localOf = (e: LocalGetExpr | LocalSetExpr | LocalTeeExpr) =>
 /** Merges in one function; whether a read moved. */
 export function mergeLocals(fn: WasmFunction): boolean {
   let unsupported = false;
-  const scan = (e: Expression): void => {
+  // Any `try` anywhere: a worklist, not the host stack (nesting option 2, 2026-11-30).
+  const work: Expression[] = [fn.body];
+  while (work.length > 0 && !unsupported) {
+    const e = work.pop()!;
     if (e.kind === ExpressionKind.Try || e.kind === ExpressionKind.TryTable) unsupported = true;
-    if (!unsupported) visitChildren(e, scan);
-  };
-  scan(fn.body);
+    else visitChildren(e, (c) => work.push(c));
+  }
   if (unsupported) return false;
 
   // The copies: a set / tee of $b whose value reads another $a of the same type. The read inside
   // it is a leaf, kept by identity through mapExpression, so it names the copy across rewrites.
   const copyOf = new Map<Expression, LocalGetExpr>(); // copy set / tee → its read of $a
-  const visit = (e: Expression): void => {
+  // Through `walkExpression`: the same pre-order, deep-safe (nesting option 2, 2026-11-30).
+  walkExpression(fn.body, (e) => {
     if (
       (e.kind === ExpressionKind.LocalSet || e.kind === ExpressionKind.LocalTee) &&
       e.value.kind === ExpressionKind.LocalGet
@@ -97,9 +100,7 @@ export function mergeLocals(fn: WasmFunction): boolean {
         copyOf.set(e, e.value);
       }
     }
-    visitChildren(e, visit);
-  };
-  visit(fn.body);
+  });
   if (copyOf.size === 0) return false;
 
   // The candidates: a read whose only reaching definition is a copy. A copy's own read stays a

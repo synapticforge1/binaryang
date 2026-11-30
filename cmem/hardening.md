@@ -167,6 +167,20 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   `wasm2wat` 23,040 / 16,128 on every V8 line. So today's lowest stage on any runtime is the
   validator on Node 22, 2,496 nested blocks: under the 0.75 rule a limit up to ~1,870 —
   pending the browsers and more shapes.
+- **More shapes (2026-11-30):** `stages.ts` holds 8 — chain, blocks, if, loop, trytable, call
+  (nested through an identity function), tee, select. They found more: the interpreter's `try`
+  / `try_table` (272 on Node 22: now on the control stack, `handle`), local-cse, simplify-locals
+  (walk and rebuild), remove-unused-types, the validator's `branchOffsets`, constant-propagation,
+  code-folding's `deepKey`, merge-locals, `_mapSeq`, `deepEffects`, stack-ir, `expressionHeight`,
+  and name resolution's operand walk meeting a block (inlined calls) — each converted (twins
+  where hot). **Node 22 then, 83 of 88 (shape × stage) measured:** none runs out of stack below
+  9,344 (`wasm2wat`, `if`); everything else ≥ 65,536 but nested `if` at -O2+ (13,568) and
+  `try_table` at -Oz (25,600), both OUT OF MEMORY (~4 GB), not stack. Nested calls at -O2+
+  were still being measured (6,000 passed).
+- **Browsers:** `scripts/nesting/browsers.ts` (a page per probe, Playwright on Node through
+  `browser-driver.ts`, the browsers `check-browsers.ts` finds). Chromium 153 and Firefox 155:
+  `read`, `write`, `validate` ≥ 65,536. Not yet shown to report a failure in a page (no stage
+  left low enough to try); every stage and shape in every browser still to run.
 - **The optimizer's speed** (owner: "recover the optimizer speed"): -Oz over the 421 corpus
   modules, Node 24, best of 3 — 13.1 s before the nesting work, 18.1 s after, 13.8 s now
   (+5%). Recovered by profile: `walkExpression` recursive to 200 levels (it cost 1.2 s); no

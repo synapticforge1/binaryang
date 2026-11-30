@@ -393,6 +393,8 @@ const DRIVEN: ReadonlySet<string> = new Set([
   ExpressionKind.Block,
   ExpressionKind.Loop,
   ExpressionKind.If,
+  ExpressionKind.Try,
+  ExpressionKind.TryTable,
 ]);
 
 /** Kinds with regions: run whole when met as an operand, never taken apart by `execDeep`. */
@@ -448,13 +450,20 @@ function operandDepth(root: Expression): number {
   return OPERAND_DEPTH.get(root)!;
 }
 
-/** One open `block`, `loop` or `if` on the driver's control stack. */
+/** What `handle` returns when its frame took the throw: a handler runs, or the construct ended. */
+const KEPT_ENDED: unique symbol = Symbol('kept');
+
+/** One open `block`, `loop`, `if`, `try` or `try_table` on the driver's control stack. */
 interface ControlFrame {
   readonly node: Expression;
   readonly loop: boolean;
+  /** A `try` or `try_table`: what is thrown inside it may be its to handle. */
+  readonly handles?: 'try' | 'try_table';
+  /** A `try` running one of its handlers (`handling` holds its exception, for `rethrow`). */
+  handler?: boolean;
   readonly label: string;
-  /** The instructions of the region being run, and the next one's index. */
-  readonly items: readonly Expression[];
+  /** The instructions of the region being run — a `try`'s body, then a handler's — and the next. */
+  items: readonly Expression[];
   i: number;
   /** The stack's height under the construct's entry values. */
   readonly base: number;
@@ -1453,7 +1462,7 @@ export class Interpreter {
 
   /**
    * A `block`, `loop` or `if` and every one nested in its regions, on a stack of
-   * {@link ControlFrame}s: a branch unwinds that stack to its target, as `scope` and the
+   * {@link ControlFrame}s: a branch unwinds that stack to its target, as the old `scope` and the
    * loop's catch did when each construct was a host frame (a `delegate` the same).
    */
   private runStructured(root: Expression, locals: Value[], tickRoot: boolean): void {
@@ -1539,16 +1548,98 @@ export class Interpreter {
         });
         return;
       }
+      case ExpressionKind.Try:
+      case ExpressionKind.TryTable: {
+        const params = this.params(e, locals);
+        frames.push({
+          node: e,
+          loop: false,
+          handles: e.kind === ExpressionKind.Try ? 'try' : 'try_table',
+          label: e.label,
+          items: e.body.children,
+          i: 0,
+          base: s.length - params,
+          arity: arityOf(e.type as BlockResult),
+          params,
+        });
+        return;
+      }
       default:
         throw new Error(`interpreter: ${e.kind} is not a driven construct`);
     }
   }
 
   /**
+   * What a `try` or `try_table` frame does with `t`, thrown inside it — its arms' rules, as
+   * they were: a branch to its label ends it; a `try_table` turns an exception its clauses match
+   * (or one a `delegate` named it for) into a branch to that clause's target; a `try` runs the
+   * matching handler in its own frame, or re-delegates. `'kept'` when the frame stays open (a
+   * handler runs); else what goes on outward, the frame already left.
+   */
+  private handle(t: unknown, f: ControlFrame, frames: ControlFrame[], locals: Value[]): unknown {
+    const s = this.stack;
+    const named = f.label !== '';
+    if (named && t instanceof Branch && t.label === f.label) {
+      this.leaveFrame(f, locals);
+      const out = s.splice(s.length - f.arity, f.arity);
+      s.length = f.base;
+      pushAll(s, out);
+      return KEPT_ENDED;
+    }
+    if (f.handles === 'try_table') {
+      const e = f.node as Expression & { kind: typeof ExpressionKind.TryTable };
+      let out = named && t instanceof Delegate && t.label === f.label ? t.exn : t;
+      if (out instanceof WasmException) {
+        for (const c of e.catches) {
+          if (c.tag !== undefined && this.tag(c.tag) !== out.tag) continue;
+          if (c.tag !== undefined) pushAll(s, out.values);
+          if (c.isRef) s.push({ type: 'ref', kind: 'exn', exn: out });
+          out = new Branch(labelName(c.target));
+          break;
+        }
+      }
+      this.leaveFrame(f, locals);
+      return out;
+    }
+    const e = f.node as Expression & { kind: typeof ExpressionKind.Try };
+    if (f.handler) {
+      // From a handler: a `delegate` naming this try goes on outward as its exception.
+      this.leaveFrame(f, locals);
+      return named && t instanceof Delegate && t.label === f.label ? t.exn : t;
+    }
+    let exn: WasmException | undefined;
+    if (t instanceof WasmException) exn = t;
+    else if (named && t instanceof Delegate && t.label === f.label) exn = t.exn;
+    if (exn === undefined) {
+      this.leaveFrame(f, locals);
+      return t;
+    }
+    if (e.delegate !== undefined) {
+      this.leaveFrame(f, locals);
+      return new Delegate(exn, labelName(e.delegate));
+    }
+    for (const c of e.catches) {
+      if (c.tag !== undefined && this.tag(c.tag) !== exn.tag) continue;
+      // The handler starts from the try's own stack, the payload on it for the handler's `pop`s.
+      s.length = f.base;
+      if (c.tag !== undefined) pushAll(s, exn.values);
+      if (c.isRef) s.push({ type: 'ref', kind: 'exn', exn });
+      this.handling.push({ label: e.label, exn });
+      f.handler = true;
+      f.items = c.body.children;
+      f.i = 0;
+      frames.push(f);
+      return KEPT_ENDED;
+    }
+    this.leaveFrame(f, locals);
+    return exn;
+  }
+
+  /**
    * `t` was thrown inside the innermost frame: pop frames until one takes it — a branch to its
    * label (a block or `if` ends with its results; a loop goes back to its top with its
    * parameters), or a `delegate` to its label, which goes on outward as the exception it
-   * carries. Thrown on when none does. The rules are `scope`'s and the old loop arm's: a block
+   * carries. Thrown on when none does. The rules are the old `scope`'s and loop arm's: a block
    * or `if` with no label takes nothing, a loop matches its label as written.
    */
   private unwind(thrown: unknown, frames: ControlFrame[], locals: Value[]): void {
@@ -1557,6 +1648,11 @@ export class Interpreter {
     for (;;) {
       const f = frames.pop();
       if (f === undefined) throw t;
+      if (f.handles !== undefined) {
+        t = this.handle(t, f, frames, locals);
+        if (t === KEPT_ENDED) return;
+        continue;
+      }
       const named = f.loop || f.label !== '';
       if (named && t instanceof Delegate && t.label === f.label) {
         this.leaveFrame(f, locals);
@@ -1590,6 +1686,11 @@ export class Interpreter {
    * `hang` that was not (security review round 3, class 1, eleventh retest).
    */
   private leaveFrame(f: ControlFrame, locals: Value[]): void {
+    if (f.handler) {
+      this.handling.pop(); // the handler's exception, which `rethrow` read
+      f.handler = false;
+      return;
+    }
     if (!f.loop) return;
     const w = this.hangWatch;
     if (w !== null && w.loop === f.node && w.frame === locals) this.hangReschedule(Date.now());
@@ -1642,21 +1743,6 @@ export class Interpreter {
     } finally {
       this.pending = saved;
     }
-  }
-
-  /** Runs a labelled construct whose body is `run`; a branch to `label` ends it with `arity` values. */
-  private scope(label: string, base: number, arity: number, run: () => void): void {
-    try {
-      run();
-    } catch (t) {
-      // A `delegate` to a construct that is not a `try` goes on outward, as
-      // if thrown from that construct (a `try` handles its own, in `Try`).
-      if (t instanceof Delegate && label !== '' && t.label === label) throw t.exn;
-      if (!(t instanceof Branch) || label === '' || t.label !== label) throw t;
-    }
-    const results = this.stack.splice(this.stack.length - arity, arity);
-    this.stack.length = base;
-    pushAll(this.stack, results);
   }
 
   /**
@@ -1899,6 +1985,8 @@ export class Interpreter {
       case ExpressionKind.Block:
       case ExpressionKind.Loop:
       case ExpressionKind.If:
+      case ExpressionKind.Try:
+      case ExpressionKind.TryTable:
         this.runStructured(e, locals, false);
         return;
 
@@ -2326,67 +2414,6 @@ export class Interpreter {
         if (r.kind === 'null') throw new Trap('null exception reference');
         if (r.kind !== 'exn') throw invalid('throw_ref of a non-exception');
         throw r.exn;
-      }
-      case ExpressionKind.TryTable: {
-        const params = this.params(e, locals);
-        const base = s.length - params;
-        try {
-          this.scope(
-            e.label,
-            base,
-            arityOf(e.type as BlockResult),
-            () => this.exec(e.body, locals),
-          );
-        } catch (t) {
-          if (!(t instanceof WasmException)) throw t;
-          // The first clause that matches branches to ITS label, outside the
-          // try_table, with the payload (and the exception, for a `_ref`). What
-          // the body left below the payload needs no clearing: a branch carries
-          // only the top values and its target truncates to its own base (a
-          // mutant that skipped a reset here was equivalent).
-          for (const c of e.catches) {
-            if (c.tag !== undefined && this.tag(c.tag) !== t.tag) continue;
-            if (c.tag !== undefined) pushAll(s, t.values);
-            if (c.isRef) s.push({ type: 'ref', kind: 'exn', exn: t });
-            throw new Branch(labelName(c.target));
-          }
-          throw t;
-        }
-        return;
-      }
-      case ExpressionKind.Try: {
-        const params = this.params(e, locals);
-        const base = s.length - params;
-        this.scope(e.label, base, arityOf(e.type as BlockResult), () => {
-          try {
-            this.exec(e.body, locals);
-          } catch (t) {
-            // What reaches this try's handlers: an exception from its body,
-            // or one a `delegate` inside it named this try for.
-            let exn: WasmException;
-            if (t instanceof WasmException) exn = t;
-            else if (t instanceof Delegate && e.label !== '' && t.label === e.label) exn = t.exn;
-            else throw t;
-            if (e.delegate !== undefined) throw new Delegate(exn, labelName(e.delegate));
-            for (const c of e.catches) {
-              if (c.tag !== undefined && this.tag(c.tag) !== exn.tag) continue;
-              // The handler starts from the try's own stack, the payload on it
-              // for the handler's `pop`s.
-              s.length = base;
-              if (c.tag !== undefined) pushAll(s, exn.values);
-              if (c.isRef) s.push({ type: 'ref', kind: 'exn', exn });
-              this.handling.push({ label: e.label, exn });
-              try {
-                this.exec(c.body, locals);
-              } finally {
-                this.handling.pop();
-              }
-              return;
-            }
-            throw exn;
-          }
-        });
-        return;
       }
       case ExpressionKind.Rethrow: {
         const label = labelName(e.target);

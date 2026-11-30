@@ -23,7 +23,7 @@
  */
 
 import { type Expression, ExpressionKind } from './expressions.ts';
-import { visitChildren } from './walk.ts';
+import { walkExpression } from './walk.ts';
 import { anyOpcodeName } from '../core/opcode.ts';
 import type { Var } from './ir.ts';
 
@@ -301,9 +301,15 @@ export function mergeEffects(a: Effects, b: Effects): Effects {
 
 /** The effects of `expr` and everything under it. */
 export function deepEffects(expr: Expression): Effects {
-  const e = shallowEffects(expr);
-  visitChildren(expr, (c) => mergeEffects(e, deepEffects(c)));
-  return e;
+  // Every node's own effects, merged in the recursion's pre-order — so each set fills in the
+  // order it did — through `walkExpression`, deep-safe (nesting option 2, 2026-11-30: recursing,
+  // it held ~890 nested calls on Node 22 at -O2).
+  let e: Effects | undefined;
+  walkExpression(expr, (n) => {
+    if (e === undefined) e = shallowEffects(n);
+    else mergeEffects(e, shallowEffects(n));
+  });
+  return e!;
 }
 
 /** Touches state a call may read or write. */

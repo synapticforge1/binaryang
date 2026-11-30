@@ -1,0 +1,134 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
+/**
+ * The cold nesting capacity of each stage in each BROWSER (nesting option 2: "Browsers (Chrome /
+ * Firefox / Safari) are not measured yet: measure them before raising the limit").
+ *
+ * It copies `src/` to a temp folder with `MAX_NESTING_DEPTH` lifted (as `capacity.ts` does),
+ * bundles a page for the browser that runs `stages.ts` on that copy, serves it, and starts
+ * `browser-driver.ts` on Node (Playwright) for each installed browser: every probe a fresh page.
+ * The browsers are `check-browsers.ts`' (`browserSpecs`); one not installed is reported, not run.
+ *
+ * Usage: bun scripts/nesting/browsers.ts [--only=chromium,firefox,safari,chrome,edge]
+ *   [--stages=…] [--shapes=…]
+ */
+
+import { spawn, spawnSync } from 'node:child_process';
+import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import process from 'node:process';
+import { fileURLToPath } from 'node:url';
+import { browserSpecs, selectSpecs } from '../check-browsers.ts';
+import { nodeCommand, REFEREE } from '../v8.ts';
+
+const REPO = fileURLToPath(new URL('../../', import.meta.url));
+const arg = (name: string): string[] | undefined =>
+  process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3).split(',');
+const stages = arg('stages') ??
+  ['wat2wasm', 'read', 'validate', 'wasm2wat', 'write', 'interp', 'opt', 'opt3', 'optz'];
+const shapes = arg('shapes') ?? ['chain', 'blocks', 'if', 'trytable', 'call'];
+
+/** The page: the lifted library, the shared stages, the verdict on `globalThis.__probe`. */
+const PAGE = (stagesPath: string) => `
+import { wat2wasm } from './src/tools/wat2wasm.ts';
+import { readBinaryIr } from './src/reader/binary-reader.ts';
+import { makeErrorList } from './src/core/error.ts';
+import { wasmValidate } from './src/tools/wasm-validate.ts';
+import { allFeatures } from './src/core/feature.ts';
+import { wasm2wat } from './src/tools/wasm2wat.ts';
+import { readForPasses } from './src/ir/prepare.ts';
+import { writeWasm } from './src/ir/write-wasm.ts';
+import { interpModule } from './src/tools/wasm-interp.ts';
+import { PassRunner } from './src/passes/index.ts';
+import { type Lib, runStage, verdict } from ${JSON.stringify(stagesPath)};
+
+const lib = {
+  wat2wasm, readBinaryIr, makeErrorList, wasmValidate, allFeatures, wasm2wat, readForPasses,
+  writeWasm, interpModule, PassRunner,
+} as unknown as Lib;
+const q = new URLSearchParams(location.search);
+(globalThis as { __probe?: string }).__probe = verdict(() =>
+  runStage(lib, q.get('stage')!, q.get('shape')!, Number(q.get('depth')))
+);
+`;
+
+function run(cmd: string, argv: string[]): Promise<string> {
+  return new Promise((resolve) => {
+    const p = spawn(cmd, argv, { stdio: ['ignore', 'pipe', 'inherit'] });
+    let out = '';
+    p.stdout.on('data', (d) => {
+      out += d;
+      process.stdout.write(d);
+    });
+    p.on('close', () => resolve(out));
+    p.on('error', (e) => resolve(`error ${e.message}`));
+  });
+}
+
+if (import.meta.main) {
+  const root = mkdtempSync(join(tmpdir(), 'binaryang-nesting-browsers-'));
+  try {
+    cpSync(join(REPO, 'src'), join(root, 'src'), { recursive: true });
+    const nesting = join(root, 'src', 'ir', 'nesting.ts');
+    const text = readFileSync(nesting, 'utf8');
+    const lifted = text.replace(
+      'export const MAX_NESTING_DEPTH = 256;',
+      'export const MAX_NESTING_DEPTH = 100_000_000;',
+    );
+    if (lifted === text) throw new Error('nesting.ts: MAX_NESTING_DEPTH is not where it was');
+    writeFileSync(nesting, lifted);
+    const stagesPath = join(REPO, 'scripts', 'nesting', 'stages.ts').replaceAll('\\', '/');
+    writeFileSync(join(root, 'page.ts'), PAGE(stagesPath));
+    const b = spawnSync('bun', [
+      'build',
+      join(root, 'page.ts'),
+      '--target=browser',
+      '--external',
+      'node:*',
+      `--outfile=${join(root, 'page.js')}`,
+    ], { encoding: 'utf8' });
+    if (b.status !== 0) throw new Error(`the page does not bundle: ${b.stderr}`);
+
+    const page = readFileSync(join(root, 'page.js'));
+    const server = createServer((req, res) => {
+      const p = new URL(req.url ?? '/', 'http://localhost').pathname;
+      if (p === '/') {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end('<!doctype html><script type="module" src="/page.js"></script>');
+      } else if (p === '/page.js') {
+        res.writeHead(200, { 'content-type': 'text/javascript' });
+        res.end(page);
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const port = (server.address() as AddressInfo).port;
+    const jobs = stages.flatMap((s) => shapes.map((h) => [s, h]));
+    const specs = selectSpecs(browserSpecs(), arg('only'));
+    for (const s of specs.filter((x) => x.missing)) {
+      console.log(`- ${s.name}: not run, ${s.missing}`);
+    }
+    for (const spec of specs.filter((x) => !x.missing)) {
+      const [cmd, argv] = nodeCommand(
+        REFEREE,
+        [],
+        join(REPO, 'scripts/nesting/browser-driver.ts'),
+        [
+          `http://127.0.0.1:${port}/`,
+          JSON.stringify(spec),
+          JSON.stringify(jobs),
+        ],
+      );
+      await run(cmd, argv);
+    }
+    server.close();
+  } finally {
+    rmSync(root, { recursive: true, force: true });
+  }
+}

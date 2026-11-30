@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-11-30, nesting: every runtime measured, the optimizer's speed recovered (twins); pushed
+Updated: 2026-11-30, nesting: 8 shapes, the try frames and a dozen more walks; pushed
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -30,15 +30,15 @@ Updated: 2026-11-30, nesting: every runtime measured, the optimizer's speed reco
   --self-check); pending: four
 
 ## Next
-1. Nesting: every runtime measured (floor: validate 2,496 on Node 22); next the browsers and
-   more shapes, then the owner's word on a limit; speed +5% left (hardening.md); open-work 55
+1. Nesting: 8 shapes on Node 22 ≥ 9,344 but nested calls at -O2+ (running); next the browsers in
+   full, then the owner's word on a limit; gate not run since the twins; open-work 55
 2. Workspace: C48's "shipped in 4.2.0" bullet committed and pushed there (277b3f0, 2026-11-27,
    owner-directed); C48 stays open for wasmtk. C49's answer 71fea74. C52 answered (2c9c272,
    owner-directed): D1's names intended, the encoding the key — open-work 55 for the next release
 
 ## Pushed
-- 2026-11-30: `fix/defects-gaps` pushed four times (letter H44: its own branch, read back each time):
-  b40e614ea, 7d8236404 (stage 2), 60d58c969 (tail), then the twins; `main` unchanged at 72fcae3e0. H44 answered.
+- 2026-11-30: `fix/defects-gaps` pushed five times (letter H44: its own branch, read back each time):
+  b40e614ea, 7d8236404 (stage 2), 60d58c969 (tail), b86518847 (twins), then the shapes; `main` unchanged at 72fcae3e0. H44 answered.
 - 2026-11-27: local branches cleaned on the owner's rule (working-rules § Git): 58 merged ones
   deleted, none unmerged, so no `wip/` branch; only `main` is local. Remote branches untouched.
 - 2026-11-27: `main` at ff1178746 (the 4.2.0 record, run 46089585871 green: not a release);

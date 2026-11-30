@@ -152,8 +152,12 @@ const CARRIERS: ReadonlySet<string> = new Set(['block', 'loop', 'if', 'try', 'tr
 function branchOffsets(module: object): Set<number> {
   const out = new Set<number>();
   const seen = new Set<object>();
-  const visit = (node: unknown): void => {
-    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+  // A worklist, not the host stack (nesting option 2, 2026-11-30: recursing, it held ~1,660
+  // nested loops on Node 22). Only a set is filled, so the order does not matter.
+  const work: unknown[] = [module];
+  while (work.length > 0) {
+    const node = work.pop();
+    if (node === null || typeof node !== 'object' || seen.has(node)) continue;
     seen.add(node);
     const rec = node as Record<string, unknown>;
     const isBranch = rec['kind'] === 'if' ||
@@ -163,10 +167,9 @@ function branchOffsets(module: object): Set<number> {
       if (offset !== undefined) out.add(offset);
     }
     for (const value of Object.values(rec)) {
-      if (value !== null && typeof value === 'object') visit(value);
+      if (value !== null && typeof value === 'object') work.push(value);
     }
-  };
-  visit(module);
+  }
   return out;
 }
 
