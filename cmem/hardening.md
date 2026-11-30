@@ -160,6 +160,22 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   chain). Only two shapes are probed: other constructs (nested `if`, `try`, `br_table`, calls,
   GC) and the tools outside these stages (bundle, ctor-eval, objdump) are not measured. The limit
   can rise only on the owner's word, after every runtime and the browsers are measured.
+- **Every runtime (2026-11-30, after the speed work):** Bun, Node 22.23 / 24.21 / 26.12 and
+  Deno 2.9.6 — `read`, `interp`, `write`, `wat2wasm`, -O3 and -Oz ≥ 65,536 on both shapes
+  everywhere. The floors: `validate` 2,496 / 4,992 on Node 22 (4,224–4,608 blocks on the
+  others, 11,776 on Bun); -O1 chain 3,264 on Node 22 (5,504–6,208 elsewhere, 21,248 on Bun);
+  `wasm2wat` 23,040 / 16,128 on every V8 line. So today's lowest stage on any runtime is the
+  validator on Node 22, 2,496 nested blocks: under the 0.75 rule a limit up to ~1,870 —
+  pending the browsers and more shapes.
+- **The optimizer's speed** (owner: "recover the optimizer speed"): -Oz over the 421 corpus
+  modules, Node 24, best of 3 — 13.1 s before the nesting work, 18.1 s after, 13.8 s now
+  (+5%). Recovered by profile: `walkExpression` recursive to 200 levels (it cost 1.2 s); no
+  generator for a leaf (the visitor's `leafResult`, the CFG's `visitLeaf` and inert set,
+  remove-unused-brs' `FLOW_LEAVES`); then (owner: "add the recursive fast paths if it gains
+  more speed") RECURSIVE TWINS for the visitor, the CFG builder and remove-unused-brs — each
+  generated from its generator's text by `scripts/nesting/twins.ts` (`--write`), held to it by
+  `recursive_twins.test.ts`, run for the first 200 levels; capacities unchanged (Node 22
+  re-measured). Left (+5%): DCE, ssa-nomerge's rebuild, type derivation — small, not twinned.
   ⚠️ A `yield*` chain resumes through every level on the host stack: a recursive call must
   become a step the driver runs, never a `yield*` (each `yield*` here is a constant depth).
   ⚠️ **Private members are API surface** (`surface:check`): renaming or removing one reads as

@@ -81,6 +81,8 @@ export function mapExpression(
  */
 let mapDepth = 0;
 const MAP_RECURSION_LIMIT = 200;
+/** {@link walkExpression}'s open recursive calls, as {@link mapDepth} is `mapExpression`'s. */
+let walkDepth = 0;
 
 /**
  * {@link mapExpression} on an explicit stack: the same calls of `fn`, in the same order —
@@ -230,6 +232,18 @@ export function walkExpression(
   expr: Expression,
   visitor: (e: Expression) => void,
 ): void {
+  // Plain recursion for an ordinary tree — the explicit stack below cost the optimizer 1.2 s of
+  // its 18 at -Oz — and past MAP_RECURSION_LIMIT levels the rest of the subtree on that stack.
+  if (walkDepth < MAP_RECURSION_LIMIT) {
+    walkDepth++;
+    try {
+      visitor(expr);
+      _visitChildren(expr, (child) => walkExpression(child, visitor));
+    } finally {
+      walkDepth--;
+    }
+    return;
+  }
   // On an explicit stack (nesting option 2, stage 3, 2026-11-30): the same pre-order — a node,
   // then each child's whole subtree in `_visitChildren`'s order — with no host frame per level.
   const stack: Expression[] = [expr];
