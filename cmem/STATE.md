@@ -9,8 +9,8 @@ Updated: 2026-12-07, on mac-arm64: nesting paused and scoped (open-work 60); run
 - 4.1.1 on 2026-11-19 (release.md § 4.1.1); run 44639032099 green on the owner's re-run
 - 4.1.0 on 2026-11-19, run 44621909375 green in every job
 - Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
-- Working branch: `fix/defects-gaps`, pushed 2026-12-07 at ef95f8f0a (read back), not merged;
-  committed after it (not pushed): open-work 60's scope and tools, the RemoveUnusedBrs fix
+- Working branch: `fix/defects-gaps`, pushed 2026-12-07 (twice; the second carries open-work
+  60's scope and tools and the RemoveUnusedBrs fix, to this record's commit), not merged
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
@@ -39,7 +39,7 @@ Updated: 2026-12-07, on mac-arm64: nesting paused and scoped (open-work 60); run
 
 ## Pushed
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes
-  to 12a91d4a0; 2026-12-07 (owner: "push") to this record's commit. `main` unchanged, 72fcae3e0.
+  to 12a91d4a0; 2026-12-07 (owner: "push") to ef95f8f0a, then to this record's commit. `main` unchanged, 72fcae3e0.
 - 2026-11-27: local branches cleaned on the owner's rule (working-rules § Git): 58 merged ones
   deleted, none unmerged, so no `wip/` branch; only `main` is local. Remote branches untouched.
 - 2026-11-27: `main` at ff1178746 (the 4.2.0 record, run 46089585871 green: not a release);
