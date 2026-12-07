@@ -155,13 +155,16 @@ fatigue.
     `wat2wasm --enable-all`, `wasm2wat` defaults, `wasm-opt -O<n>` (`getDefaultOptimizationPasses`).
     Standing rule from it: working-rules § Git, "Output changes are marked".
 
-57. ⬚ **Workspace letter H46 — platform checks run in a test clone** (unanswered). Answer under
-    `## Answers` in `../workspace/cmem/letters/H46.md`: "read", and whether a check needs files git
-    ignores (`cmem/local/test-inputs.txt`; write it only if one does).
-
 58. ⏸ **Workspace letter C59 — one licensor, "Jon Marcum"** (owner's decision 2026-12-02). Once
     the wasmtk commit binaryang copies from carries the name, update
-    `tests/wabt-ts/wasmtk/PROVENANCE.md` and `cmem/licensing.md`. Waits on wasmtk.
+    `tests/wabt-ts/wasmtk/PROVENANCE.md` and `cmem/licensing.md`. Waits on wasmtk. Answered "read" 2026-12-06.
+
+59. ⬚ **"Tested on" on every release — missed in 4.1.2 and 4.2.0** (workspace `cmem/platforms.md`,
+    the owner's interim rule; H37's answer of 2026-11-20: "binaryang adds it at its next
+    release"). A line `Tested on: <OS and version> (<platform ID>)` per platform the full suite
+    ran on, and "other platforms: not yet tested", in three places: the GitHub Release page
+    (`scripts/release/github.ts` writes only GitHub's notes and the JSR link today), the
+    release's `cmem/release.md` entry, and the README's platform section. Before 4.3.0 (C67).
 
 Waiting, nothing for binaryang to do: **H12** (wasic → `./ts2wasm`, reserved; waits on wasmtk's
 audit) and **H19** (the owner's GitHub Support request for commits served by hash; one request

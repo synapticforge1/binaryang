@@ -17,7 +17,7 @@
  *   [--shapes=chain,blocks,…] (default every one of SHAPES, stages.ts)
  */
 
-import { spawn } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
@@ -47,6 +47,8 @@ const ALL_STAGES = [
   'bundle',
 ];
 const CAP = 100_000;
+/** One probe's time limit: past it the probe is killed and reported as time, not stack. */
+const PROBE_MS = 120_000;
 
 const arg = (name: string): string[] | undefined =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3).split(',');
@@ -65,15 +67,31 @@ function command(runtime: string, args: string[]): [string, string[]] {
 function probe(runtime: string, root: string, stage: string, shape: string, depth: number) {
   const [cmd, argv] = command(runtime, [PROBE, root, stage, shape, String(depth)]);
   return new Promise<string>((resolve) => {
-    const p = spawn(cmd, argv, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'] });
+    // Its own process group (POSIX), so the timeout ends the runtime too: a Node probe runs under
+    // `fnm exec`, and killing fnm alone left `node` running, holding the pipe, for 20 minutes and
+    // more (mac-arm64, 2026-12-06: nested calls at -O2+). Windows: `taskkill /T` ends the tree.
+    const windows = process.platform === 'win32';
+    const p = spawn(cmd, argv, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: !windows });
     let out = '';
     let err = '';
+    let timedOut = false;
     p.stdout.on('data', (d) => (out += d));
     p.stderr.on('data', (d) => (err += d));
-    const timer = setTimeout(() => p.kill(), 120_000);
+    const timer = setTimeout(() => {
+      timedOut = true;
+      if (windows) spawnSync('taskkill', ['/pid', String(p.pid), '/T', '/F'], { stdio: 'ignore' });
+      else {
+        try {
+          process.kill(-p.pid!, 'SIGKILL');
+        } catch {
+          p.kill('SIGKILL');
+        }
+      }
+    }, PROBE_MS);
     p.on('error', (e) => resolve(`error cannot start: ${e.message}`));
     p.on('close', () => {
       clearTimeout(timer);
+      if (timedOut) return resolve(`error timeout: over ${PROBE_MS / 1000} s (time, not stack)`);
       resolve(out.trim().split('\n').pop() || `error no output: ${err.trim().slice(0, 120)}`);
     });
   });

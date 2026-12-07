@@ -208,7 +208,17 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   23,040 the rest; Bun 18,688 `if` up to 46,080. The validator's 2,496 (Node 22, Windows) is gone:
   ≥ 65,536 on every shape. **Not stack:** nested `if` at -O2+ OUT OF MEMORY at 13,312–13,568 on
   V8 (~4 GB heap; Bun 25,344–32,256), `try_table` -Oz 25,344–25,600; nested calls at -O2+ hit the
-  probe's 120 s TIMEOUT at 6,912–8,192 on Bun and Deno (time, not stack or memory). Browsers next.
+  probe's 120 s TIMEOUT at 6,912–8,192 on Bun and Deno (time, not stack or memory). Bun and
+  Deno: the four tool stages ≥ 65,536 on every shape. ⚠️ **On Node the timeout never fired:**
+  `capacity.ts` killed `fnm exec` and left `node` running, holding the pipe — seven nested-call
+  probes at -O2+ and depth 32,768 ran 10–22 minutes. Fixed the same day: each probe is its own
+  process group, killed whole (`taskkill /T` on Windows), and a timeout reports as time. So
+  ⚠️ **the optimizer's time on nested calls grows faster than the depth** (over 120 s at ~7,000 on
+  Bun and Deno; over 20 minutes at 32,768 on Node): a limit near 7,000 lets a hostile module
+  hold -O2 for minutes, where 256 cannot — to weigh with the limit (README's memory advice).
+  **Browsers (in progress):** Chromium 153 and Chrome 158 match V8 exactly — `wasm2wat` 9,344
+  (`if`) to 23,040, every other stage through -O1 ≥ 65,536; nested `if` at -O2 crashed the page
+  (memory) at 14,848.
 - Measured by `bun scripts/nesting/capacity.ts` (`--stages=`, `--runtimes=`): one stage at one depth in a
   fresh process, against a temp copy of `src/` with the limit lifted (removed after); a stage's own
   "too deeply nested" report counts as running out.

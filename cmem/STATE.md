@@ -35,7 +35,7 @@ Updated: 2026-12-06, on mac-arm64: nesting tool stages and the runtimes measured
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
 2. Nesting (owner 2026-12-06: "finish"; the limit by the 0.75 rule): runtimes on 8 shapes × 15
    stages running, then the browsers, then the limit, test and README (open-work, hardening.md)
-3. Workspace: H46 to answer (open-work 57); C59 waits on wasmtk (58); H12, H19 waiting
+3. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)
 
 ## Pushed
 - 2026-11-30: `fix/defects-gaps` pushed five times (letter H44: its own branch, read back each time):

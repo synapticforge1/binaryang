@@ -91,7 +91,12 @@ Status `runtime`: covered by the runtime and by `host`'s result for that OS.
   publishes none). So a Linux run prepares the spec corpus itself and runs the `wat2wasm` and
   size-ratchet steps. Last full Linux run 2026-11-25 at 36e6141c8 (4.2.0): every step passed. The run
   script (20 steps, a fresh clone of one branch) is the private `cmem/local/linux-run.sh`.
+- 🔒 **On the test machines (arm-mac, intel-mac, linux-x64), a check runs in a TEST CLONE** (workspace
+  letter H46): `bun ../workspace/tools/test-clone.ts <machine> prepare` from this folder on the drive
+  (committed code only), never a hand-made clone or a build on the exFAT drive; results are written
+  to `cmem/` on the drive. `prepare` copies `cmem/local/test-inputs.txt`'s list, which holds
+  `upstream/binaryen/test` (proved on arm-mac 2026-12-06: corpus_roundtrip 1/1 in the clone).
 - **A fresh clone has no `upstream/binaryen/test`** (gitignored): corpus_roundtrip fails, by design,
-  until it is copied in — `cp -r /mnt/d/…/binaryang/upstream/binaryen/test upstream/binaryen/`
+  until it is copied in (on a test machine, `prepare` does it; above) — on the WSL of the dev machine, `cp -r /mnt/d/…/binaryang/upstream/binaryen/test upstream/binaryen/`
   (2026-11-19). From Git Bash, pass `MSYS_NO_PATHCONV=1` to `wsl -e <cmd> /home/…`, or the
   Linux path is rewritten into a Windows one.
