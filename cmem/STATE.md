@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-06, on mac-arm64: nesting tool stages and the runtimes measured; committed
+Updated: 2026-12-07, on mac-arm64: nesting — 55 shapes, a 64 MB budget, run 3 running
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -10,7 +10,7 @@ Updated: 2026-12-06, on mac-arm64: nesting tool stages and the runtimes measured
 - 4.1.0 on 2026-11-19, run 44621909375 green in every job
 - Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
 - Working branch: `fix/defects-gaps`, pushed at 12a91d4a0, not merged; committed after it
-  (not pushed): the C67 records, the browser-driver fix, the nesting tool stages
+  (not pushed): the C67 records, the browser-driver fix, the nesting tool stages and shapes
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
@@ -31,10 +31,10 @@ Updated: 2026-12-06, on mac-arm64: nesting tool stages and the runtimes measured
 
 ## Next
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
-   4.3.0, after the two re-runs in 2; not yet said "merge to main" / "release"), then the section spec, then a
+   4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Nesting (owner 2026-12-06: "finish"; the limit by the 0.75 rule): runtimes on 8 shapes × 15
-   stages running, then the browsers, then the limit, test and README (open-work, hardening.md)
+2. Nesting (owner 2026-12-06: "finish"; 12-07: all 55 shapes, 64 MB budget): run 3 on the
+   runtimes in progress, browsers after; three recursive paths found (open-work); limit after
 3. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)
 
 ## Pushed

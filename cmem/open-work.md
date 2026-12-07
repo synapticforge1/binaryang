@@ -37,7 +37,20 @@ probed stages; then the new limit, `LOWEST_MEASURED_CAPACITY` and README togethe
 capacity, rounded down to a multiple of 256): on mac-arm64 the four tool stages (objdump, strip,
 ctor-eval, bundle) are probed, and the runtimes are measured on 8 shapes × 15 stages (in
 progress; lowest so far `wasm2wat` nested `if`, 9,344 on V8 — [hardening.md](hardening.md));
-the browsers (Chromium, Chrome, Firefox, WebKit) follow.
+the browsers (Chromium, Chrome, Firefox, WebKit) follow. ⚠️ **Before the number is set, the owner
+sees the time finding:** the optimizer on nested calls takes over 120 s at ~7,000 levels (Bun,
+Deno) and over 20 minutes at 32,768 (Node), so a limit near 7,000 lets a module hold -O2 for
+minutes; the owner chooses the 0.75 rule as agreed or a lower limit that keeps that out of reach. **2026-12-07:** the owner asked for every shape not yet tested (47 more, 55 in all, and a
+`fold` stage) and, after run 2 reached 15 GB, a **64 MB memory budget** per stage (half a
+Cloudflare Worker's 128 MB); the figure for the 0.75 rule is now the lowest under stack, time AND
+that budget (hardening.md § "Memory: the 64 MB budget"). Run 3 on the runtimes is in progress;
+the browsers follow, stack only. Found on the way, still recursive: constant expressions in
+`wasm-objdump` (1,264 on Node 22) and the validator (2,272), and `i64.add128` in the optimizer
+(3,200) — making them iterative is the owner's call before the limit is set. Later, from the same
+discussion (owner agreed the direction 2026-12-07): stage memory bounded by counted work, the same
+on every machine (as the "Limits on untrusted input" rows); an explicit option to raise the
+limits on a large host; host detection (`--self-check`, failure messages) for ADVICE only, never
+to change what is accepted.
 
 § The dated State paragraphs and the security-review rounds 1–4 (2026-10-23 to 2026-11-18): moved to [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md)
 

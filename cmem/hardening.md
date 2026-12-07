@@ -166,7 +166,8 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   others, 11,776 on Bun); -O1 chain 3,264 on Node 22 (5,504–6,208 elsewhere, 21,248 on Bun);
   `wasm2wat` 23,040 / 16,128 on every V8 line. So today's lowest stage on any runtime is the
   validator on Node 22, 2,496 nested blocks: under the 0.75 rule a limit up to ~1,870 —
-  pending the browsers and more shapes.
+  pending the browsers and more shapes. (Superseded 2026-12-06: the 8-shape conversions took the
+  validator past 65,536; the lowest is now `wasm2wat`, below.)
 - **More shapes (2026-11-30):** `stages.ts` holds 8 — chain, blocks, if, loop, trytable, call
   (nested through an identity function), tee, select. They found more: the interpreter's `try`
   / `try_table` (272 on Node 22: now on the control stack, `handle`), local-cse, simplify-locals
@@ -201,14 +202,15 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   "finish the nesting limit items"; fnm and the Playwright browsers installed for it, owner's
   yes). Four tool stages added to `stages.ts`: `objdump` (`-x`), `strip`, `ctoreval` (`f`
   evaluated, kept, written) and `bundle` (one input, written); `capacity.ts` now defaults to all
-  15 stages and 8 shapes. Bun 1.4.5, Deno 2.9.8, Node 22.23 / 24.23 / 26.14 (partial at this
-  commit: Bun and Deno 175 of 176 on the 11 core stages; Node 22 116 of 120, its four tool
-  stages ≥ 65,536 on every shape; Node 24 68 of 120; Node 26 not started). **Stack figures under
+  15 stages and 8 shapes. Bun 1.4.5, Deno 2.9.8, Node 22.23 / 24.23 / 26.14 — **COMPLETE on
+  every runtime, 600 (runtime × stage × shape) figures**: every tool stage ≥ 65,536 everywhere;
+  Node 24 and 26 identical to Deno and Node 22 stage for stage (V8). **Stack figures under
   65,536:** `wasm2wat` only — V8 (Deno, Node 22, 24) 9,344 `if`, 13,312 `select`, 16,128 chain,
   23,040 the rest; Bun 18,688 `if` up to 46,080. The validator's 2,496 (Node 22, Windows) is gone:
   ≥ 65,536 on every shape. **Not stack:** nested `if` at -O2+ OUT OF MEMORY at 13,312–13,568 on
   V8 (~4 GB heap; Bun 25,344–32,256), `try_table` -Oz 25,344–25,600; nested calls at -O2+ hit the
-  probe's 120 s TIMEOUT at 6,912–8,192 on Bun and Deno (time, not stack or memory). Bun and
+  probe's 120 s TIMEOUT (time, not stack or memory): Bun 7,040–8,192, Deno 6,784–8,064, Node 22
+  6,528–8,064, Node 24 6,016–7,424, Node 26 6,080–7,552 — the lowest of any limit-shaped figure. Bun and
   Deno: the four tool stages ≥ 65,536 on every shape. ⚠️ **On Node the timeout never fired:**
   `capacity.ts` killed `fnm exec` and left `node` running, holding the pipe — seven nested-call
   probes at -O2+ and depth 32,768 ran 10–22 minutes. Fixed the same day: each probe is its own
@@ -216,9 +218,59 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   ⚠️ **the optimizer's time on nested calls grows faster than the depth** (over 120 s at ~7,000 on
   Bun and Deno; over 20 minutes at 32,768 on Node): a limit near 7,000 lets a hostile module
   hold -O2 for minutes, where 256 cannot — to weigh with the limit (README's memory advice).
-  **Browsers (in progress):** Chromium 153 and Chrome 158 match V8 exactly — `wasm2wat` 9,344
+  **Browsers (in progress; 61 of 120 each for Chromium and Chrome at this update, Firefox and
+  WebKit queued behind them):** Chromium 153 and Chrome 158 match V8 exactly — `wasm2wat` 9,344
   (`if`) to 23,040, every other stage through -O1 ≥ 65,536; nested `if` at -O2 crashed the page
-  (memory) at 14,848.
+  (memory) at 14,848. Nested calls at -O2+ are slow there too (the driver allows 10 minutes a
+  probe), so each of those bisections takes about an hour.
+- **Every IR kind that nests (mac-arm64, 2026-12-06/07; owner: "probe all shapes that have not
+  been tested yet, before we settle on a final limit").** `scripts/nesting/more-shapes.ts` adds 47
+  shapes to the first eight (55): the regions (`block (result)`, `else` arms, legacy `try` in its
+  body and in `catch_all`, `delegate`, `br_table` over every level), value-carrying `br_if` and
+  `br_on_null`, `i32.eqz`, load, `memory.grow`, `table.grow`/`get`, `call_indirect`, `call_ref`,
+  five atomics, six SIMD forms, `i64.add128`, every struct/array constructor and accessor, `i31`,
+  the extern/any conversions, `ref.cast`/`test`/`eq`/`as_non_null`, `ref.get_desc`, constant
+  expressions in a global (`i32.add`, `struct.new`) and flat text (chain, blocks, `if`). Left out:
+  kinds that cannot chain into themselves (void ones and leaves; a region holds them). A 16th
+  stage, `fold`: `wasm2wat`'s folded printer. Each shape is checked at depths 1–5 (bytes and text
+  give the same module, it validates, every stage runs it to its expected value). Not measurable
+  at any depth, so skipped (`notMeasurable`): `wasm-bundle` with shared memory or GC types, the
+  interpreter and ctor-eval on `ref.get_desc`, ctor-eval keeping a GC global. 🔧 The probe's
+  `interp` stage read through the internal `readBinaryIr`, whose labels stay indices, so any
+  TAKEN branch threw; it now reads as the CLI (`readForPasses`) — not a library defect
+  (`readBinaryIr` is not public), and the first eight shapes take no branch.
+  **Stack figures (run 2, stopped at ~89% of the runtimes and ~20–70% of Chromium/Chrome):**
+  ⚠️ three paths stages 1–4 never reached, still recursive: constant expressions in
+  `wasm-objdump` (`struct.new` 1,264 Node 22, 1,664–1,696 Node 24/26, Bun 8,064; `i32.add` 1,760)
+  and in the validator (`struct.new` 2,272–2,752 V8, ~2,700 Chromium/Chrome; Bun 16,384), and
+  `i64.add128` in the optimizer (3,200 Node 22, 3,712–3,904 Node 24/26, Deno 3,776; every -O
+  level). The interpreter reads the same constant expressions ≥ 65,536. Next lowest: `if` in
+  `else` arms, `wasm2wat` and `fold` 7,296 on every V8 runtime and both browsers; `ref.eq` 8,064
+  (2 nodes a level). Logs kept outside the repo until recorded in full.
+- **Memory: the 64 MB budget (owner, 2026-12-07).** Run 2 reached 15 GB on this machine (six
+  probes and two browser pages, each free to grow to V8's ~4 GB; an "out of application memory"
+  warning). The owner's reasoning, agreed: a desktop OS sets no per-app limit, but the published
+  per-app limits are small (Cloudflare Workers 128 MB an isolate, Deno Deploy 512 MB; iOS kills a
+  tab near 1–1.5 GB, unpublished), and a host past its limit kills the process with no clean
+  error; swap does not raise an engine's heap ceiling and distorts time figures. So a stage may
+  ADD at most **64 MB** (half a Worker: the rest holds the engine, binaryang's code, the module
+  and the caller's code) to what it starts from. `capacity.ts --budget-mb=64` (default): the
+  stage's baseline heap measured after a one-level warm-up; V8 (Node, Deno) runs with
+  `--max-old-space-size` = baseline + 64 and `--max-semi-space-size=4`, so the engine refuses;
+  Bun (no heap flag) is judged on peak process memory over the budget (counts uncollected
+  garbage: errs safe). A 1 GB watchdog kills a runaway probe; three probes at a time. A
+  `RangeError` is stack only when it says "call stack" (a capped V8 throws RangeError for a
+  refused allocation). Each figure names its cause (stack, memory, time). Check before the run,
+  Node 24 / Deno / Bun: -O2 nested `if` 1,664 / 1,632 / 664, `read` chain 46,080 / 43,008 /
+  31,744 — every one bound by memory, so **memory, not stack, may set the limit** (-O2 on nested
+  `if` grows 27 MB at 256 levels, 255–509 MB at 2,000). Run 3 (all runtimes, 55 shapes × 16
+  stages, budget 64) started 2026-12-07; the browsers follow, stack only, one at a time.
+- **Interpreter calls vs blocks (mac-arm64, 2026-12-06):** recursion inside 0, 100 or 240 nested
+  blocks ends at the same depth — on Node 22 143–155 calls, on Node 24 162–177 (a `Stop`, as
+  designed), on Bun all 990 run. Since stage 2 only calls spend the host's stack; README's
+  "the depth that ends a run is the two added" was stale and is corrected. On Node 24 one process
+  that failed at 300 then ran 600 and 990: the JIT's warm frames are smaller (the cold/warm
+  difference option 1 recorded) — the `Stop` stays honest either way.
 - Measured by `bun scripts/nesting/capacity.ts` (`--stages=`, `--runtimes=`): one stage at one depth in a
   fresh process, against a temp copy of `src/` with the limit lifted (removed after); a stage's own
   "too deeply nested" report counts as running out.

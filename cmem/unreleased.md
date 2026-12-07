@@ -13,10 +13,12 @@
   starts with upstream's blank line and `module name:` line (in `-h` mode too). A MINOR by
   behaviour: the CLI's output and the library's `text` grow; no declaration changes.
 - **CL8:** the `-h` table is upstream's line for line (names, widths, `start:`, customs).
-- **Internal, no behaviour change (the limit stays 256):** nesting option 2 stages 1–2 — name
-  resolution, the interpreter, `ExprVisitor` and type derivation walk without recursion
-  (hardening.md § "Nesting option 2"); `scripts/nesting/capacity.ts`. No release-note line until
-  the limit itself rises.
+- **Internal, no behaviour change (the limit stays 256):** nesting option 2 stages 1–4 — name
+  resolution, the interpreter, `ExprVisitor`, type derivation, the parser, the writers, the CFG
+  and the passes walk without recursion, with recursive twins for speed (hardening.md § "Nesting
+  option 2"); `scripts/nesting/` probes 55 shapes × 16 stages (the tools included) on every
+  runtime and browser, under a 64 MB memory budget. README: the interpreter's call depth no longer drops with nested blocks
+  (2026-12-06). No release-note line until the limit itself rises.
 
 **Shipped in 4.2.0** (CHANGELOG § 4.2.0; kept here until the next release): the fixes batch,
 reviewed in 11 rounds (the last with no items), gated on win-x64 and linux-x64. The API surface
