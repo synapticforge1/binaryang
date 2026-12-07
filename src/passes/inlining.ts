@@ -16,7 +16,8 @@
  *
  * Inlineability heuristics (size = instruction node count in body):
  *
- * - Always inline if `size <= 2` (trivially small).
+ * - Always inline if `size <= 2` (trivially small), or if the body is one instruction on the
+ *   parameters in order (upstream's `TrivialInstruction::Shrinks`).
  * - Inline a single-caller function that is not exported or used globally, at ANY size
  *   (`ONE_CALLER_INLINE_MAX_SIZE` is unbounded, as upstream's default; `--pass-arg
  *   one-caller-inline-max-size@N` bounds it).
@@ -110,6 +111,38 @@ interface FunctionInfo {
   hasLoops: boolean;
   hasCalls: boolean;
   usedGlobally: boolean;
+  /** One instruction on `local.get 0, 1, …` in order: inlined, it is never larger than the call. */
+  shrinks: boolean;
+}
+
+/**
+ * Upstream 133's `TrivialInstruction::Shrinks`: the body is ONE instruction — not a construct —
+ * whose operands are `local.get 0`, `local.get 1`, … in order, each once. Inlining it puts the
+ * instruction where the call was and the arguments where the gets were: about a call's bytes,
+ * and the arguments meet the instruction (constants fold). Upstream inlines these at every
+ * level; it does not ask that every parameter be read (asking it measured the same: corpus -Oz
+ * 807,938 both).
+ */
+function _shrinksInlined(fn: WasmFunction): boolean {
+  const body = fn.body.kind === ExpressionKind.Region ? fn.body.children : [fn.body];
+  if (body.length !== 1) return false;
+  const only = body[0]!;
+  switch (only.kind) {
+    case ExpressionKind.Block:
+    case ExpressionKind.Loop:
+    case ExpressionKind.If:
+    case ExpressionKind.Try:
+    case ExpressionKind.TryTable:
+    case ExpressionKind.Region:
+      return false;
+  }
+  let next = 0;
+  let shrinks = true;
+  visitChildren(only, (c) => {
+    if (c.kind === ExpressionKind.LocalGet && requireIndex(c.var, 'local index') === next) next++;
+    else shrinks = false;
+  });
+  return shrinks;
 }
 
 function buildFunctionInfo(module: WasmModule): Map<string, FunctionInfo> {
@@ -123,6 +156,7 @@ function buildFunctionInfo(module: WasmModule): Map<string, FunctionInfo> {
       hasLoops: false,
       hasCalls: false,
       usedGlobally: false,
+      shrinks: _shrinksInlined(fn),
     });
   }
 
@@ -192,6 +226,9 @@ function isInlineable(
   opts: PassOptions,
 ): boolean {
   if (info.size <= ALWAYS_INLINE_MAX_SIZE) return true;
+  // 🔧 Missing until open-work 31 step 21 (upstream's `TrivialInstruction::Shrinks`): corpus
+  // -Oz 809,018 → 807,938, -O2 / -Os the same, the six -Oz −6 / -O2 −14.
+  if (info.shrinks) return true;
   const oneCallerMax = Number(
     opts.passArgs?.['one-caller-inline-max-size'] ?? ONE_CALLER_INLINE_MAX_SIZE,
   );

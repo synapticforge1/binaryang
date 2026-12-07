@@ -38,6 +38,10 @@
   when a local is reused; corpus -Oz 809,312 → 809,018 (−294; -O2 −366, -O3 −294, -Os −298; first committed at
   808,945 with a wrong sink the gate caught, fixed by one sink per stretch per round);
   six unchanged.
+- **Behaviour, output change (step 21):** Inlining takes upstream 133's
+  `TrivialInstruction::Shrinks` (one instruction on the parameters in order, inlined at every
+  level); corpus -Oz 809,018 → 807,938 (−1,080; -O2 −1,084, -Os −1,080, -O3 unchanged), six
+  -Oz 138,063 → 138,057, -O2 139,865 → 139,851 (`inlining_trivial.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

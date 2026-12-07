@@ -19,6 +19,11 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   where the code reuses the locals. The 421 corpus modules' `-Oz` is 1,627 bytes smaller (`-O3`
   2,237), now below upstream binaryen's; the six benchmark modules make no multi-value calls and
   are unchanged.
+- **Output change. `-O2`, `-Os` and `-Oz` inline a function whose body is one instruction on
+  its parameters in order** (such as `(f64.gt (local.get 0) (local.get 1))`), as upstream
+  binaryen 133 does at every level: the call is never smaller, and constant arguments fold. The
+  corpus's `-Oz` is 1,080 bytes smaller; the six benchmark modules' 6 (`-O2` 14); `-O3`, which
+  inlined these already, is unchanged.
 - **Fix. `--simplify-locals` no longer moves a multi-value call under an operand pushed before
   its local's read**: in hand-written stack code (`call $two; local.set 3; local.get 1;
   local.get 3; f64.mul; …; local.set 2`) the call's first value went above `local.get 1`, and

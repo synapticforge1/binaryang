@@ -3,9 +3,9 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-07.
 
-**Now (2026-12-07, branch `opt/below-upstream`, step 20): corpus -Oz 809,018 bytes, −0.120%,
-BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 138,063 (+0.321%), -O2 139,865
-(−2.09%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
+**Now (2026-12-07, branch `opt/below-upstream`, step 21): corpus -Oz 807,938 bytes, −0.253%,
+BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 138,057 (+0.317%), -O2 139,851
+(−2.10%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 
@@ -62,53 +62,7 @@ is `git show 058d5ca6e:cmem/open-work.md` (item 2, lines 63–409).
 
 ## Real compiler output, in three browsers (2026-10-13, open-work 28.6)
 
-`bun benches/browser-opt/measure.ts`. One workload (Mandelbrot, an LCG fill, a sort, FNV;
-`run(300) -> i32`) from rustc nightly, Zig 0.16 and TinyGo 0.43, unoptimized and optimized: six
-committed modules (`benches/browser-opt/modules`, made by `build.ts`). binaryang's `wasmOpt` ran IN a
-module Web Worker in Chrome 154, Firefox 155 and Safari's engine (WebKit 26.6), through Playwright;
-upstream `wasm-opt` 133 made the reference on the host, with `--strip-dwarf` (it dies on zig-debug's
-DWARF otherwise: "Fatal: TODO: DW_LNE_define_file"). Medians of 5, a fresh instance per run.
-
-**Code bytes** (everything outside custom sections). The debug builds are mostly DWARF, which
-binaryang keeps, as upstream does by default (rust-debug `-O2` without `-g`: 1,636,434 bytes), so
-total size compares debug info. Sizes are the same in every browser; the percentage is ours against
-upstream at the same level.
-
-| module          | original | ours -O2 | upstream -O2 |      | ours -Oz | upstream -Oz |      |
-| --------------- | -------: | -------: | -----------: | ---: | -------: | -----------: | ---: |
-| rust-debug      |   51,752 |   43,844 |       42,857 | +2.3% |   43,919 |       42,316 | +3.8% |
-| rust-release    |   19,836 |   17,879 |       17,578 | +1.7% |   17,876 |       17,524 | +2.0% |
-| zig-debug       |   64,910 |   47,237 |       40,436 | +16.8% |   47,335 |       36,113 | +31.1% |
-| zig-releasefast |   20,408 |   20,048 |       19,112 | +4.9% |   20,048 |       18,883 | +6.2% |
-| tinygo-opt1     |   12,996 |   12,958 |       12,930 | +0.2% |   12,958 |       12,848 | +0.9% |
-| tinygo-optz     |   11,389 |   11,382 |       11,392 | −0.1% |   11,382 |       11,384 | 0.0% |
-
-🔧 2026-10-26: the modules this table measured were REPLACED (open-work 44 — they embedded the
-build machine's paths): rust-debug and rust-release are a later nightly's output (originals
-50,286 / 19,856 code bytes), and the Zig files carry no DWARF any more, so their total size is
-their code bytes. The table stays as the 2026-10-13 record; today's -Oz / -O2 totals are under
-§ "Open-work 31", "State 2026-10-26".
-
-**binaryang's optimize time in the browser, -O2** (Chrome / Firefox / Safari, ms): rust-debug
-321 / 551 / 384; rust-release 85 / 182 / 100; zig-debug 712 / 1,662 / 871; zig-releasefast
-137 / 379 / 172; tinygo-opt1 90 / 171 / 76; tinygo-optz 60 / 98 / 60. -Oz within 15% of these.
-
-**What it shows:**
-
-- **Correct everywhere:** 4 optimized variants × 6 modules × 3 engines, every checksum equal to
-  the original's.
-- **No run-time speedup, from anyone's optimizer:** the workload's time is the same within the
-  timer's resolution (Firefox and Safari clamp to 1 ms) for the original, ours and upstream's, even
-  for the debug builds (Chrome, rust-debug: 11.0 / 11.0 / 10.8 ms). The engines' optimizing tiers
-  already do the work. `WebAssembly.compile` is under 2 ms for every variant. What optimizing in the
-  page buys here is BYTES (smaller to cache and pass on), not speed. That is the measurement behind
-  28.6's decision.
-- **Two gaps the corpus did not show** (item 2 closed at 1.86% of upstream -Oz on the corpus):
-  binaryang's `-Oz` is no smaller than its `-O2` on any of the six (upstream's -Oz saves 10.7% on
-  zig-debug), and on zig-debug our -O2 code is 16.8% larger than upstream's. Open-work 30 (closed
-  2026-10-15, below).
-- **Limits:** one workload, a few ms long; the run-time result says "no speedup on this kind of
-  code", not "never".
+In [optimizer-browser.md](optimizer-browser.md): code bytes, optimize time and run speed of the six in Chrome, Firefox and Safari.
 
 ## Open-work 31: below upstream (from 2026-10-15)
 
@@ -231,6 +185,17 @@ round. Now one sink per list stretch per round (`fence`); the 73 bytes were wron
 4 s): only the locals a stack value is set to get them. Still open: our pipeline leaves `(block
 (pop) (local.set 0 (call)) (local.get 0))` in a consumer, which no window closes (not the body).
 Tests: `simplify_locals_stack.test.ts` (12).
+
+**Step 21 (2026-12-07): upstream 133's trivial-instruction inlining.** inlining-optimizing's
+2,240 (less the floor, per module against `--gsi`) led with 39_JstyperBasic 583 and four tiny
+`core_*Comparison` modules: `(f64.gt (local.get 0) (local.get 1))` called with constants, which
+upstream inlines and folds. 133's `worthFullInlining` inlines at every level a body that is ONE
+non-construct instruction on `local.get 0, 1, …` in order (`TrivialInstruction::Shrinks`); ours
+had only size ≤ 2, one caller, and -O3's flexible tier. Ported as is (asking that every
+parameter be read measured the same). Corpus -Oz 809,018 → **807,938** (−1,080; -O2 −1,084, -Os
+−1,080, -O3 unchanged), six -Oz 138,063 → 138,057, -O2 → 139,851. Left: 937 in 13 modules,
+led by 22_ConstEnumFolding… 216 and 48_Phase48Combined 214 (unchanged by this: another
+shape). Test: `inlining_trivial.test.ts`.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

@@ -156,7 +156,9 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     goes where its values are read; window counts for reused locals — corpus 809,018 (−0.120%).
     Corpus ranking less its 848 floor (upstream's StackIR): inlining-optimizing 2,325,
     remove-unused-brs 1,828, optimize-instructions 1,299 ([optimizer.md](optimizer.md)).
-    **Next:** owner's pick among those.
+    **Step 21** (owner's pick, inlining): upstream 133's trivial-instruction rule — corpus
+    807,938 (−0.253%), six -Oz 138,057 (+0.317%). **Next:** the inlining gap's other 937, or
+    remove-unused-brs.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 
