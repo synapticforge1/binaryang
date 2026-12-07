@@ -9,8 +9,8 @@ Updated: 2026-12-07, on mac-arm64: nesting — 55 shapes, a 64 MB budget, run 3 
 - 4.1.1 on 2026-11-19 (release.md § 4.1.1); run 44639032099 green on the owner's re-run
 - 4.1.0 on 2026-11-19, run 44621909375 green in every job
 - Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
-- Working branch: `fix/defects-gaps`, pushed at 12a91d4a0, not merged; committed after it
-  (not pushed): the C67 records, the browser-driver fix, the nesting tool stages and shapes
+- Working branch: `fix/defects-gaps`, pushed 2026-12-07 (this record's commit, read back), not
+  merged: the C67 records, the browser-driver fix, the nesting tool stages, shapes and budget
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
@@ -38,8 +38,8 @@ Updated: 2026-12-07, on mac-arm64: nesting — 55 shapes, a 64 MB budget, run 3 
 3. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)
 
 ## Pushed
-- 2026-11-30: `fix/defects-gaps` pushed five times (letter H44: its own branch, read back each time):
-  b40e614ea, 7d8236404 (stage 2), 60d58c969 (tail), b86518847 (twins), then the shapes; `main` unchanged at 72fcae3e0. H44 answered.
+- `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes
+  to 12a91d4a0; 2026-12-07 (owner: "push") to this record's commit. `main` unchanged, 72fcae3e0.
 - 2026-11-27: local branches cleaned on the owner's rule (working-rules § Git): 58 merged ones
   deleted, none unmerged, so no `wip/` branch; only `main` is local. Remote branches untouched.
 - 2026-11-27: `main` at ff1178746 (the 4.2.0 record, run 46089585871 green: not a release);
