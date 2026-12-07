@@ -3,8 +3,8 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-07.
 
-**Now (2026-12-07, branch `opt/below-upstream`, step 18): corpus -Oz 810,645 bytes, +0.081%
-over binaryen 133's 809,986**; the six real-compiler modules -Oz 138,063 (+0.321%), -O2 139,865
+**Now (2026-12-07, branch `opt/below-upstream`, step 19): corpus -Oz 809,312 bytes, −0.083%,
+BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 138,063 (+0.321%), -O2 139,865
 (−2.09%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
@@ -179,6 +179,28 @@ builds. Run speed unchanged (identical pairs moved up to 3.1%, the changed ones 
 refusing it; with size 3 restored the reuse case fails, the refusal passes), `passes.test.ts`'s
 C1 case moved. **Next:** constraint-analysis (245), then the simplify-locals shapes, then
 local-cse's remaining 51 at shrink 2 (re-rank first).
+
+**Re-ranked on the CORPUS at -Oz's levels (2026-12-07):** simplify-locals-nostructure 2,357,
+remove-unused-brs 2,251, constraint-analysis 985, simplify-locals 776 (six: 121, 122, 253, 105;
+constraint-analysis leads there only through the two debug builds). Owner: simplify-locals first.
+
+**Step 19 (2026-12-07): SimplifyLocals moves the stack's values (divergence SL1).** The 2,357
+was almost all multi-value calls (eight of the top ten modules declare 16+ two-result
+signatures). Our reader keeps a multi-value call as the node for its LAST value with sibling
+`pop`s for the earlier ones, and the walk never moved a `pop`: `call; local.set 1; local.set 0;
+local.get 0; local.get 1; f64.add` stayed. Now (a) a set of a `pop` sinks into its local's
+first get (a tee when read again), and a set of the call into its local's one get, when only
+`pop`s run before that get in its statement and the statements between leave the stack alone
+(`_stackSinks`, run in a round with no other sink) — the example becomes `call; f64.add`; (b) a
+bare `pop` stops nothing in the walk (a multi-value result at a function's end kept the set
+before it). Corpus -Oz 810,645 → **809,312**: (a) −1,145 (−34 had it asked the local's ONE get, −759
+with the first get as a tee, the rest with a bare `pop` skipped between), (b) −188; -O2 −1,329, -O3 −1,943, -Os −1,345, -O1 unchanged; the six unchanged (no
+multi-value calls). Found on the way: the walk sank a multi-value call like any value, so into a
+get with an operand before it its first value went OVER that operand — valid and wrong, only in
+hand-written stack code; (a)'s rule replaces it. What nostructure still finds (1,548 before (b)):
+upstream hoists constants and arguments above a multi-value call (`f64.const 1` under the
+call's results), and local renumbering. Tests: `simplify_locals_stack.test.ts` (7; the wrong
+sink fails on the old pass).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

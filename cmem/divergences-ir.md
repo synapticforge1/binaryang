@@ -1,6 +1,6 @@
 # Divergences — DESIGN rows: the IR, the passes and constant folding
 
-Decisions to keep where binaryen-ts represents or processes something differently from upstream binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1).
+Decisions to keep where binaryen-ts represents or processes something differently from upstream binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1, SL1).
 Last verified 2026-12-07. The register, its classes and the checklist are in [divergences.md](divergences.md).
 
 ## DESIGN rows
@@ -164,3 +164,15 @@ Last verified 2026-12-07. The register, its classes and the checklist are in [di
     corpus -Oz 810,790 → 810,645 (−145), -Os the same −145 / −259; run speed unchanged (V8, JSC).
     Do not port upstream's size-3 rule back over it unless a measurement shows size 2 costing
     bytes. `local_cse_size2.test.ts`; `passes.test.ts` (C1's row, its shrinking case moved)
+- **id:** SL1
+  - vs: binaryen
+  - what differs: SimplifyLocals moves a multi-value call's values by the STACK's rules: a set of
+    a `pop` (an earlier value) sinks into its local's first get, and a set of the call into its
+    local's one get, when nothing is emitted before that get in its statement and the
+    statements between leave the stack alone; a bare `pop` stops no other sink. Upstream has no
+    `pop`s outside a catch: it reads a multi-value call into a tuple local and sinks its
+    `tuple.extract`s, which reaches about the same code by another road
+  - class: DESIGN
+  - status / authority: open-work 31 step 19, 2026-12-07. Consequence of R1 and the stack-faithful
+    reader (multi-value producers stay with sibling `pop`s, `spill-stack-values.ts`). Measured:
+    corpus -Oz 810,645 → 809,312 (−1,333), six unchanged. `simplify_locals_stack.test.ts`

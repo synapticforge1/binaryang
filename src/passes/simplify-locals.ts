@@ -24,7 +24,8 @@
  *
  * The value moves; nothing it does is lost or reordered against anything it
  * could observe. A value that holds control flow of its own, or a `pop`, never
- * moves. Repeated to a fixed point, as a sink exposes another.
+ * moves this way; a `pop` or a multi-value call moves by the stack's rules
+ * ({@link _stackSinks}). Repeated to a fixed point, as a sink exposes another.
  *
  * A block whose every way out sets one local gets that value as its RESULT,
  * set once ({@link _structureRound}, upstream's `optimizeBlockReturn`; open-work
@@ -55,6 +56,8 @@ import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { expressionHeight, MAX_NESTING_DEPTH } from '../ir/nesting.ts';
 import { mapChildrenShallow, visitChildren, walkExpression } from '../ir/walk.ts';
 import { requireIndex, type ValueType } from '../ir/ir.ts';
+import { slots } from '../ir/derive-types.ts';
+import { operandsInOrder } from '../ir/phantoms.ts';
 import {
   deepEffects,
   type Effects,
@@ -261,6 +264,11 @@ function _sinkRound(fn: WasmFunction): boolean {
       // inside it) may not move past it. Returning before this let one do
       // (the fuzzer's seed 128).
     }
+    // A `pop` stops nothing waiting: it emits nothing and has no effect, and what waits is one
+    // value that its own instructions push and its get takes, so the stack under it is the
+    // same wherever it runs (open-work 31 step 19: a multi-value call's earlier values, standing
+    // as bare `pop`s, kept every set before them in place).
+    if (e.kind === ExpressionKind.Pop) return;
     const own = shallowEffects(e);
     // Stated outright, though {@link invalidates} would agree: every sinkable
     // writes its local, and a branch conflicts with any effect.
@@ -286,7 +294,12 @@ function _sinkRound(fn: WasmFunction): boolean {
         const from = x.kind === ExpressionKind.LocalGet ? sinks.get(x) : undefined;
         if (from !== undefined) mergeEffects(effects, sunkEffects.get(from)!);
       });
-      if (!effects.branches && !effects.unknown && !effects.pop && !_hasStructure(e.value)) {
+      // A value that leaves values under its own (a multi-value call) moves only by the stack's
+      // rules: {@link _stackSinks}.
+      if (
+        !effects.branches && !effects.unknown && !effects.pop && !_hasStructure(e.value) &&
+        !_leavesValues(e.value)
+      ) {
         const height = Math.max(expressionHeight(e.value), open[open.length - 1]!.height);
         keep(i, { set: e, effects, height });
       }
@@ -390,6 +403,11 @@ function _sinkRound(fn: WasmFunction): boolean {
       // inside it) may not move past it. Returning before this let one do
       // (the fuzzer's seed 128).
     }
+    // A `pop` stops nothing waiting: it emits nothing and has no effect, and what waits is one
+    // value that its own instructions push and its get takes, so the stack under it is the
+    // same wherever it runs (open-work 31 step 19: a multi-value call's earlier values, standing
+    // as bare `pop`s, kept every set before them in place).
+    if (e.kind === ExpressionKind.Pop) return;
     const own = shallowEffects(e);
     // Stated outright, though {@link invalidates} would agree: every sinkable
     // writes its local, and a branch conflicts with any effect.
@@ -415,7 +433,12 @@ function _sinkRound(fn: WasmFunction): boolean {
         const from = x.kind === ExpressionKind.LocalGet ? sinks.get(x) : undefined;
         if (from !== undefined) mergeEffects(effects, sunkEffects.get(from)!);
       });
-      if (!effects.branches && !effects.unknown && !effects.pop && !_hasStructure(e.value)) {
+      // A value that leaves values under its own (a multi-value call) moves only by the stack's
+      // rules: {@link _stackSinks}.
+      if (
+        !effects.branches && !effects.unknown && !effects.pop && !_hasStructure(e.value) &&
+        !_leavesValues(e.value)
+      ) {
         const height = Math.max(expressionHeight(e.value), open[open.length - 1]!.height);
         keep(i, { set: e, effects, height });
       }
@@ -423,6 +446,10 @@ function _sinkRound(fn: WasmFunction): boolean {
   };
   // </recursive-twin simplify-node>
   visitChild(fn.body);
+  // The stack's values, only in a round with no other sink: each is checked against the tree as
+  // it stands, and a sink above may move what it was checked against.
+  const direct = new Set<LocalSetExpr>();
+  if (sinks.size === 0) _stackSinks(fn, gets, sinks, sunk, direct);
   if (sinks.size === 0) return false;
 
   // Apply, in evaluation order: a set is rebuilt (its value may hold sinks of
@@ -439,6 +466,8 @@ function _sinkRound(fn: WasmFunction): boolean {
       if (set === undefined) return e;
       const value = moved.get(set);
       if (value === undefined) throw new Error('SimplifyLocals: a get before its set');
+      // A stack sink: the value as it is (a multi-value call gives its consumer its last value).
+      if (direct.has(set)) return value;
       const i = requireIndex(e.var, 'local index');
       const type = typeOf(e);
       // The only read: the value itself, when its type is the local's (a
@@ -504,6 +533,8 @@ function _sinkRound(fn: WasmFunction): boolean {
       if (set === undefined) return e;
       const value = moved.get(set);
       if (value === undefined) throw new Error('SimplifyLocals: a get before its set');
+      // A stack sink: the value as it is (a multi-value call gives its consumer its last value).
+      if (direct.has(set)) return value;
       const i = requireIndex(e.var, 'local index');
       const type = typeOf(e);
       // The only read: the value itself, when its type is the local's (a
@@ -541,21 +572,164 @@ function _sinkRound(fn: WasmFunction): boolean {
 function _hasStructure(e: Expression): boolean {
   let found = false;
   walkExpression(e, (x) => {
-    switch (x.kind) {
-      case ExpressionKind.Block:
-      case ExpressionKind.Loop:
-      case ExpressionKind.If:
-      case ExpressionKind.Try:
-      case ExpressionKind.TryTable:
-      case ExpressionKind.Region:
-        found = true;
-    }
+    if (_hasStructureKind(x)) found = true;
   });
   return found;
 }
 
 function _sameType(a: unknown, b: unknown): boolean {
   return a === b || JSON.stringify(a) === JSON.stringify(b);
+}
+
+/** Holds a node that leaves more than one value (a multi-value call): the rest stay under. */
+function _leavesValues(e: Expression): boolean {
+  let found = false;
+  walkExpression(e, (x) => {
+    if (slots(typeOf(x)).length > 1) found = true;
+  });
+  return found;
+}
+
+/** How many statements past its set a stack sink looks for the get. */
+const STACK_REACH = 32;
+
+/**
+ * Sinks of the values the wasm STACK holds (open-work 31, step 19): a set whose value is a `pop`,
+ * or a multi-value call (which leaves its first values under its last), into the one get of its
+ * local. The walk above never moves either: where such a value stands decides which stack values
+ * it finds, or leaves. This moves one only where nothing it finds changes:
+ *
+ * - the get is in a LATER statement of the same list, and the statements between leave the stack
+ *   as they found it: no `pop`, no value left, no branch, no multi-value node, nothing touching
+ *   the local, and (for a call) nothing its effects may not change places with;
+ * - in its own statement, nothing is EMITTED before the get: only `pop`s come before it in
+ *   evaluation order, and no construct (`block`, `if`, …) stands on the way down.
+ *
+ * So the binary runs the same instructions on the same stack, without the `local.set` and the
+ * `local.get`: a multi-value call's last value goes straight to its consumer and its first ones
+ * wait under it, where the `pop`s take them. Upstream reaches the same code through its tuple
+ * locals (divergence SL1). Measured with the bare-`pop` rule in the walk: corpus -Oz 810,645 →
+ * 809,312 (−1,333; -O2 −1,329, -O3 −1,943, -Os −1,345), the six unchanged (no multi-value calls).
+ *
+ * 🔧 Before this the walk sank a multi-value call like any value, into a get with a value before
+ * it, where its first values went OVER that value: valid, and wrong (`simplify_locals_stack.test.ts`,
+ * "a call whose get follows another value"; only hand-written stack code makes the shape).
+ */
+function _stackSinks(
+  fn: WasmFunction,
+  gets: ReadonlyMap<number, number>,
+  sinks: Map<LocalGetExpr, LocalSetExpr>,
+  sunk: Set<LocalSetExpr>,
+  direct: Set<LocalSetExpr>,
+): void {
+  const lists: Expression[][] = [];
+  const seen = new Set<Expression>();
+  let shared = false;
+  walkExpression(fn.body, (e) => {
+    if (seen.has(e)) shared = true;
+    seen.add(e);
+    if (e.kind === ExpressionKind.Block || e.kind === ExpressionKind.Region) lists.push(e.children);
+  });
+  // An edit by node identity needs a tree, not a graph.
+  if (shared) return;
+  for (const list of lists) {
+    for (let at = 0; at < list.length; at++) {
+      const set = list[at]!;
+      if (set.kind !== ExpressionKind.LocalSet) continue;
+      const value = set.value;
+      const multi = value.kind !== ExpressionKind.Pop && slots(typeOf(value)).length > 1;
+      if (value.kind !== ExpressionKind.Pop && !multi) continue;
+      const i = requireIndex(set.var, 'local index');
+      // A `pop` goes into the first get, as a tee when there are others; a multi-value call
+      // cannot be a tee's value, so only into the local's one get.
+      if (multi && gets.get(i) !== 1) continue;
+      let effects: Effects | undefined;
+      if (multi) {
+        effects = deepEffects(value);
+        if (effects.pop || effects.branches || effects.unknown || _hasStructure(value)) continue;
+      }
+      const gives = multi ? slots(typeOf(value)).at(-1) : typeOf(value);
+      const isGet = (x: Expression) =>
+        x.kind === ExpressionKind.LocalGet && requireIndex(x.var, 'local index') === i;
+      for (let k = at + 1; k < list.length && k <= at + STACK_REACH; k++) {
+        const s = list[k]!;
+        if (sunk.has(s as LocalSetExpr)) break;
+        // A bare `pop` emits nothing: a multi-value producer's earlier value, standing before it
+        // in its list (`(pop) (call $two …)` at a function's end).
+        if (s.kind === ExpressionKind.Pop) continue;
+        const path = _pathTo(s, isGet);
+        if (path !== undefined) {
+          const get = path[path.length - 1] as LocalGetExpr;
+          if (_sameType(gives, typeOf(get)) && _firstEmitted(path)) {
+            sinks.set(get, set);
+            sunk.add(set);
+            if (multi) direct.add(set);
+          }
+          break;
+        }
+        if (typeOf(s) !== None) break;
+        const between = deepEffects(s);
+        if (
+          between.pop || between.branches || between.unknown || between.localsRead.has(i) ||
+          between.localsWritten.has(i) || _leavesValues(s) ||
+          (effects !== undefined && invalidates(effects, between))
+        ) break;
+      }
+    }
+  }
+}
+
+/**
+ * The nodes from `root` down to the first node that is `target` in `visitChildren`' order, both
+ * included; undefined when there is none. (That order is evaluation order but for a branch's
+ * condition, which it visits first: {@link _firstEmitted} refuses the path through one then.)
+ */
+function _pathTo(root: Expression, target: (e: Expression) => boolean): Expression[] | undefined {
+  const parent = new Map<Expression, Expression>();
+  const todo = [root];
+  while (todo.length > 0) {
+    const e = todo.pop()!;
+    if (target(e)) {
+      const path = [e];
+      for (let x = e; x !== root;) path.push(x = parent.get(x)!);
+      return path.reverse();
+    }
+    const kids: Expression[] = [];
+    visitChildren(e, (c) => {
+      parent.set(c, e);
+      kids.push(c);
+    });
+    for (let c = kids.length - 1; c >= 0; c--) todo.push(kids[c]!);
+  }
+  return undefined;
+}
+
+/** Nothing on `path` is a construct, and only `pop`s run before each step down it. */
+function _firstEmitted(path: readonly Expression[]): boolean {
+  for (let k = 0; k + 1 < path.length; k++) {
+    const parent = path[k]!;
+    if (_hasStructureKind(parent)) return false;
+    const operands = operandsInOrder(parent);
+    const at = operands.indexOf(path[k + 1]!);
+    if (at < 0) return false;
+    for (let o = 0; o < at; o++) if (operands[o]!.kind !== ExpressionKind.Pop) return false;
+  }
+  return true;
+}
+
+/** A construct: a node with instructions of its own. */
+function _hasStructureKind(e: Expression): boolean {
+  switch (e.kind) {
+    case ExpressionKind.Block:
+    case ExpressionKind.Loop:
+    case ExpressionKind.If:
+    case ExpressionKind.Try:
+    case ExpressionKind.TryTable:
+    case ExpressionKind.Region:
+      return true;
+    default:
+      return false;
+  }
 }
 
 // ---------------------------------------------------------------------------

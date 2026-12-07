@@ -28,6 +28,11 @@
 - **Behaviour, output change (step 18, divergence CS1):** LocalCSE reuses size-2 expressions at
   -Os / -Oz too (upstream: size 3 when shrinking); six -Oz −320, corpus -Oz −145, -Os −145;
   run speed unchanged (`local_cse_size2.test.ts`).
+- **Behaviour, output change + fix (step 19, divergence SL1):** SimplifyLocals sinks a `pop`'s
+  set and a multi-value call's set by the stack's rules, and a bare `pop` no longer stops the
+  walk; corpus -Oz 810,645 → 809,312 (−1,333; -O2 −1,329, -O3 −1,943, -Os −1,345), below
+  binaryen's 809,986; six unchanged. Fixes a wrong-result sink of a multi-value call under an
+  operand (pre-existing, hand-written stack code only) (`simplify_locals_stack.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

@@ -12,6 +12,15 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   repeated `(i32.load offset=N (local.get $sp))`, through a local, as `-O2` already did. Upstream
   binaryen's `-Os` / `-Oz` do not (a deliberate difference): the six benchmark modules' `-Oz` is
   320 bytes smaller, the corpus 145, with run speed unchanged.
+- **Output change. `--simplify-locals` (and `-O2` and up) passes a multi-value call's results
+  straight to their consumers**: `call $f; local.set; local.set; local.get; local.get; f64.add`
+  becomes `call $f; f64.add` where nothing else is emitted between. The 421 corpus modules'
+  `-Oz` is 1,333 bytes smaller (`-O3` 1,943), now below upstream binaryen's; the six benchmark
+  modules make no multi-value calls and are unchanged.
+- **Fix. `--simplify-locals` no longer moves a multi-value call under an operand pushed before
+  its local's read**: in hand-written stack code (`call $two; local.set 3; local.get 1;
+  local.get 3; f64.mul; …; local.set 2`) the call's first value went above `local.get 1`, and
+  the optimized module computed a different result.
 - **Output change. Fixed: the optimizer could change what a GC module computes.** Its control-flow graph had no
   edge for `br_on_null`, `br_on_non_null`, `br_on_cast` or `br_on_cast_fail`, so a local set
   before one of them and read only where it branches to looked dead from that set:
