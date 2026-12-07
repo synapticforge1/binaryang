@@ -17,7 +17,12 @@ import process from 'node:process';
 import { readForPasses } from '../../src/ir/prepare.ts';
 import { PassRunner } from '../../src/passes/index.ts';
 
-const level = Number(process.argv.find((a) => a.startsWith('--level='))?.slice(8) ?? 2);
+const level = Number(process.argv.find((a) => a.startsWith('--level='))?.slice(8) ?? 2) as
+  | 0
+  | 1
+  | 2
+  | 3
+  | 4;
 const gc = (globalThis as { gc?: () => void }).gc ?? (() => {});
 for (const file of process.argv.slice(2).filter((a) => !a.startsWith('--'))) {
   const bytes = new Uint8Array(readFileSync(file));
