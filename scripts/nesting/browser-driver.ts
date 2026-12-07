@@ -25,34 +25,52 @@ if (!url || !specJson || !jobsJson) {
 const spec = JSON.parse(specJson) as BrowserSpec;
 const jobs = JSON.parse(jobsJson) as [string, string][];
 
-async function probe(
-  browser: Browser,
-  stage: string,
-  shape: string,
-  depth: number,
-): Promise<string> {
-  const page = await browser.newPage();
+/** The browser, launched again when a probe takes it down (WebKit closed on -O3 at depth). */
+let browser: Browser = await launch();
+async function launch(): Promise<Browser> {
+  return await ENGINES[spec.engine].launch({
+    headless: true,
+    ...(spec.channel ? { channel: spec.channel } : {}),
+    ...(spec.executablePath ? { executablePath: spec.executablePath } : {}),
+  });
+}
+
+/**
+ * One probe in a fresh page. The page does its work while it loads, so the navigation waits only
+ * for the response to arrive (`commit`) and the verdict gets PROBE_MS: a deep optimizer run is
+ * slow, and a 30 s load limit read as failures that were only time (Firefox, -O3).
+ */
+const PROBE_MS = 10 * 60_000;
+async function probe(stage: string, shape: string, depth: number): Promise<string> {
+  if (!browser.isConnected()) browser = await launch();
+  let page;
   try {
-    await page.goto(`${url}?stage=${stage}&shape=${shape}&depth=${depth}`, { waitUntil: 'load' });
+    page = await browser.newPage();
+    await page.goto(`${url}?stage=${stage}&shape=${shape}&depth=${depth}`, {
+      waitUntil: 'commit',
+      timeout: PROBE_MS,
+    });
     await page.waitForFunction(
       () => (globalThis as { __probe?: string }).__probe !== undefined,
       null,
-      { timeout: 120_000, polling: 200 },
+      { timeout: PROBE_MS, polling: 500 },
     );
     return await page.evaluate(() => (globalThis as { __probe?: string }).__probe!);
   } catch (e) {
-    return `error ${(e instanceof Error ? e.message : String(e)).slice(0, 120)}`;
+    const closed = !browser.isConnected();
+    const why = (e instanceof Error ? e.message : String(e)).split('\n')[0]!.slice(0, 120);
+    return `error ${closed ? 'the browser closed (out of memory?): ' : ''}${why}`;
   } finally {
-    await page.close().catch(() => {});
+    await page?.close().catch(() => {});
   }
 }
 
-async function capacity(browser: Browser, stage: string, shape: string): Promise<string> {
+async function capacity(stage: string, shape: string): Promise<string> {
   let lo = 0;
   let hi = 0;
   let other = '';
   for (let d = 256; d <= CAP; d *= 2) {
-    const r = await probe(browser, stage, shape, d);
+    const r = await probe(stage, shape, d);
     if (r === 'ok') lo = d;
     else {
       if (!r.startsWith('deep')) other = r;
@@ -64,7 +82,7 @@ async function capacity(browser: Browser, stage: string, shape: string): Promise
   if (lo === 0) return `<256${other ? ` (${other.slice(0, 100)})` : ''}`;
   while (hi - lo > Math.max(2, lo * 0.02)) {
     const mid = Math.floor((lo + hi) / 2);
-    const r = await probe(browser, stage, shape, mid);
+    const r = await probe(stage, shape, mid);
     if (r === 'ok') lo = mid;
     else {
       if (!r.startsWith('deep')) other = r;
@@ -74,15 +92,10 @@ async function capacity(browser: Browser, stage: string, shape: string): Promise
   return `${lo}${other ? ` (a non-stack failure was seen: ${other.slice(0, 100)})` : ''}`;
 }
 
-const browser = await ENGINES[spec.engine].launch({
-  headless: true,
-  ...(spec.channel ? { channel: spec.channel } : {}),
-  ...(spec.executablePath ? { executablePath: spec.executablePath } : {}),
-});
 try {
   const version = browser.version();
   for (const [stage, shape] of jobs) {
-    const c = await capacity(browser, stage, shape);
+    const c = await capacity(stage, shape);
     console.log(JSON.stringify({ browser: spec.name, version, stage, shape, capacity: c }));
   }
 } finally {

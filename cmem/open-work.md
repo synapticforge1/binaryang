@@ -30,9 +30,14 @@ interpreter (control stack + `execDeep`), and with it `ExprVisitor` and `Deriver
 reader and interpreter ≥ 65,536 on Node 24); (3) ✅ the shared walkers; (4) ✅ for the traced
 ceilings — the parser, `writeWasm`, the WAT writer, the CFG and five passes. On Node 24 every
 stage and `-O` level now holds ≥ 4,608 on both probed shapes ([hardening.md](hardening.md)).
-**Left before the limit can rise (the owner's word):** every runtime and the browsers
+**Left before the limit can rise:** every runtime and the browsers
 measured; more shapes probed (`if`, `try`, `br_table`, calls, GC) and the tools outside the
-probed stages; then the new limit, `LOWEST_MEASURED_CAPACITY` and README together.
+probed stages; then the new limit, `LOWEST_MEASURED_CAPACITY` and README together. **2026-12-06**
+(owner: "finish the nesting limit items"; the limit by the 0.75 rule of the lowest STACK
+capacity, rounded down to a multiple of 256): on mac-arm64 the four tool stages (objdump, strip,
+ctor-eval, bundle) are probed, and the runtimes are measured on 8 shapes × 15 stages (in
+progress; lowest so far `wasm2wat` nested `if`, 9,344 on V8 — [hardening.md](hardening.md));
+the browsers (Chromium, Chrome, Firefox, WebKit) follow.
 
 § The dated State paragraphs and the security-review rounds 1–4 (2026-10-23 to 2026-11-18): moved to [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md)
 
@@ -139,6 +144,28 @@ fatigue.
     2026-11-27). Add to `rules.encoding` in `src/definitions/opcodes.json`: "The entry's unique
     key; `name` is not unique". Data version 1.0.1 → 1.0.2 (rules text and `sha256` only, no
     entry); `bun run definitions` restamps. Promised for the next release.
+
+56. ⬚ **wasmrt's Rust port: binaryang is the reference** (workspace letter C67, answered
+    2026-12-04, owner: "yes answer as you proposed"). Promised there, in this order: (a) merge
+    `fix/defects-gaps` and release — wasmrt measured that unreleased branch, and it changes
+    output wasmrt copies (CL7 / CL8 text, the CFG `br_on_*` fix); (b) write the
+    `binaryang.text-form` and `name` section formats down as a versioned specification in the
+    repo, with a version marker carried in the section (`src/ir/text-form.ts` documents the forms
+    today); (c) a letter to wasmrt naming the tag to pin. Reference command lines, confirmed:
+    `wat2wasm --enable-all`, `wasm2wat` defaults, `wasm-opt -O<n>` (`getDefaultOptimizationPasses`).
+    Standing rule from it: working-rules § Git, "Output changes are marked".
+
+57. ⬚ **Workspace letter H46 — platform checks run in a test clone** (unanswered). Answer under
+    `## Answers` in `../workspace/cmem/letters/H46.md`: "read", and whether a check needs files git
+    ignores (`cmem/local/test-inputs.txt`; write it only if one does).
+
+58. ⏸ **Workspace letter C59 — one licensor, "Jon Marcum"** (owner's decision 2026-12-02). Once
+    the wasmtk commit binaryang copies from carries the name, update
+    `tests/wabt-ts/wasmtk/PROVENANCE.md` and `cmem/licensing.md`. Waits on wasmtk.
+
+Waiting, nothing for binaryang to do: **H12** (wasic → `./ts2wasm`, reserved; waits on wasmtk's
+audit) and **H19** (the owner's GitHub Support request for commits served by hash; one request
+can name both of binaryang's purges).
 
 15. ⬚ **A2 — `wasm2ts` is a stub that throws.** The long-term goal is WASI Preview 1 capable
     TypeScript output. **Blocked, and not close:** as of 2026-09-02 the wasmtk side had a long way

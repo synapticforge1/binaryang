@@ -14,7 +14,7 @@
  * temp folder as its working directory, so no `deno.lock` lands in the repo.
  *
  * Usage: bun scripts/nesting/capacity.ts [--stages=a,b] [--runtimes=bun,node22,node24,node26,deno]
- *   [--shapes=chain,blocks,if,loop,trytable,call,tee,select] (default chain,blocks; probe.ts SHAPES)
+ *   [--shapes=chain,blocks,…] (default every one of SHAPES, stages.ts)
  */
 
 import { spawn } from 'node:child_process';
@@ -25,17 +25,34 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { denoCommand } from '../deno.ts';
 import { nodeCommand } from '../v8.ts';
+import { SHAPES } from './stages.ts';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const PROBE = fileURLToPath(new URL('./probe.ts', import.meta.url));
-const ALL_STAGES = ['wat2wasm', 'read', 'validate', 'wasm2wat', 'write', 'interp', 'opt'];
+const ALL_STAGES = [
+  'wat2wasm',
+  'read',
+  'validate',
+  'wasm2wat',
+  'write',
+  'interp',
+  'opt',
+  'opt2',
+  'opt3',
+  'opts',
+  'optz',
+  'objdump',
+  'strip',
+  'ctoreval',
+  'bundle',
+];
 const CAP = 100_000;
 
 const arg = (name: string): string[] | undefined =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3).split(',');
 const stages = arg('stages') ?? ALL_STAGES;
 const runtimes = arg('runtimes') ?? ['bun', 'node22', 'node24', 'node26', 'deno'];
-const shapes = arg('shapes') ?? ['chain', 'blocks'];
+const shapes = arg('shapes') ?? SHAPES;
 
 function command(runtime: string, args: string[]): [string, string[]] {
   if (runtime === 'bun') return ['bun', args];

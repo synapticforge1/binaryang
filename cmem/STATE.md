@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-11-30, nesting: 8 shapes, the try frames and a dozen more walks; pushed
+Updated: 2026-12-06, on mac-arm64: nesting tool stages and the runtimes measured; committed
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -9,13 +9,13 @@ Updated: 2026-11-30, nesting: 8 shapes, the try frames and a dozen more walks; p
 - 4.1.1 on 2026-11-19 (release.md § 4.1.1); run 44639032099 green on the owner's re-run
 - 4.1.0 on 2026-11-19, run 44621909375 green in every job
 - Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
-- Working branch: `fix/defects-gaps`, pushed (see Pushed), not merged; `main` unchanged
+- Working branch: `fix/defects-gaps`, pushed at 12a91d4a0, not merged; committed after it
+  (not pushed): the C67 records, the browser-driver fix, the nesting tool stages
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
   50 / CL7, CL8; nesting stages 1–4, the traced tail too (hardening.md); see open-work
-- 2026-11-27: machine-only material pulled into cmem before the platform checks (hardening.md,
-  `cmem/local/environment.md` § "What stays behind")
+- 2026-11-27: machine-only material pulled into cmem (hardening.md; local/environment.md)
 - Bun runs with memory64 on; the Bun known-differences list is EMPTY; no test skips anywhere
 - H39 is merged and reviewed (`src/host.ts`, its gate, `--self-check`; `-o NUL` on Deno fixed)
 - H38 is done in all seven steps (4–6 on 2026-11-20); `check-cmem`: all limits hold
@@ -30,11 +30,12 @@ Updated: 2026-11-30, nesting: 8 shapes, the try frames and a dozen more walks; p
   --self-check); pending: four
 
 ## Next
-1. Nesting: 8 shapes on Node 22 ≥ 9,344 but nested calls at -O2+ (running); next the browsers in
-   full, then the owner's word on a limit; gate not run since the twins; open-work 55
-2. Workspace: C48's "shipped in 4.2.0" bullet committed and pushed there (277b3f0, 2026-11-27,
-   owner-directed); C48 stays open for wasmtk. C49's answer 71fea74. C52 answered (2c9c272,
-   owner-directed): D1's names intended, the encoding the key — open-work 55 for the next release
+1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
+   4.3.0, after the two re-runs in 2; not yet said "merge to main" / "release"), then the section spec, then a
+   letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
+2. Nesting (owner 2026-12-06: "finish"; the limit by the 0.75 rule): runtimes on 8 shapes × 15
+   stages running, then the browsers, then the limit, test and README (open-work, hardening.md)
+3. Workspace: H46 to answer (open-work 57); C59 waits on wasmtk (58); H12, H19 waiting
 
 ## Pushed
 - 2026-11-30: `fix/defects-gaps` pushed five times (letter H44: its own branch, read back each time):

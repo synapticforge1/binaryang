@@ -10,7 +10,7 @@
  *
  * Usage: <runtime> scripts/nesting/probe.ts <root> <stage> <shape> <depth>
  * Stages: wat2wasm, read, validate, wasm2wat, prepare, write, interp, opt (-O1), opt2, opt3, opts,
- * optz. Shapes: `SHAPES` in stages.ts. The stages themselves are in stages.ts (the browser
+ * optz, and the tools objdump, strip, ctoreval, bundle. Shapes: `SHAPES` in stages.ts. The stages themselves are in stages.ts (the browser
  * probe, browsers.ts, runs the same ones in a page).
  */
 
@@ -32,6 +32,10 @@ export async function loadLib(root: string): Promise<Lib> {
     ...(await src('ir/write-wasm.ts')),
     ...(await src('tools/wasm-interp.ts')),
     ...(await src('passes/index.ts')),
+    ...(await src('tools/wasm-objdump.ts')),
+    ...(await src('tools/wasm-strip.ts')),
+    ...(await src('tools/wasm-ctor-eval.ts')),
+    ...(await src('tools/wasm-bundle.ts')),
   } as Lib;
 }
 

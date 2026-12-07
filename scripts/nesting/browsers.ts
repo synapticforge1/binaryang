@@ -24,13 +24,17 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { browserSpecs, selectSpecs } from '../check-browsers.ts';
 import { nodeCommand, REFEREE } from '../v8.ts';
+import { SHAPES } from './stages.ts';
 
 const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const arg = (name: string): string[] | undefined =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3).split(',');
 const stages = arg('stages') ??
-  ['wat2wasm', 'read', 'validate', 'wasm2wat', 'write', 'interp', 'opt', 'opt3', 'optz'];
-const shapes = arg('shapes') ?? ['chain', 'blocks', 'if', 'trytable', 'call'];
+  [
+  'wat2wasm', 'read', 'validate', 'wasm2wat', 'write', 'interp', 'opt', 'opt2', 'opt3', 'opts',
+  'optz', 'objdump', 'strip', 'ctoreval', 'bundle',
+];
+const shapes = arg('shapes') ?? SHAPES;
 
 /** The page: the lifted library, the shared stages, the verdict on `globalThis.__probe`. */
 const PAGE = (stagesPath: string) => `
@@ -44,11 +48,15 @@ import { readForPasses } from './src/ir/prepare.ts';
 import { writeWasm } from './src/ir/write-wasm.ts';
 import { interpModule } from './src/tools/wasm-interp.ts';
 import { PassRunner } from './src/passes/index.ts';
+import { wasmObjdump } from './src/tools/wasm-objdump.ts';
+import { wasmStrip } from './src/tools/wasm-strip.ts';
+import { ctorEval } from './src/tools/wasm-ctor-eval.ts';
+import { bundle } from './src/tools/wasm-bundle.ts';
 import { type Lib, runStage, verdict } from ${JSON.stringify(stagesPath)};
 
 const lib = {
   wat2wasm, readBinaryIr, makeErrorList, wasmValidate, allFeatures, wasm2wat, readForPasses,
-  writeWasm, interpModule, PassRunner,
+  writeWasm, interpModule, PassRunner, wasmObjdump, wasmStrip, ctorEval, bundle,
 } as unknown as Lib;
 const q = new URLSearchParams(location.search);
 (globalThis as { __probe?: string }).__probe = verdict(() =>

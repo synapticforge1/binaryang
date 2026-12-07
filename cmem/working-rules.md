@@ -107,6 +107,11 @@ not survive a clone is not a project rule. The lessons behind them are in
   second branch (step 16: `540e18090`, then `a823117de`). A record of something that happened
   AFTER the commit — a release's publish, CI's verdict, a measurement taken later — is its own
   commit, as before.
+- 🔒 **Output changes are marked** (owner, 2026-12-04, letter C67: wasmrt ports `wat2wasm`,
+  `wasm2wat` and `wasm-opt` to Rust with binaryang as the reference, pinned to a release tag).
+  Every `CHANGELOG.md` entry that alters OUTPUT — emitted bytes, printed text, or the optimizer's
+  pass order — says so, so a project pinned to a tag knows when moving the pin moves its output.
+  An internal change that keeps the byte baseline identical is not one.
 - **A re-baseline goes in its OWN commit**:
   `bun scripts/wabt-ts/verify-baseline.ts --write`, with the reason in the message.
 

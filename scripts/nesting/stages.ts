@@ -133,6 +133,13 @@ export interface Lib {
   PassRunner: new (m: unknown, o: { optimizeLevel: number; shrinkLevel: number }) => {
     addDefaultOptimizationPasses(): { run(): void };
   };
+  wasmObjdump(b: Uint8Array, o: { details: boolean }): WithErrors;
+  wasmStrip(b: Uint8Array): WithErrors;
+  ctorEval(
+    m: unknown,
+    o: { ctors: string[]; keptExports: string[]; log: undefined },
+  ): { outcomes: { complete: boolean; reason?: string }[]; reason?: string };
+  bundle(inputs: { name: string; module: unknown }[], o: { log: undefined }): { module: unknown };
 }
 
 export const DEEP_WORDS = /too deep|nest|stack|recursion/i;
@@ -188,6 +195,28 @@ export function runStage(
       const [optimizeLevel, shrinkLevel] = OPT_LEVELS[stage]!;
       new lib.PassRunner(m, { optimizeLevel, shrinkLevel }).addDefaultOptimizationPasses().run();
       lib.writeWasm(m);
+      return undefined;
+    }
+    // The tools outside the library's core stages (open-work: "the tools outside the probed
+    // stages"): each through its own entry, then written where it writes.
+    case 'objdump':
+      return problems(lib.wasmObjdump(probeBinary(shape, depth), { details: true }));
+    case 'strip':
+      return problems(lib.wasmStrip(probeBinary(shape, depth)));
+    case 'ctoreval': {
+      const m = lib.readForPasses(probeBinary(shape, depth));
+      // `f` evaluated and kept: the interpreter runs the whole body, then the writer writes it.
+      const r = lib.ctorEval(m, { ctors: ['f'], keptExports: ['f'], log: undefined });
+      if (r.reason !== undefined) return `ctoreval: ${r.reason}`;
+      if (!r.outcomes[0]?.complete) return `ctoreval: ${r.outcomes[0]?.reason ?? 'incomplete'}`;
+      lib.writeWasm(m);
+      return undefined;
+    }
+    case 'bundle': {
+      const { module } = lib.bundle([{ name: 'a', module: lib.readForPasses(probeBinary(shape, depth)) }], {
+        log: undefined,
+      });
+      lib.writeWasm(module);
       return undefined;
     }
     default:
