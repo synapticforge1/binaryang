@@ -202,12 +202,13 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   yes). Four tool stages added to `stages.ts`: `objdump` (`-x`), `strip`, `ctoreval` (`f`
   evaluated, kept, written) and `bundle` (one input, written); `capacity.ts` now defaults to all
   15 stages and 8 shapes. Bun 1.4.5, Deno 2.9.8, Node 22.23 / 24.23 / 26.14 (partial at this
-  commit: Bun and Deno done for the 11 core stages, Node half-way). **Stack figures under
+  commit: Bun and Deno 175 of 176 on the 11 core stages; Node 22 116 of 120, its four tool
+  stages ≥ 65,536 on every shape; Node 24 68 of 120; Node 26 not started). **Stack figures under
   65,536:** `wasm2wat` only — V8 (Deno, Node 22, 24) 9,344 `if`, 13,312 `select`, 16,128 chain,
   23,040 the rest; Bun 18,688 `if` up to 46,080. The validator's 2,496 (Node 22, Windows) is gone:
   ≥ 65,536 on every shape. **Not stack:** nested `if` at -O2+ OUT OF MEMORY at 13,312–13,568 on
   V8 (~4 GB heap; Bun 25,344–32,256), `try_table` -Oz 25,344–25,600; nested calls at -O2+ hit the
-  probe's 120 s TIMEOUT at 6,912–8,192 (time, not stack or memory). Browsers next.
+  probe's 120 s TIMEOUT at 6,912–8,192 on Bun and Deno (time, not stack or memory). Browsers next.
 - Measured by `bun scripts/nesting/capacity.ts` (`--stages=`, `--runtimes=`): one stage at one depth in a
   fresh process, against a temp copy of `src/` with the limit lifted (removed after); a stage's own
   "too deeply nested" report counts as running out.
