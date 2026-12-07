@@ -25,6 +25,9 @@
 - **Behaviour, output change (open-work 31 step 17):** Vacuum turns `drop(local.tee)` into
   `local.set` (upstream's `visitDrop`); six -Oz −27, corpus -Oz −16, -O2 unchanged, run speed
   unchanged (`vacuum_drop_tee.test.ts`).
+- **Behaviour, output change (step 18, divergence CS1):** LocalCSE reuses size-2 expressions at
+  -Os / -Oz too (upstream: size 3 when shrinking); six -Oz −320, corpus -Oz −145, -Os −145;
+  run speed unchanged (`local_cse_size2.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

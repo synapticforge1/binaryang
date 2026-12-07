@@ -166,7 +166,19 @@ unchanged — the three modules with byte-identical output moved up to 3.3% betw
 changed ones at most 2.0%; every checksum the original's. Test `vacuum_drop_tee.test.ts` (each
 case RUN before and after; with the rule removed, the two drop cases fail and the kept tee
 passes). The size baseline is recorded in its own commit, after this one (precedent 41b90441c).
-**Next:** local-cse (zig-debug #23), then constraint-analysis, then the simplify-locals shapes.
+
+**Step 18 (2026-12-07): LocalCSE reuses size 2 when shrinking (divergence CS1).** local-cse's 435
+was upstream's SPEED rule: `passrank.ts` runs a pass at wasm-opt's default levels (shrink 0),
+where upstream's `isRelevant` takes size ≥ 2; at `--shrink-level=2` the same pass finds 51. The
+shape: a debug build's frame reads, `(i32.load offset=N (local.get $sp))`, repeated with no write
+between (zig-debug #5, #42). Our rule is now size ≥ 2 at every level: six -Oz 138,383 →
+**138,063** (−320; +0.321% over upstream), corpus -Oz 810,790 → **810,645** (−145; +0.081%),
+-Os −145 / −259, -O2 unchanged; the four release builds unchanged, all of it in the two debug
+builds. Run speed unchanged (identical pairs moved up to 3.1%, the changed ones −3.6% to
++1.5%); every checksum the original's. Tests: `local_cse_size2.test.ts` (reuse and a store
+refusing it; with size 3 restored the reuse case fails, the refusal passes), `passes.test.ts`'s
+C1 case moved. **Next:** constraint-analysis (245), then the simplify-locals shapes, then
+local-cse's remaining 51 at shrink 2 (re-rank first).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
@@ -229,6 +241,10 @@ The six real-compiler modules are unaffected (no import-section difference).
   single run, and that was most of every "prize" in the table. A pipeline that is not idempotent
   says its schedule stops short; the second run's diff names where (here: a constant tree made
   after the last Precompute, a function inlinable only once the round before shrank it).
+- **A pass ranked alone runs at wasm-opt's DEFAULT levels** (open-work 31, step 18): `--<pass>`
+  with no `-O` is shrink 0, so a pass whose rules depend on the level (local-cse's `isRelevant`)
+  is ranked by its speed rule — 435 there, 51 at `--shrink-level=2`. Before building toward a
+  pass's figure, rank it again at the level being matched.
 - **Split a round trip by level before blaming a pass** (open-work 31, step 9): upstream's bare
   read-and-write at -O0, -O2 and -Oz (no passes) told the WRITER (StackIR) from the reader in
   three runs: 0, −321, −405 on zig-debug. Then `wasm-tools print` (not `wasm-dis`, which reads into

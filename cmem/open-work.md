@@ -150,7 +150,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     as `scripts/gap/`; the first ranking on the rebuilt six puts local-cse (435) and
     constraint-analysis (245) first ([optimizer.md](optimizer.md) § "Resumed 2026-12-07").
     **Step 17:** Vacuum's drop of a tee is a set — six -Oz 138,383 (+0.554%), corpus 810,790
-    (+0.099%). **Next:** local-cse (zig-debug #23), then constraint-analysis.
+    (+0.099%). **Step 18:** LocalCSE size 2 when shrinking (CS1) — six -Oz 138,063 (+0.321%),
+    corpus 810,645 (+0.081%). **Next:** constraint-analysis, then the simplify-locals shapes.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

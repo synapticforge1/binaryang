@@ -1,7 +1,7 @@
 # Divergences — DESIGN rows: the IR, the passes and constant folding
 
-Decisions to keep where binaryen-ts represents or processes something differently from upstream binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3).
-Last verified 2026-11-20. The register, its classes and the checklist are in [divergences.md](divergences.md).
+Decisions to keep where binaryen-ts represents or processes something differently from upstream binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1).
+Last verified 2026-12-07. The register, its classes and the checklist are in [divergences.md](divergences.md).
 
 ## DESIGN rows
 
@@ -152,3 +152,15 @@ Last verified 2026-11-20. The register, its classes and the checklist are in [di
     deterministic choice), and a relaxed operator is NEVER folded by a pass, so no program sees the
     choice at compile time; `simd_differential.test.ts` pins the fused result on cases that tell one
     rounding from two
+- **id:** CS1
+  - vs: binaryen
+  - what differs: LocalCSE reuses a repeated expression of size 2 at EVERY level; upstream's
+    `isRelevant` asks size ≥ 3 when shrinking (-Os / -Oz; "TODO: investigate size 2") and size ≥ 2
+    with a cost only when not. The case it finds: a debug build's repeated frame read,
+    `(i32.load offset=N (local.get $sp))`, with no write between
+  - class: DESIGN
+  - status / authority: open-work 31 step 18, 2026-12-07 (owner's item-31 goal: smaller than
+    upstream, judged by output size and run speed). Measured: six -Oz 138,383 → 138,063 (−320),
+    corpus -Oz 810,790 → 810,645 (−145), -Os the same −145 / −259; run speed unchanged (V8, JSC).
+    Do not port upstream's size-3 rule back over it unless a measurement shows size 2 costing
+    bytes. `local_cse_size2.test.ts`; `passes.test.ts` (C1's row, its shrinking case moved)
