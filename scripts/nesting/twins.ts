@@ -85,16 +85,16 @@ export const TWINS: readonly Twin[] = [
     name: 'flow',
     file: 'src/passes/remove-unused-brs.ts',
     source: (t) =>
-      block(t, 'function* flowSteps(e: Expression, tail: ReadonlySet<string>): FlowSteps {', '}'),
+      block(t, 'function* flowSteps(e: Expression, tail: Reach): FlowSteps {', '}'),
     derive: (g) =>
       callsFor(
         g.replace(
-          'function* flowSteps(e: Expression, tail: ReadonlySet<string>): FlowSteps {',
-          'function flowRecursive(e: Expression, tail: ReadonlySet<string>): Expression {',
+          'function* flowSteps(e: Expression, tail: Reach): FlowSteps {',
+          'function flowRecursive(e: Expression, tail: Reach): Expression {',
         )
           .replace('const list = function* (', 'const list = (')
           .replace(
-            '): Generator<[Expression, ReadonlySet<string>], Expression[] | null, Expression> {',
+            '): Generator<[Expression, Reach], Expression[] | null, Expression> {',
             '): Expression[] | null => {',
           )
           .replaceAll('(yield* list(', '(list(')
