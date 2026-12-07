@@ -3,7 +3,7 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-07.
 
-**Now (2026-12-07, branch `opt/below-upstream`, step 19): corpus -Oz 809,312 bytes, −0.083%,
+**Now (2026-12-07, branch `opt/below-upstream`, step 20): corpus -Oz 808,945 bytes, −0.129%,
 BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 138,063 (+0.321%), -O2 139,865
 (−2.09%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
@@ -201,6 +201,34 @@ hand-written stack code; (a)'s rule replaces it. What nostructure still finds (1
 upstream hoists constants and arguments above a multi-value call (`f64.const 1` under the
 call's results), and local renumbering. Tests: `simplify_locals_stack.test.ts` (7; the wrong
 sink fails on the old pass).
+
+**Re-ranked on the corpus after step 19 (2026-12-07), and a FLOOR found.** 23 passes that do
+nothing here (gsi, once-reduction, …) each scored exactly 848: upstream `wasm-opt` with ANY
+pass at `--optimize-level=2` also runs its StackIR optimizer before writing, and the control
+(a bare read-and-write) does not. So every corpus figure at -Oz's levels carries those 848, and
+the earlier corpus figures did too. Less the floor: inlining-optimizing 2,325, remove-unused-brs
+1,828, optimize-instructions 1,299, precompute-propagate 853, remove-unused-module-elements
+830, constraint-analysis 582, local-cse 491, code-folding 342, reorder-locals 221, vacuum
+217, duplicate-function-elimination 207, simplify-globals 155, simplify-locals-nostructure 150,
+directize 84; coalesce-locals −192, simplify-locals −1,437. **The floor is a target of its
+own: 848 that upstream's StackIR passes find in our output.**
+
+**Step 20 (2026-12-07): the call goes where its two values are read (SL1 widened).**
+remove-unused-brs's top module, 27_ConsoleLogStringCompare, was a multi-value pattern again:
+`call 4; local.set 0; local.set 1; i32.const …×5; local.get 1; local.get 0; call 2`, where
+upstream lets the call wait past the constants. `_pairSink`: `(local.set $l (call))
+(local.set $f (pop))` and a later consumer whose operands run `(local.get $f) (local.get $l)`
+become `(… (pop) (call) …)`, no local at all (upstream keeps `call; local.set; local.get`), when
+everything the call passes may change places with it. Those locals were REUSED (coalescing:
+locals 0 and 1 held every pair), so `_readsOf` counts a set's readers in its WINDOW — up to
+the next top-level set of the local, no branch or other write inside — when every get of the
+local lies in some window (a handler's or a loop-top's get does not, and keeps the whole-
+function count, which also makes the `try` case safe). Corpus -Oz 809,312 → **808,945** (−367;
+-O2 −454, -O3 −367, -Os −371); six unchanged. A first cut (windows for every set) ran
+SimplifyLocals over 30,000 sets in 7.7 s against the 4 s bound: only the locals a stack value
+is set to get windows. Still open there: our pipeline leaves `(block (pop) (local.set 0
+(call)) (local.get 0))` inside a consumer, which no window closes (the list is not the
+body). Tests: `simplify_locals_stack.test.ts` (11).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

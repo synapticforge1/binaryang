@@ -154,6 +154,89 @@ describe('SimplifyLocals: the values the stack holds (open-work 31 step 19)', ()
     await same(before, after, [[0, 1, 2, 3], [1.5, -2, 4, 0.25], [-7, 4, 9, -1]]);
   });
 
+  it('a call whose two values are read together waits past constants: no locals (step 20)', async () => {
+    const { before, after, text } = simplify(`(module ${TWO}
+      (func $four (param f64 f64 f64 f64) (result f64)
+        (f64.sub (f64.mul (local.get 0) (local.get 1)) (f64.div (local.get 2) (local.get 3))))
+      (func (export "f") (param f64 f64) (result f64) (local f64 f64)
+        local.get 0
+        call $two
+        local.set 3
+        local.set 2
+        f64.const 7
+        local.get 1
+        local.get 2
+        local.get 3
+        call $four))`);
+    expect(count(text, 'local.set')).toBe(0);
+    await same(before, after, INPUTS);
+  });
+
+  it('the pair stays when a store runs between the call and its reads', async () => {
+    const { before, after, text } = simplify(`(module ${TWO}
+      (global $g (mut f64) (f64.const 0))
+      (func $four (param f64 f64 f64) (result f64)
+        (f64.sub (f64.mul (local.get 0) (local.get 1)) (local.get 2)))
+      (func (export "f") (param f64 f64) (result f64) (local f64 f64)
+        local.get 0
+        call $two
+        local.set 3
+        local.set 2
+        (global.set $g (local.get 1))
+        f64.const 7
+        local.get 2
+        local.get 3
+        call $four
+        global.get $g
+        f64.add))`);
+    // The call may not move past the global's write; it moves past nothing else here, so the
+    // sets stay.
+    expect(count(text, 'local.set 3')).toBe(1);
+    await same(before, after, INPUTS);
+  });
+
+  it('locals reused for two calls: each set has one reader in its window, so both pairs go', async () => {
+    const { before, after, text } = simplify(`(module ${TWO}
+      (func $four (param f64 f64 f64 f64) (result f64)
+        (f64.sub (f64.mul (local.get 0) (local.get 1)) (f64.div (local.get 2) (local.get 3))))
+      (global $g (mut f64) (f64.const 0))
+      (func (export "f") (param f64 f64) (result f64) (local f64 f64)
+        local.get 0
+        call $two
+        local.set 3
+        local.set 2
+        (global.set $g (call $four (f64.const 7) (local.get 1) (local.get 2) (local.get 3)))
+        local.get 1
+        call $two
+        local.set 3
+        local.set 2
+        (f64.add
+          (call $four (local.get 0) (f64.const 2) (local.get 2) (local.get 3))
+          (global.get $g))))`);
+    expect(count(text, 'local.set')).toBe(0);
+    await same(before, after, INPUTS);
+  });
+
+  it('a local read again after a loop comes back keeps its sets', async () => {
+    const { before, after, text } = simplify(`(module ${TWO}
+      (func $four (param f64 f64 f64 f64) (result f64)
+        (f64.sub (f64.mul (local.get 0) (local.get 1)) (f64.div (local.get 2) (local.get 3))))
+      (func (export "f") (param f64 f64) (result f64) (local f64 f64 i32)
+        (loop $l
+          (local.set 1 (f64.add (local.get 1) (local.get 2)))
+          local.get 0
+          call $two
+          local.set 3
+          local.set 2
+          (local.set 0 (call $four (f64.const 7) (f64.const 1) (local.get 2) (local.get 3)))
+          (local.set 4 (i32.add (local.get 4) (i32.const 1)))
+          (br_if $l (i32.lt_u (local.get 4) (i32.const 3))))
+        (f64.add (local.get 0) (local.get 1))))`);
+    // Local 2 is read at the loop's top, before its set: its value lives round the loop.
+    expect(count(text, 'local.set 2')).toBe(1);
+    await same(before, after, INPUTS);
+  });
+
   it('a pop never moves into a block', async () => {
     const { before, after, text } = simplify(`(module ${TWO}
       (func (export "f") (param f64 f64) (result f64) (local f64 f64)

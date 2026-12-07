@@ -12,7 +12,7 @@ Updated: 2026-12-07, on win-x64: item 31 resumed before 60 (owner), step 17 on i
 - Working branch: `fix/defects-gaps`, pushed 2026-12-07 (twice; the second carries open-work
   60's scope and tools and the RemoveUnusedBrs fix), not merged; gate 32 / 32 on win-x64
 - Item 31 branch: `opt/below-upstream` (from `fix/defects-gaps` 3e69684a2; owner 2026-12-07),
-  local only, merged AFTER 4.3.0; steps 17–19 (corpus -Oz now below upstream), `scripts/gap/`
+  local only, merged AFTER 4.3.0; steps 17–20 (corpus -Oz now below upstream), `scripts/gap/`
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
@@ -35,8 +35,8 @@ Updated: 2026-12-07, on win-x64: item 31 resumed before 60 (owner), step 17 on i
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Item 31 FIRST (owner, 2026-12-07): steps 17–19 done; next re-rank on the corpus
-   (remove-unused-brs), then constraint-analysis (optimizer.md); open-work 51 CLOSED
+2. Item 31 FIRST (owner, 2026-12-07): steps 17–20 done; next the owner's pick from the
+   corpus ranking (optimizer.md: a StackIR floor of 848 found); open-work 51 CLOSED
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 4. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)

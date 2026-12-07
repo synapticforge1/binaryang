@@ -625,13 +625,30 @@ function _stackSinks(
   const lists: Expression[][] = [];
   const seen = new Set<Expression>();
   let shared = false;
+  // A `try` anywhere: a call may throw to a handler that reads a local, so a write may not be
+  // delayed past one — the sinks into a local read elsewhere too are not tried (the walk's
+  // `tryDepth` rule, more simply).
+  let hasTry = false;
   walkExpression(fn.body, (e) => {
     if (seen.has(e)) shared = true;
     seen.add(e);
     if (e.kind === ExpressionKind.Block || e.kind === ExpressionKind.Region) lists.push(e.children);
+    if (e.kind === ExpressionKind.Try || e.kind === ExpressionKind.TryTable) hasTry = true;
   });
   // An edit by node identity needs a tree, not a graph.
   if (shared) return;
+  // Windows only for the locals a stack value is set to: the rest never ask.
+  const wanted = new Set<number>();
+  for (const list of lists) {
+    for (const e of list) {
+      if (
+        e.kind === ExpressionKind.LocalSet &&
+        (e.value.kind === ExpressionKind.Pop || slots(typeOf(e.value)).length > 1)
+      ) wanted.add(requireIndex(e.var, 'local index'));
+    }
+  }
+  if (wanted.size === 0) return;
+  const reads = _readsOf(fn, lists, gets, wanted);
   for (const list of lists) {
     for (let at = 0; at < list.length; at++) {
       const set = list[at]!;
@@ -640,9 +657,15 @@ function _stackSinks(
       const multi = value.kind !== ExpressionKind.Pop && slots(typeOf(value)).length > 1;
       if (value.kind !== ExpressionKind.Pop && !multi) continue;
       const i = requireIndex(set.var, 'local index');
-      // A `pop` goes into the first get, as a tee when there are others; a multi-value call
-      // cannot be a tee's value, so only into the local's one get.
-      if (multi && gets.get(i) !== 1) continue;
+      const read = reads(set);
+      // A `pop` goes into the first get, as a tee when others read it; a multi-value call
+      // cannot be a tee's value, so only into its one reader.
+      if (multi && read.count !== 1) continue;
+      if (hasTry && !read.exact && read.count !== 1) continue;
+      if (multi && _pairSink(list, at, reads, sinks, sunk, direct)) {
+        at++; // its `pop`'s set went with it
+        continue;
+      }
       let effects: Effects | undefined;
       if (multi) {
         effects = deepEffects(value);
@@ -663,7 +686,8 @@ function _stackSinks(
           if (_sameType(gives, typeOf(get)) && _firstEmitted(path)) {
             sinks.set(get, set);
             sunk.add(set);
-            if (multi) direct.add(set);
+            // Its only reader: the value itself, no tee (the get's type is the pop's).
+            if (multi || read.count === 1) direct.add(set);
           }
           break;
         }
@@ -677,6 +701,166 @@ function _stackSinks(
       }
     }
   }
+}
+
+/**
+ * A two-value call whose values are read TOGETHER (open-work 31 step 20): `(local.set $l (call))
+ * (local.set $f (pop))`, then, later, a consumer whose operands run `… (local.get $f) (local.get
+ * $l) …` — each local read there only. The call moves to the second get and the `pop` to the
+ * first, `(… (pop) (call) …)`: the shape the reader makes of `…; call; consumer`, with no local
+ * at all. The call now runs after what stood between and what the consumer evaluates before the
+ * pair, so all of it must be able to change places with the call ({@link invalidates}), branch
+ * nowhere, hold no `pop` and leave no extra value, and nothing on the way down is a construct.
+ * Upstream gets `…; call; local.set $l; local.get $l; consumer` here, two more instructions.
+ */
+function _pairSink(
+  list: readonly Expression[],
+  at: number,
+  reads: (set: LocalSetExpr) => Reads,
+  sinks: Map<LocalGetExpr, LocalSetExpr>,
+  sunk: Set<LocalSetExpr>,
+  direct: Set<LocalSetExpr>,
+): boolean {
+  const last = list[at] as LocalSetExpr;
+  const first = list[at + 1];
+  const results = slots(typeOf(last.value));
+  if (
+    results.length !== 2 || first?.kind !== ExpressionKind.LocalSet ||
+    first.value.kind !== ExpressionKind.Pop
+  ) return false;
+  const l = requireIndex(last.var, 'local index');
+  const f = requireIndex(first.var, 'local index');
+  // Each value has one reader (the pair's gets, found below).
+  if (l === f || reads(last).count !== 1 || reads(first).count !== 1) return false;
+  const effects = deepEffects(last.value);
+  if (effects.pop || effects.branches || effects.unknown || _hasStructure(last.value)) {
+    return false;
+  }
+  /** Code the call moves past: it leaves the stack alone and may change places with the call. */
+  const quiet = (e: Expression) => {
+    const by = deepEffects(e);
+    return !(by.pop || by.branches || by.unknown || by.localsRead.has(l) || by.localsRead.has(f) ||
+      by.localsWritten.has(l) || by.localsWritten.has(f) || _leavesValues(e) ||
+      invalidates(effects, by));
+  };
+  const isFirst = (x: Expression) =>
+    x.kind === ExpressionKind.LocalGet && requireIndex(x.var, 'local index') === f;
+  for (let k = at + 2; k < list.length && k <= at + STACK_REACH; k++) {
+    const s = list[k]!;
+    if (sunk.has(s as LocalSetExpr)) return false;
+    const path = _pathTo(s, isFirst);
+    if (path === undefined) {
+      if (typeOf(s) !== None || !quiet(s)) return false;
+      continue;
+    }
+    const getF = path[path.length - 1] as LocalGetExpr;
+    const parent = path[path.length - 2];
+    if (parent === undefined) return false;
+    const operands = operandsInOrder(parent);
+    const getL = operands[operands.indexOf(getF) + 1];
+    if (
+      getL?.kind !== ExpressionKind.LocalGet || requireIndex(getL.var, 'local index') !== l ||
+      !_sameType(results[0], typeOf(getF)) || !_sameType(results[1], typeOf(getL))
+    ) return false;
+    // Down the path: no construct, and what runs before each step lets the call pass.
+    for (let d = 0; d + 1 < path.length; d++) {
+      const node = path[d]!;
+      if (_hasStructureKind(node)) return false;
+      const ops = operandsInOrder(node);
+      const step = ops.indexOf(path[d + 1]!);
+      if (step < 0) return false;
+      for (let o = 0; o < step; o++) if (!quiet(ops[o]!)) return false;
+    }
+    sinks.set(getF, first);
+    sinks.set(getL, last);
+    sunk.add(first);
+    sunk.add(last);
+    direct.add(first);
+    direct.add(last);
+    return true;
+  }
+  return false;
+}
+
+/** How many gets read a set's value; `exact` when counted in its window, not the function. */
+interface Reads {
+  count: number;
+  exact: boolean;
+}
+
+/** How far a set's window reaches before the set counts as read anywhere. */
+const WINDOW_REACH = 64;
+
+/**
+ * Who reads each set's value, for the locals a function REUSES (step 20: coalescing gives one
+ * local to many short-lived values, so a local read four times may hold four values read once
+ * each). A set standing as a statement opens a WINDOW: the statements after it in its list, up
+ * to and including the next statement that is a set of the same local (its value is read before
+ * it writes), with no branch and no other write of the local inside; at the function body's end
+ * the window may stay open. When every get of a local lies in some window, each get reads the
+ * set whose window holds it, and only that one: a set's readers are its window's gets. Otherwise
+ * (a get before any set, in a loop that reaches back, in a handler, after a branch) the count is
+ * the local's gets in the whole function, as before.
+ */
+function _readsOf(
+  fn: WasmFunction,
+  lists: readonly Expression[][],
+  gets: ReadonlyMap<number, number>,
+  wanted: ReadonlySet<number>,
+): (set: LocalSetExpr) => Reads {
+  const inWindows = new Map<LocalSetExpr, number>();
+  const covered = new Map<number, number>();
+  const broken = new Set<number>();
+  for (const list of lists) {
+    for (let at = 0; at < list.length; at++) {
+      const set = list[at]!;
+      if (set.kind !== ExpressionKind.LocalSet) continue;
+      const x = requireIndex(set.var, 'local index');
+      if (!wanted.has(x) || broken.has(x)) continue;
+      let n = 0;
+      let closed = false;
+      let ok = true;
+      for (let k = at + 1; k < list.length; k++) {
+        if (k > at + WINDOW_REACH) {
+          ok = false;
+          break;
+        }
+        const s = list[k]!;
+        const by = deepEffects(s);
+        if (by.branches || by.unknown) {
+          ok = false;
+          break;
+        }
+        walkExpression(s, (g) => {
+          if (g.kind === ExpressionKind.LocalGet && requireIndex(g.var, 'local index') === x) n++;
+        });
+        if (s.kind === ExpressionKind.LocalSet && requireIndex(s.var, 'local index') === x) {
+          // Its own value may write the local too (a tee): then it is not a clean end.
+          if (deepEffects(s.value).localsWritten.has(x)) ok = false;
+          closed = true;
+          break;
+        }
+        if (by.localsWritten.has(x)) {
+          ok = false;
+          break;
+        }
+      }
+      if (!ok || (!closed && list !== fn.body.children)) {
+        broken.add(x);
+        continue;
+      }
+      inWindows.set(set, n);
+      covered.set(x, (covered.get(x) ?? 0) + n);
+    }
+  }
+  return (set) => {
+    const x = requireIndex(set.var, 'local index');
+    const n = inWindows.get(set);
+    if (n !== undefined && !broken.has(x) && covered.get(x) === (gets.get(x) ?? 0)) {
+      return { count: n, exact: true };
+    }
+    return { count: gets.get(x) ?? 0, exact: false };
+  };
 }
 
 /**

@@ -152,8 +152,11 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     **Step 17:** Vacuum's drop of a tee is a set — six -Oz 138,383 (+0.554%), corpus 810,790
     (+0.099%). **Step 18:** LocalCSE size 2 when shrinking (CS1) — six -Oz 138,063 (+0.321%),
     corpus 810,645 (+0.081%). **Step 19:** SimplifyLocals moves the stack's values (SL1) —
-    corpus -Oz 809,312 (−0.083%, below upstream), six unchanged. **Next:** re-rank on the corpus
-    (remove-unused-brs 2,251 was second), then constraint-analysis.
+    corpus -Oz 809,312 (−0.083%, below upstream), six unchanged. **Step 20:** a two-value call
+    goes where its values are read; window counts for reused locals — corpus 808,945 (−0.129%).
+    Corpus ranking less its 848 floor (upstream's StackIR): inlining-optimizing 2,325,
+    remove-unused-brs 1,828, optimize-instructions 1,299 ([optimizer.md](optimizer.md)).
+    **Next:** owner's pick among those.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

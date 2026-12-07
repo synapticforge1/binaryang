@@ -33,6 +33,10 @@
   walk; corpus -Oz 810,645 → 809,312 (−1,333; -O2 −1,329, -O3 −1,943, -Os −1,345), below
   binaryen's 809,986; six unchanged. Fixes a wrong-result sink of a multi-value call under an
   operand (pre-existing, hand-written stack code only) (`simplify_locals_stack.test.ts`).
+- **Behaviour, output change (step 20, SL1 widened):** a two-value call read together moves to
+  that read (`(… (pop) (call) …)`, no local), and a set's readers are counted in its window
+  when a local is reused; corpus -Oz 809,312 → 808,945 (−367; -O2 −454, -O3 −367, -Os −371);
+  six unchanged.
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 
