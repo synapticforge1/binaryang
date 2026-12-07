@@ -282,8 +282,8 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   grows ≤ 12 MB at 2,000 levels. The few, each superlinear (~4× per doubling):
   **RemoveUnusedBrs** on nested `if` — 14 / 28 / 89 / 482 MB at 500 / 1,000 / 2,000 / 4,000: the
   flowing-branch rewrite copied its label `Set` at every void `block` / `if` (n²/2 entries); a
-  shared chain (`Reach`, one link a level) brings it to 9 MB at 2,000 and 35 MB at 4,000 (in the
-  working tree, open-work 60 B1); its time stays superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
+  shared chain (`Reach`, one link a level) brings it to 9 MB at 2,000 and 35 MB at 4,000 (1271c3df7,
+  open-work 60 B1); its time stays superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
   4,000). **SimplifyLocals** on nested calls — 88 / 350 / 1,370 ms a run at 500 / 1,000 / 2,000,
   three runs at -O2: inlining turns each call into a `local.set` of the call below, and each set
   takes `deepEffects` of its value and walks it again (`simplify-locals.ts:280-288`); the CPU

@@ -85,10 +85,10 @@ bind — the plan from here is item 60 ("The gated optimizer, then the nesting l
       (time, nested calls), PrecomputePropagate (memory, nested calls), LocalCSE (time, SIMD;
       small). (A2) `size-memory.ts` on real modules (`benches/browser-opt/modules`, the corpus):
       memory by input size for the README (below).
-    - **B. Option 1 where optimal.** (B1) ✅ in the working tree, NOT committed: RemoveUnusedBrs'
-      label set is a shared chain (was copied per level): 4,000 nested `if` 482 → 35 MB, 2,000
-      89 → 9 MB; its 79 tests pass, twins regenerated and checked; the full gate in the test
-      clone first, then commit. Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
+    - **B. Option 1 where optimal.** (B1) ✅ 1271c3df7 (not pushed): RemoveUnusedBrs' label set is a
+      shared chain (was copied per level): 4,000 nested `if` 482 → 35 MB, 2,000 89 → 9 MB; in the
+      test clone fmt, lint, types, twins and the pass tests hold (873; the one failure is memory64
+      off in a bare `bun test`, testing.md); the full gate still to run. Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
       4,000). (B2) the three recursive paths the shapes found: constant expressions in
       `wasm-objdump` (1,264, Node 22) and the validator (2,272), `i64.add128` in the optimizer
       (3,200) — make them iterative (stages 1–4's method). (B3) each pass from A1 whose fix is

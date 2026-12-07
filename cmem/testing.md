@@ -26,6 +26,12 @@ bun run check:tsc      # tsc 7.0.2 on the same four: the second opinion, not in 
 bun run browsers       # the library in REAL browsers (open-work 28.3): the installed ones here; CI requires all
 ```
 
+⚠️ **A subset on Bun needs memory64 on, as the full runs have it:** `bun test <files>` alone
+starts JavaScriptCore with memory64 OFF, so a test that compiles a 64-bit memory fails ("Memory64
+is not enabled" — `lower_custom_page_sizes.test.ts`, 2026-12-07, read at first as a regression).
+Run `BUN_JSC_useWasmMemory64=1 bun test <files>` (`scripts/bun-engine.ts` sets it for every Bun
+that `bun run test:bun` and the gate start; design-decisions § "Bun runs with memory64 on").
+
 In a test, a file or a temp dir is `tests/test_fs.ts` (`fsx.readTextFile`, `fsx.makeTempDir`, …; no
 `Deno.*`), and the CLI as a child process is `tests/run_ts.ts` (`runTsAsync(main, [tool, …])`). Deno
 runs `node:test` too, but deno.json and its `test` task are gone (B7); `bun run comparison` was the
