@@ -41,12 +41,20 @@ async function lib(root: string) {
 
 /** `snapshot <root> <shape> <depth> <level> <shrink> <dir>`: one file per pass, before it runs. */
 async function snapshot(argv: string[]): Promise<void> {
-  const [root, shape, depth, level, shrink, dir] = argv as [string, string, string, string, string, string];
+  const [root, shape, depth, level, shrink, dir] = argv as [
+    string,
+    string,
+    string,
+    string,
+    string,
+    string,
+  ];
   const { readForPasses, writeWasm, PassRunner } = await lib(root);
   const o = { optimizeLevel: Number(level), shrinkLevel: Number(shrink) };
   const m = readForPasses(probeBinary(shape, Number(depth)));
-  const queue = (new PassRunner(m, o).addDefaultOptimizationPasses() as { _queue: { name: string }[] })
-    ._queue;
+  const queue =
+    (new PassRunner(m, o).addDefaultOptimizationPasses() as { _queue: { name: string }[] })
+      ._queue;
   queue.forEach(({ name }, i) => {
     writeFileSync(join(dir, `${String(i).padStart(3, '0')}-${name}.wasm`), writeWasm(m));
     new PassRunner(m, o).add(name).run();
@@ -72,7 +80,9 @@ function run(runtime: string, args: string[], gc: boolean): string {
   const [cmd, argv] = command(runtime, [SELF, ...args], gc ? ['--expose-gc'] : []);
   const r = spawnSync(cmd, argv, { encoding: 'utf8', maxBuffer: 64 * 2 ** 20 });
   const out = (r.stdout ?? '').trim().split('\n').pop() ?? '';
-  if (r.status !== 0 || out === '') throw new Error(`${args[0]}: ${(r.stderr ?? '').trim().slice(-300)}`);
+  if (r.status !== 0 || out === '') {
+    throw new Error(`${args[0]}: ${(r.stderr ?? '').trim().slice(-300)}`);
+  }
   return out;
 }
 
@@ -103,7 +113,11 @@ if (import.meta.main) {
           return { name: `${i}:${name}`, mb, ms };
         });
         rows.sort((a, b) => b.mb - a.mb || b.ms - a.ms);
-        console.log(`== ${shape} ${depth} levels, -O${level}${shrink !== '0' ? ` shrink ${shrink}` : ''}, ${runtime}`);
+        console.log(
+          `== ${shape} ${depth} levels, -O${level}${
+            shrink !== '0' ? ` shrink ${shrink}` : ''
+          }, ${runtime}`,
+        );
         for (const r of rows.slice(0, top)) {
           console.log(`${String(r.mb).padStart(6)} MB ${String(r.ms).padStart(7)} ms  ${r.name}`);
         }

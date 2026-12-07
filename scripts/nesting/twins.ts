@@ -84,8 +84,7 @@ export const TWINS: readonly Twin[] = [
   {
     name: 'flow',
     file: 'src/passes/remove-unused-brs.ts',
-    source: (t) =>
-      block(t, 'function* flowSteps(e: Expression, tail: Reach): FlowSteps {', '}'),
+    source: (t) => block(t, 'function* flowSteps(e: Expression, tail: Reach): FlowSteps {', '}'),
     derive: (g) =>
       callsFor(
         g.replace(

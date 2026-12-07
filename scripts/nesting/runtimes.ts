@@ -20,7 +20,11 @@ export const REPO = fileURLToPath(new URL('../../', import.meta.url));
  * The command that runs `args` (a script and its arguments) on `runtime`: `bun`, `deno`, or
  * `nodeNN` through fnm. `v8Flags` go to V8 (Node, Deno); Bun takes none.
  */
-export function command(runtime: string, args: string[], v8Flags: string[] = []): [string, string[]] {
+export function command(
+  runtime: string,
+  args: string[],
+  v8Flags: string[] = [],
+): [string, string[]] {
   if (runtime === 'bun') return ['bun', args];
   if (runtime === 'deno') {
     return denoCommand([

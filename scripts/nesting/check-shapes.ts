@@ -49,7 +49,10 @@ let failed = 0;
 for (const shape of process.argv[2]?.split(',') ?? SHAPES) {
   const bad = new Set<string>();
   for (const n of [1, 2, 3, 5]) {
-    const t = check.wat2wasm(probeText(shape, n), { textForm: false, features: check.allFeatures() });
+    const t = check.wat2wasm(probeText(shape, n), {
+      textForm: false,
+      features: check.allFeatures(),
+    });
     if (t.errors.length > 0) {
       bad.add(`n=${n} text: ${t.errors.map((e) => e.message).join('; ').slice(0, 200)}`);
       continue;
@@ -69,7 +72,9 @@ for (const shape of process.argv[2]?.split(',') ?? SHAPES) {
     }
   }
   if (bad.size > 0) failed++;
-  console.log(bad.size > 0 ? `FAIL ${shape}\n  ${[...bad].slice(0, 6).join('\n  ')}` : `ok   ${shape}`);
+  console.log(
+    bad.size > 0 ? `FAIL ${shape}\n  ${[...bad].slice(0, 6).join('\n  ')}` : `ok   ${shape}`,
+  );
 }
 console.log(failed === 0 ? 'check-shapes: every shape holds' : `check-shapes: ${failed} failed`);
 process.exit(failed === 0 ? 0 : 1);

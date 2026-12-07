@@ -29,5 +29,9 @@ for (const file of process.argv.slice(2).filter((a) => !a.startsWith('--'))) {
   new PassRunner(m, { optimizeLevel: level, shrinkLevel: 0 }).addDefaultOptimizationPasses().run();
   const peak = process.resourceUsage().maxRSS * 1024 - r0;
   const mb = (x: number) => (x / 2 ** 20).toFixed(0);
-  console.log(`${(bytes.length / 1024).toFixed(0)} KB ${file}: IR ${mb(held)} MB, -O${level} peak +${mb(peak)} MB`);
+  console.log(
+    `${(bytes.length / 1024).toFixed(0)} KB ${file}: IR ${mb(held)} MB, -O${level} peak +${
+      mb(peak)
+    } MB`,
+  );
 }
