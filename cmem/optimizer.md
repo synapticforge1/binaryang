@@ -3,7 +3,7 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-07.
 
-**Now (2026-12-07, branch `opt/below-upstream`, step 20): corpus -Oz 808,945 bytes, −0.129%,
+**Now (2026-12-07, branch `opt/below-upstream`, step 20): corpus -Oz 809,018 bytes, −0.120%,
 BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 138,063 (+0.321%), -O2 139,865
 (−2.09%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
@@ -223,12 +223,14 @@ everything the call passes may change places with it. Those locals were REUSED (
 locals 0 and 1 held every pair), so `_readsOf` counts a set's readers in its WINDOW — up to
 the next top-level set of the local, no branch or other write inside — when every get of the
 local lies in some window (a handler's or a loop-top's get does not, and keeps the whole-
-function count, which also makes the `try` case safe). Corpus -Oz 809,312 → **808,945** (−367;
--O2 −454, -O3 −367, -Os −371); six unchanged. A first cut (windows for every set) ran
-SimplifyLocals over 30,000 sets in 7.7 s against the 4 s bound: only the locals a stack value
-is set to get windows. Still open there: our pipeline leaves `(block (pop) (local.set 0
-(call)) (local.get 0))` inside a consumer, which no window closes (the list is not the
-body). Tests: `simplify_locals_stack.test.ts` (11).
+function count, which also makes the `try` case safe). Corpus -Oz 809,312 → **809,018** (−294;
+-O2 −366, -O3 −294, -Os −298); six unchanged. 🔧 First committed at 808,945; the gate's
+direct-behaviour step caught 38_MathHyperbolic (-O3/-Os/-Oz) writing other memory: a `pop` sunk
+as a tee into a call's argument while a pair sink moved that call past two reads in the same
+round. Now one sink per list stretch per round (`fence`); the 73 bytes were wrong sinks. Windows for every set took 30,000 sets to 7.7 s (bound
+4 s): only the locals a stack value is set to get them. Still open: our pipeline leaves `(block
+(pop) (local.set 0 (call)) (local.get 0))` in a consumer, which no window closes (not the body).
+Tests: `simplify_locals_stack.test.ts` (12).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

@@ -35,7 +35,8 @@
   operand (pre-existing, hand-written stack code only) (`simplify_locals_stack.test.ts`).
 - **Behaviour, output change (step 20, SL1 widened):** a two-value call read together moves to
   that read (`(… (pop) (call) …)`, no local), and a set's readers are counted in its window
-  when a local is reused; corpus -Oz 809,312 → 808,945 (−367; -O2 −454, -O3 −367, -Os −371);
+  when a local is reused; corpus -Oz 809,312 → 809,018 (−294; -O2 −366, -O3 −294, -Os −298; first committed at
+  808,945 with a wrong sink the gate caught, fixed by one sink per stretch per round);
   six unchanged.
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.

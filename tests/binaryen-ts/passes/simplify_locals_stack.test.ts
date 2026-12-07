@@ -237,6 +237,35 @@ describe('SimplifyLocals: the values the stack holds (open-work 31 step 19)', ()
     await same(before, after, INPUTS);
   });
 
+  it('one sink per stretch per round: a tee of a pop is not left inside a call that moves', async () => {
+    // 38_MathHyperbolic at -O3: the first call's pop was sunk as a tee into the second call's
+    // argument, and in the same round the second call moved past `local.get 1; local.get 2`,
+    // where the pop read the wrong value.
+    const { before, after } = simplify(`(module ${TWO}
+      (func $quad (param f64 f64 f64 f64) (result f64 f64)
+        (f64.add (local.get 0) (local.get 2)) (f64.mul (local.get 1) (local.get 3)))
+      (func $four (param f64 f64 f64 f64) (result f64)
+        (f64.sub (f64.mul (local.get 0) (local.get 1)) (f64.div (local.get 2) (local.get 3))))
+      (func (export "f") (param f64 f64) (result f64) (local f64 f64 f64)
+        local.get 0
+        call $two
+        local.set 2
+        local.set 1
+        local.get 1
+        local.get 2
+        f64.const 2
+        f64.const 0.5
+        call $quad
+        local.set 3
+        local.set 4
+        local.get 1
+        local.get 2
+        local.get 4
+        local.get 3
+        call $four))`);
+    await same(before, after, INPUTS);
+  });
+
   it('a pop never moves into a block', async () => {
     const { before, after, text } = simplify(`(module ${TWO}
       (func (export "f") (param f64 f64) (result f64) (local f64 f64)

@@ -650,7 +650,16 @@ function _stackSinks(
   if (wanted.size === 0) return;
   const reads = _readsOf(fn, lists, gets, wanted);
   for (const list of lists) {
+    // 🔧 One sink per stretch of a list per round: each is checked against the statements as
+    // they stand, and a sink moves code within its stretch (from its set to the statement it
+    // lands in). A second that starts inside that stretch was checked against code the first
+    // moves: a `pop` sunk as a tee into a call's argument, and in the same round that call moved
+    // past two reads by a pair sink, read one of them instead (38_MathHyperbolic at -O3, the
+    // direct-behaviour gate, step 20). The next round sees the moved code. (A narrower fence,
+    // only around the sinks that move a call, measured the same: corpus -Oz 809,018 both.)
+    let fence = -1;
     for (let at = 0; at < list.length; at++) {
+      if (at <= fence) continue;
       const set = list[at]!;
       if (set.kind !== ExpressionKind.LocalSet) continue;
       const value = set.value;
@@ -662,9 +671,12 @@ function _stackSinks(
       // cannot be a tee's value, so only into its one reader.
       if (multi && read.count !== 1) continue;
       if (hasTry && !read.exact && read.count !== 1) continue;
-      if (multi && _pairSink(list, at, reads, sinks, sunk, direct)) {
-        at++; // its `pop`'s set went with it
-        continue;
+      if (multi) {
+        const landed = _pairSink(list, at, reads, sinks, sunk, direct);
+        if (landed >= 0) {
+          fence = landed;
+          continue;
+        }
       }
       let effects: Effects | undefined;
       if (multi) {
@@ -688,6 +700,7 @@ function _stackSinks(
             sunk.add(set);
             // Its only reader: the value itself, no tee (the get's type is the pop's).
             if (multi || read.count === 1) direct.add(set);
+            fence = k;
           }
           break;
         }
@@ -712,6 +725,7 @@ function _stackSinks(
  * pair, so all of it must be able to change places with the call ({@link invalidates}), branch
  * nowhere, hold no `pop` and leave no extra value, and nothing on the way down is a construct.
  * Upstream gets `…; call; local.set $l; local.get $l; consumer` here, two more instructions.
+ * Returns the index of the statement it lands in, or -1.
  */
 function _pairSink(
   list: readonly Expression[],
@@ -720,21 +734,21 @@ function _pairSink(
   sinks: Map<LocalGetExpr, LocalSetExpr>,
   sunk: Set<LocalSetExpr>,
   direct: Set<LocalSetExpr>,
-): boolean {
+): number {
   const last = list[at] as LocalSetExpr;
   const first = list[at + 1];
   const results = slots(typeOf(last.value));
   if (
     results.length !== 2 || first?.kind !== ExpressionKind.LocalSet ||
     first.value.kind !== ExpressionKind.Pop
-  ) return false;
+  ) return -1;
   const l = requireIndex(last.var, 'local index');
   const f = requireIndex(first.var, 'local index');
   // Each value has one reader (the pair's gets, found below).
-  if (l === f || reads(last).count !== 1 || reads(first).count !== 1) return false;
+  if (l === f || reads(last).count !== 1 || reads(first).count !== 1) return -1;
   const effects = deepEffects(last.value);
   if (effects.pop || effects.branches || effects.unknown || _hasStructure(last.value)) {
-    return false;
+    return -1;
   }
   /** Code the call moves past: it leaves the stack alone and may change places with the call. */
   const quiet = (e: Expression) => {
@@ -747,29 +761,29 @@ function _pairSink(
     x.kind === ExpressionKind.LocalGet && requireIndex(x.var, 'local index') === f;
   for (let k = at + 2; k < list.length && k <= at + STACK_REACH; k++) {
     const s = list[k]!;
-    if (sunk.has(s as LocalSetExpr)) return false;
+    if (sunk.has(s as LocalSetExpr)) return -1;
     const path = _pathTo(s, isFirst);
     if (path === undefined) {
-      if (typeOf(s) !== None || !quiet(s)) return false;
+      if (typeOf(s) !== None || !quiet(s)) return -1;
       continue;
     }
     const getF = path[path.length - 1] as LocalGetExpr;
     const parent = path[path.length - 2];
-    if (parent === undefined) return false;
+    if (parent === undefined) return -1;
     const operands = operandsInOrder(parent);
     const getL = operands[operands.indexOf(getF) + 1];
     if (
       getL?.kind !== ExpressionKind.LocalGet || requireIndex(getL.var, 'local index') !== l ||
       !_sameType(results[0], typeOf(getF)) || !_sameType(results[1], typeOf(getL))
-    ) return false;
+    ) return -1;
     // Down the path: no construct, and what runs before each step lets the call pass.
     for (let d = 0; d + 1 < path.length; d++) {
       const node = path[d]!;
-      if (_hasStructureKind(node)) return false;
+      if (_hasStructureKind(node)) return -1;
       const ops = operandsInOrder(node);
       const step = ops.indexOf(path[d + 1]!);
-      if (step < 0) return false;
-      for (let o = 0; o < step; o++) if (!quiet(ops[o]!)) return false;
+      if (step < 0) return -1;
+      for (let o = 0; o < step; o++) if (!quiet(ops[o]!)) return -1;
     }
     sinks.set(getF, first);
     sinks.set(getL, last);
@@ -777,9 +791,9 @@ function _pairSink(
     sunk.add(last);
     direct.add(first);
     direct.add(last);
-    return true;
+    return k;
   }
-  return false;
+  return -1;
 }
 
 /** How many gets read a set's value; `exact` when counted in its window, not the function. */

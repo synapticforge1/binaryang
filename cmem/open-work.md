@@ -153,7 +153,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     (+0.099%). **Step 18:** LocalCSE size 2 when shrinking (CS1) — six -Oz 138,063 (+0.321%),
     corpus 810,645 (+0.081%). **Step 19:** SimplifyLocals moves the stack's values (SL1) —
     corpus -Oz 809,312 (−0.083%, below upstream), six unchanged. **Step 20:** a two-value call
-    goes where its values are read; window counts for reused locals — corpus 808,945 (−0.129%).
+    goes where its values are read; window counts for reused locals — corpus 809,018 (−0.120%).
     Corpus ranking less its 848 floor (upstream's StackIR): inlining-optimizing 2,325,
     remove-unused-brs 1,828, optimize-instructions 1,299 ([optimizer.md](optimizer.md)).
     **Next:** owner's pick among those.

@@ -16,8 +16,8 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   straight to their consumers**: `call $f; local.set; local.set; local.get; local.get; f64.add`
   becomes `call $f; f64.add` where nothing else is emitted between, and a call whose two
   values are read together moves to that read, past constants and other code it may pass, even
-  where the code reuses the locals. The 421 corpus modules' `-Oz` is 1,700 bytes smaller (`-O3`
-  2,310), now below upstream binaryen's; the six benchmark modules make no multi-value calls and
+  where the code reuses the locals. The 421 corpus modules' `-Oz` is 1,627 bytes smaller (`-O3`
+  2,237), now below upstream binaryen's; the six benchmark modules make no multi-value calls and
   are unchanged.
 - **Fix. `--simplify-locals` no longer moves a multi-value call under an operand pushed before
   its local's read**: in hand-written stack code (`call $two; local.set 3; local.get 1;

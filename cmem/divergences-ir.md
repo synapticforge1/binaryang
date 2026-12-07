@@ -178,4 +178,4 @@ Last verified 2026-12-07. The register, its classes and the checklist are in [di
     corpus -Oz 810,645 → 809,312 (−1,333), six unchanged. Step 20 widened it: a two-value
     call whose values one consumer reads together moves there as `(… (pop) (call) …)`
     (upstream keeps `call; local.set; local.get`), and for a local the code reuses, a set's
-    readers are its window's gets (`_readsOf`); corpus → 808,945. `simplify_locals_stack.test.ts`
+    readers are its window's gets (`_readsOf`); corpus → 809,018. `simplify_locals_stack.test.ts`
