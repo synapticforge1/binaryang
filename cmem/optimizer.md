@@ -3,9 +3,9 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-07.
 
-**Now (2026-11-25, shipped in 4.2.0): corpus -Oz 810,806 bytes, +0.101% over binaryen 133's
-809,986** (Inlining's upstream `inlinedInto` rule, 58c7e3c52; was 811,071, +0.134%); the six
-real-compiler modules -Oz 138,410 (+0.573%), -O2 139,865 (−2.09%). These are the size ratchet's
+**Now (2026-12-07, branch `opt/below-upstream`, step 17): corpus -Oz 810,790 bytes, +0.099%
+over binaryen 133's 809,986**; the six real-compiler modules -Oz 138,383 (+0.554%), -O2 139,865
+(−2.09%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 
