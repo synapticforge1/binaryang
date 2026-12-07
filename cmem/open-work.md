@@ -157,8 +157,10 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     Corpus ranking less its 848 floor (upstream's StackIR): inlining-optimizing 2,325,
     remove-unused-brs 1,828, optimize-instructions 1,299 ([optimizer.md](optimizer.md)).
     **Step 21** (owner's pick, inlining): upstream 133's trivial-instruction rule — corpus
-    807,938 (−0.253%), six -Oz 138,057 (+0.317%). **Next:** the inlining gap's other 937, or
-    remove-unused-brs.
+    807,938 (−0.253%), six -Oz 138,057 (+0.317%). The inlining gap's other 937: spilling
+    `pop` arguments to inline them measured −73 at -Oz, +837 at -O3, dropped — the bytes are
+    upstream's post-inline re-optimization ([optimizer.md](optimizer.md)). **Next:** owner's
+    pick — remove-unused-brs, or what runs after inlining.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

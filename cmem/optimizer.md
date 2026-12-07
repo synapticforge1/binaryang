@@ -197,6 +197,16 @@ parameter be read measured the same). Corpus -Oz 809,018 → **807,938** (−1,0
 led by 22_ConstEnumFolding… 216 and 48_Phase48Combined 214 (unchanged by this: another
 shape). Test: `inlining_trivial.test.ts`.
 
+**Tried and dropped (2026-12-07): inlining a call whose first arguments are `pop`s.** The other
+937 was one-caller functions called as `(call $f (pop) (local.get 1))` — a multi-value call's
+first value — which our inliner refuses (a `pop` cannot enter the wrapper block). Spilling the
+leading `pop`s to locals before the statement let them inline: the gap went 937 → 27, but corpus
+-Oz only −73 (-O2 −137), -O3 +837, and a first cut wrote invalid -O3 modules (a `pop` standing
+for a later operand's multi-value node). **The bytes were never the inlining:**
+`inlining-optimizing` re-optimizes every function it inlined into, and on 22_ConstEnumFolding…
+that took 216 where our pipeline after our own inlining takes 9; single upstream passes then
+find ~100 of it (precompute-propagate 81). The lever is what runs after inlining, not inlining.
+
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
 section). Item 2's rule stands: never `-all` against the corpus; `--disable-compact-imports` with it.
