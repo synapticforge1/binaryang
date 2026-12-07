@@ -213,7 +213,10 @@ export function runStage(
       return undefined;
     }
     case 'bundle': {
-      const { module } = lib.bundle([{ name: 'a', module: lib.readForPasses(probeBinary(shape, depth)) }], {
+      const { module } = lib.bundle([{
+        name: 'a',
+        module: lib.readForPasses(probeBinary(shape, depth)),
+      }], {
         log: undefined,
       });
       lib.writeWasm(module);

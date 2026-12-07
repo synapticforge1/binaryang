@@ -31,9 +31,22 @@ const arg = (name: string): string[] | undefined =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3).split(',');
 const stages = arg('stages') ??
   [
-  'wat2wasm', 'read', 'validate', 'wasm2wat', 'write', 'interp', 'opt', 'opt2', 'opt3', 'opts',
-  'optz', 'objdump', 'strip', 'ctoreval', 'bundle',
-];
+    'wat2wasm',
+    'read',
+    'validate',
+    'wasm2wat',
+    'write',
+    'interp',
+    'opt',
+    'opt2',
+    'opt3',
+    'opts',
+    'optz',
+    'objdump',
+    'strip',
+    'ctoreval',
+    'bundle',
+  ];
 const shapes = arg('shapes') ?? SHAPES;
 
 /** The page: the lifted library, the shared stages, the verdict on `globalThis.__probe`. */
