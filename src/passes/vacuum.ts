@@ -21,6 +21,7 @@
  * - `drop(const)` → `nop` (constants have no side effects).
  * - `drop(local.get)` → `nop` (local reads have no side effects).
  * - `drop(global.get)` → `nop` (global reads have no side effects).
+ * - `drop(local.tee $x v)` → `local.set $x v` (upstream's "a drop of a tee is a set").
  *
  * Reference: `WebAssembly/binaryen/src/passes/Vacuum.cpp`
  *
@@ -31,6 +32,7 @@ import {
   blockParamsOf,
   type Expression,
   ExpressionKind,
+  makeLocalSet,
   makeNop,
   neverFallsThrough,
 } from '../ir/expressions.ts';
@@ -109,6 +111,10 @@ function _vacuumNode(expr: Expression): Expression {
       ) {
         return makeNop();
       }
+      // A drop of a tee is a set, as upstream's `visitDrop`: one byte less where it stands, and
+      // the passes after it see a plain set. 🔧 Missing until open-work 31 step 17: nine
+      // survived the six's -Oz (six -Oz −27).
+      if (inner.kind === ExpressionKind.LocalTee) return makeLocalSet(inner.var, inner.value);
       return expr;
     }
 

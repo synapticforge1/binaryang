@@ -1,7 +1,7 @@
 # The size gap to upstream `wasm-opt -Oz` — open-work item 2, closed
 
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
-Last verified 2026-11-25.
+Last verified 2026-12-07.
 
 **Now (2026-11-25, shipped in 4.2.0): corpus -Oz 810,806 bytes, +0.101% over binaryen 133's
 809,986** (Inlining's upstream `inlinedInto` rule, 58c7e3c52; was 811,071, +0.134%); the six
@@ -141,6 +141,32 @@ code bytes now rust-debug 50,286 (was 51,752), rust-release 19,856 (19,836); the
 before. The corpus was not re-measured (none of its modules changed; 811,071 is still step 16's
 claim). **Item 31 resumes from 138,410, not 139,857.** `benches/browser-opt/build.ts` now
 remaps, strips and SCANS, and refuses a module that carries a machine path.
+
+**Resumed 2026-12-07 (owner: item 31 before item 60, on its own branch `opt/below-upstream`,
+from `fix/defects-gaps`).** The scratch scripts were gone (never committed), so the ones needed
+were rebuilt and COMMITTED in step 17: `scripts/gap/` (`passrank.ts`, `passfn.ts`, `six.ts`,
+`emit.ts`, `speed.ts`, `fnwat.ts`; usage in each header). `passrank.ts` reproduces the old
+figures where nothing moved (simplify-locals-nostructure 135 → 139, vacuum 63 → 63). Baselines
+on that tree (gate 32 / 32, win-x64): six -Oz 138,410, -O2 139,865, corpus -Oz 810,806.
+**The first ranking on the rebuilt six** (step 16's was taken before 2026-10-26; control 137
+below ours, ours twice 53 below): local-cse 435 (zig-debug 346, 220 of it one function; rust-debug
+89) · constraint-analysis 245 (debug builds only: a bounds check an earlier check already
+decides, removed, then the address reused) · simplify-locals-nostructure 139 · simplify-locals
+115 · remove-unused-brs 109 · vacuum 63 · rse 32 · ssa-nomerge 31 · merge-blocks 22 ·
+duplicate-function-elimination 20 · reorder-locals 16 · merge-locals 4; optimize-instructions
+−117, dae-optimizing −18. simplify-locals-nostructure by shape: a dropped tee (→ step 17), a
+block value not sunk into a store operand (tinygo-optz), loop-head copies sunk to a tee at the
+first use (zig-releasefast).
+
+**Step 17 (2026-12-07): Vacuum, a drop of a tee is a set** (upstream `Vacuum::visitDrop`). Nine
+`(drop (local.tee …))` survived our -Oz of the six (in the IR, not the stack writer: the same
+nine with `optimizeStack` off). Six -Oz 138,410 → **138,383** (−27), corpus -Oz 810,806 →
+**810,790** (−16), -O2 unchanged (139,865). Run speed (`speed.ts`, `run(300)`, V8 and JSC):
+unchanged — the three modules with byte-identical output moved up to 3.3% between runs, the
+changed ones at most 2.0%; every checksum the original's. Test `vacuum_drop_tee.test.ts` (each
+case RUN before and after; with the rule removed, the two drop cases fail and the kept tee
+passes). The size baseline is recorded in its own commit, after this one (precedent 41b90441c).
+**Next:** local-cse (zig-debug #23), then constraint-analysis, then the simplify-locals shapes.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

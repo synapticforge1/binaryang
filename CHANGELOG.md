@@ -4,6 +4,10 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--vacuum` (and every `-O` level, which runs it) turns a dropped
+  `local.tee` into a `local.set`**, as upstream's Vacuum does: one byte less each, and the
+  passes after it see a plain set. `-Oz` output is smaller on real compiler output (the six
+  benchmark modules −27 bytes; the 421 corpus modules −16); `-O2` unchanged there.
 - **Output change. Fixed: the optimizer could change what a GC module computes.** Its control-flow graph had no
   edge for `br_on_null`, `br_on_non_null`, `br_on_cast` or `br_on_cast_fail`, so a local set
   before one of them and read only where it branches to looked dead from that set:

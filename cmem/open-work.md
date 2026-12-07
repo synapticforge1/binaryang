@@ -88,7 +88,7 @@ bind — the plan from here is item 60 ("The gated optimizer, then the nesting l
     - **B. Option 1 where optimal.** (B1) ✅ 1271c3df7 (not pushed): RemoveUnusedBrs' label set is a
       shared chain (was copied per level): 4,000 nested `if` 482 → 35 MB, 2,000 89 → 9 MB; in the
       test clone fmt, lint, types, twins and the pass tests hold (873; the one failure is memory64
-      off in a bare `bun test`, testing.md); the full gate still to run. Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
+      off in a bare `bun test`, testing.md); the full gate 32 / 32 on win-x64 (2026-12-07). Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
       4,000). (B2) the three recursive paths the shapes found: constant expressions in
       `wasm-objdump` (1,264, Node 22) and the validator (2,272), `i64.add128` in the optimizer
       (3,200) — make them iterative (stages 1–4's method). (B3) each pass from A1 whose fix is
@@ -155,12 +155,12 @@ bind — the plan from here is item 60 ("The gated optimizer, then the nesting l
     the targets are now **output size and output run speed** ("The goal is smaller file and
     faster run"; optimizer time is not one). Step 16, the new SSANoMerge: six 139,857 (+0.57%),
     corpus 811,071 (+0.13%), run speed unchanged (scratch `gap/speed.ts`, V8 and
-    JavaScriptCore). **Next** (`gap/passrank19.log`): simplify-locals-nostructure 135,
-    simplify-locals 117, remove-unused-brs 109, vacuum 63. **Paused** there (owner: "update the
-project memory files, then pause until later today"); resume by attributing
-simplify-locals-nostructure per function (`passfn.ts <module> simplify-locals-nostructure`),
-after re-deriving the six (138,410 since the 2026-10-26 rebuild of the modules, item 44; 139,857
-before it) and corpus (811,071).
+    JavaScriptCore). **Resumed 2026-12-07** (owner: before item 60, on its own branch
+    `opt/below-upstream` from `fix/defects-gaps`, merged after 4.3.0): the scripts committed
+    as `scripts/gap/`; the first ranking on the rebuilt six puts local-cse (435) and
+    constraint-analysis (245) first ([optimizer.md](optimizer.md) § "Resumed 2026-12-07").
+    **Step 17:** Vacuum's drop of a tee is a set — six -Oz 138,383 (+0.554%), corpus 810,790
+    (+0.099%). **Next:** local-cse (zig-debug #23), then constraint-analysis.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

@@ -20,6 +20,14 @@
   runtime and browser, under a 64 MB memory budget. README: the interpreter's call depth no longer drops with nested blocks
   (2026-12-06). No release-note line until the limit itself rises.
 
+**Unreleased (branch `opt/below-upstream`, from `fix/defects-gaps` 2026-12-07; merged AFTER
+4.3.0, so at that merge its CHANGELOG line moves under the new § Unreleased, not § 4.3.0):**
+- **Behaviour, output change (open-work 31 step 17):** Vacuum turns `drop(local.tee)` into
+  `local.set` (upstream's `visitDrop`); six -Oz −27, corpus -Oz −16, -O2 unchanged, run speed
+  unchanged (`vacuum_drop_tee.test.ts`).
+- **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
+  emit, speed, fnwat); `opt-size.ts` exports its feature list.
+
 **Shipped in 4.2.0** (CHANGELOG § 4.2.0; kept here until the next release): the fixes batch,
 reviewed in 11 rounds (the last with no items), gated on win-x64 and linux-x64. The API surface
 gained `ExprVisitor`'s `dispatchNode`, `level` and `visitList` (`./ir`, hence the minor); what a
