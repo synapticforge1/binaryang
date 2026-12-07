@@ -202,7 +202,9 @@ stdout byte-identical, their four WAT dumps identical, and `headtohead_bench`'s 
 columns identical (timing columns vary run to run); a planted wrong expectation fails the step
 (22 / 1, exit 1). Found on the way: `interop/binaryen-js.ts` claimed `npm:binaryen` "works under
 Deno and Bun without setup" (false for Bun; its default is `binaryen` now), and the scripts'
-`_diffs/` output was never gitignored. **Option, not taken:** `@deno/doc` (deno_doc as WASM, JSR,
-0.210.0) would answer `deno doc` with no Deno binary at all, but its JSON is the library's, not
-the CLI's, and every `api-surface.json` hash would have to be shown unchanged first.
+`_diffs/` output was never gitignored. **Option, not taken — DROPPED 2026-12-07 (owner,
+closing open-work 51):** `@deno/doc` (deno_doc as WASM, JSR, 0.210.0) would answer `deno doc`
+with no Deno binary at all, but its JSON is the library's, not the CLI's, and every
+`api-surface.json` hash would have to be shown unchanged first; `bun x deno` already needs no
+installed Deno, and `deno publish` keeps Deno in the release either way.
 

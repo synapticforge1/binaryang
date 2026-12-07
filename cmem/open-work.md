@@ -52,19 +52,9 @@ bind — the plan from here is item 60 ("The gated optimizer, then the nesting l
 
 ## Defects and gaps — the owner's first
 
-51. **The last Deno uses on this machine** (owner, 2026-10-28: "migrating everything to bun").
-    Done the same day ([bun-migration.md](bun-migration.md) § "B8"): the publish dry runs,
-    `deno doc` (api-surface, the `./ir` test) and the smoke's Deno leg run Deno from npm
-    (`bun x deno@2.9.6`), proved with Deno off the PATH; and the `comparison` suite PORTED to
-    `node:test` and Bun, no Deno at all (same 24 names and results, scripts' output identical).
-    Then (owner: "fix the four files. yes the CI should use npm's deno leg"): the pin is ONE
-    constant, `scripts/deno.ts` (`DENO`, `denoCommand`; run as a launcher from command lines), and
-    `tests/wabt-ts/scripts/deno_pin.test.ts` refuses a `deno@<version>` anywhere else (a planted
-    copy failed it); CI installs no Deno — the gates job's `setup-deno` is gone, and the runtimes
-    matrix's Deno leg runs `bun scripts/deno.ts run -A` (cli-smoke itself on Deno, the same hash).
-    publish.yml keeps `setup-deno`: its `deno publish` runs directly, for provenance. **Open,
-    option only:** `@deno/doc` (WASM) for `deno doc` with no Deno binary, only if every surface hash
-    holds.
+None open. (51, the last Deno uses on this machine, CLOSED 2026-12-07 with its `@deno/doc`
+option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md) § "Closed
+2026-12-07".)
 
 ## Optimizer and IR
 
