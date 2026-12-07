@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-07, on mac-arm64: nesting — 55 shapes, a 64 MB budget, run 3 running
+Updated: 2026-12-07, on mac-arm64: nesting paused and scoped (open-work 60); runs stopped
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -33,8 +33,8 @@ Updated: 2026-12-07, on mac-arm64: nesting — 55 shapes, a 64 MB budget, run 3 
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Nesting (owner 2026-12-06: "finish"; 12-07: all 55 shapes, 64 MB budget): run 3 on the
-   runtimes in progress, browsers after; three recursive paths found (open-work); limit after
+2. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
+   where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 3. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)
 
 ## Pushed

@@ -40,17 +40,9 @@ progress; lowest so far `wasm2wat` nested `if`, 9,344 on V8 — [hardening.md](h
 the browsers (Chromium, Chrome, Firefox, WebKit) follow. ⚠️ **Before the number is set, the owner
 sees the time finding:** the optimizer on nested calls takes over 120 s at ~7,000 levels (Bun,
 Deno) and over 20 minutes at 32,768 (Node), so a limit near 7,000 lets a module hold -O2 for
-minutes; the owner chooses the 0.75 rule as agreed or a lower limit that keeps that out of reach. **2026-12-07:** the owner asked for every shape not yet tested (47 more, 55 in all, and a
-`fold` stage) and, after run 2 reached 15 GB, a **64 MB memory budget** per stage (half a
-Cloudflare Worker's 128 MB); the figure for the 0.75 rule is now the lowest under stack, time AND
-that budget (hardening.md § "Memory: the 64 MB budget"). Run 3 on the runtimes is in progress;
-the browsers follow, stack only. Found on the way, still recursive: constant expressions in
-`wasm-objdump` (1,264 on Node 22) and the validator (2,272), and `i64.add128` in the optimizer
-(3,200) — making them iterative is the owner's call before the limit is set. Later, from the same
-discussion (owner agreed the direction 2026-12-07): stage memory bounded by counted work, the same
-on every machine (as the "Limits on untrusted input" rows); an explicit option to raise the
-limits on a large host; host detection (`--self-check`, failure messages) for ADVICE only, never
-to change what is accepted.
+minutes; the owner chooses the 0.75 rule as agreed or a lower limit that keeps that out of reach. **2026-12-07:** every shape not yet tested probed (47 more, 55 in all, and a `fold` stage); a
+64 MB memory budget per stage (half a Cloudflare Worker's 128 MB); memory and time, not stack,
+bind — the plan from here is item 60 ("The gated optimizer, then the nesting limit"), paused.
 
 § The dated State paragraphs and the security-review rounds 1–4 (2026-10-23 to 2026-11-18): moved to [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md)
 
@@ -75,6 +67,58 @@ to change what is accepted.
     holds.
 
 ## Optimizer and IR
+
+60. ◐ **The gated optimizer, then the nesting limit (owner, 2026-12-07: "a gated solution … option 1
+    where optimal and option 2 where necessary"; scoped and PAUSED the same day: "we will pick it
+    back up later").** The probes found that memory and time, not stack, bound deep modules, and
+    that the cost sits in a few superlinear passes (hardening.md § "Where -O's memory and time
+    go"). **Option 1:** make a costly pass linear where the fix is local and the output stays the
+    same. **Option 2, a gate:** a pass marked costly is skipped on any function nested deeper than
+    a fixed depth: deterministic (the same output on every machine), and only hostile or
+    pathological functions are optimized less. Tools, all in `scripts/nesting/`: `passes.ts`
+    (each pass alone on its own snapshot: MB grown, ms), `capacity.ts` (`--budget-mb=64`),
+    `check-shapes.ts` (run it before a long probe), `size-memory.ts`; logs of runs 1–3 in
+    `cmem/local/nesting-runs/` (private). In order:
+    - **A. Evidence.** (A1) `passes.ts` over every `-O` level (1, 2, 3, s, z) × the 55 shapes ×
+      500 / 1,000 / 2,000 levels on Node 24, Bun for comparison: the list of passes whose memory
+      or time grows ~4× per doubling. Known so far: RemoveUnusedBrs (fixed, B1), SimplifyLocals
+      (time, nested calls), PrecomputePropagate (memory, nested calls), LocalCSE (time, SIMD;
+      small). (A2) `size-memory.ts` on real modules (`benches/browser-opt/modules`, the corpus):
+      memory by input size for the README (below).
+    - **B. Option 1 where optimal.** (B1) ✅ in the working tree, NOT committed: RemoveUnusedBrs'
+      label set is a shared chain (was copied per level): 4,000 nested `if` 482 → 35 MB, 2,000
+      89 → 9 MB; its 79 tests pass, twins regenerated and checked; the full gate in the test
+      clone first, then commit. Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
+      4,000). (B2) the three recursive paths the shapes found: constant expressions in
+      `wasm-objdump` (1,264, Node 22) and the validator (2,272), `i64.add128` in the optimizer
+      (3,200) — make them iterative (stages 1–4's method). (B3) each pass from A1 whose fix is
+      local.
+    - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
+      measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
+      a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted
+      input"); tests: a function at the gate is optimized, one level past it is left by the gated
+      passes, output below the gate unchanged (gate, size ratchet). (C2) candidates:
+      SimplifyLocals — each `local.set` takes `deepEffects` of its value and walks it again
+      (`simplify-locals.ts:280-288`), so the sets inlining makes of nested calls cost depth²
+      (1.4 s a run at 2,000; caching effects would make it depth² MEMORY instead; upstream
+      analyses each sinkable the same way); PrecomputePropagate (51 → 134 MB at 1,000 → 2,000).
+      (C3) `GATE_DEPTH` from A1: every pass that still runs stays within the 64 MB budget and well
+      under 120 s — the OWNER chooses it, with the figures.
+    - **D. Re-measure, then the limit.** (D1) Bun's memory reading (peak process memory counts
+      uncollected garbage: -O2 `simdload` at 256 Bun +109 MB vs Node +24 MB) — try `bun --smol`,
+      JSC's `forceRAMSize` (`BUN_JSC_`), `bun:jsc` heap figures after a full collection; and
+      `capacity.ts` must bisect BELOW 256 when its first probe fails (it reports `<256`). (D2)
+      `capacity.ts --budget-mb=64` on all five runtimes (three probes at a time), then
+      `browsers.ts` stack only, one browser at a time, Chromium's heap capped at 1 GB (not yet
+      built: the flag and skipping figures already measured). (D3) the limit by the 0.75 rule on
+      the lowest of stack, memory and time → the owner; `MAX_NESTING_DEPTH`,
+      `LOWEST_MEASURED_CAPACITY` and the README in one commit.
+    - **Later, agreed in direction (2026-12-07):** memory by INPUT SIZE is a separate limit no
+      nesting work changes (Node 24: 167 KB → -O2 peak +175–182 MB; 614 KB → +522 MB; so a 128 MB
+      Worker optimizes only modules under ~60–75 KB) — a README row, then profiling the IR's
+      ~250 bytes per input byte; an explicit option to raise the limits on a large host; host
+      detection (`--self-check`, failure messages) for advice only, never to change what is
+      accepted.
 
 31. ◐ **Below upstream: work the optimizer.md list with no threshold** (owner, 2026-10-15: "lets
     close out the optimizer.md items", then "Work the list to a target, but remove the 2% limit.

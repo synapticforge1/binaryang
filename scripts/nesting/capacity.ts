@@ -23,16 +23,11 @@
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { cpSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { tmpdir } from 'node:os';
-import { join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
-import { denoCommand } from '../deno.ts';
-import { nodeCommand } from '../v8.ts';
+import { command, liftedCopy } from './runtimes.ts';
 import { MEMORY_WORDS, notMeasurable, SHAPES } from './stages.ts';
 
-const REPO = fileURLToPath(new URL('../../', import.meta.url));
 const PROBE = fileURLToPath(new URL('./probe.ts', import.meta.url));
 const ALL_STAGES = [
   'wat2wasm',
@@ -76,21 +71,6 @@ const WATCHDOG_MB = 1024;
 
 /** V8's young generation kept small, so the old-space cap is most of the heap. */
 const SEMI_SPACE_MB = 4;
-
-function command(runtime: string, args: string[], v8Flags: string[]): [string, string[]] {
-  if (runtime === 'bun') return ['bun', args];
-  if (runtime === 'deno') {
-    return denoCommand([
-      'run',
-      '-A',
-      ...(v8Flags.length > 0 ? [`--v8-flags=${v8Flags.join(',')}`] : []),
-      ...args,
-    ]);
-  }
-  const major = Number(runtime.replace(/^node/, ''));
-  if (!Number.isInteger(major)) throw new Error(`unknown runtime ${runtime}`);
-  return nodeCommand(major, v8Flags, args[0]!, args.slice(1));
-}
 
 /** Every running probe's process group, for the watchdog. */
 const running = new Map<number, () => void>();
@@ -225,23 +205,14 @@ async function capacity(runtime: string, root: string, stage: string, shape: str
 }
 
 if (import.meta.main) {
-  const root = mkdtempSync(join(tmpdir(), 'binaryang-nesting-'));
-  const cleanup = () => rmSync(root, { recursive: true, force: true });
+  const copy = liftedCopy();
+  const root = copy.root;
+  const cleanup = copy.remove;
   process.on('SIGINT', () => {
     cleanup();
     process.exit(130);
   });
   try {
-    cpSync(join(REPO, 'src'), join(root, 'src'), { recursive: true });
-    const nesting = join(root, 'src', 'ir', 'nesting.ts');
-    const text = readFileSync(nesting, 'utf8');
-    const lifted = text.replace(
-      'export const MAX_NESTING_DEPTH = 256;',
-      'export const MAX_NESTING_DEPTH = 100_000_000;',
-    );
-    if (lifted === text) throw new Error('nesting.ts: MAX_NESTING_DEPTH is not where it was');
-    writeFileSync(nesting, lifted);
-
     const jobs = runtimes.flatMap((r) =>
       stages.flatMap((s) =>
         shapes.filter((h) => notMeasurable(s, h) === undefined).map((h) => [r, s, h])

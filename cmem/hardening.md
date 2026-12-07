@@ -264,7 +264,34 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   Node 24 / Deno / Bun: -O2 nested `if` 1,664 / 1,632 / 664, `read` chain 46,080 / 43,008 /
   31,744 — every one bound by memory, so **memory, not stack, may set the limit** (-O2 on nested
   `if` grows 27 MB at 256 levels, 255–509 MB at 2,000). Run 3 (all runtimes, 55 shapes × 16
-  stages, budget 64) started 2026-12-07; the browsers follow, stack only, one at a time.
+  stages, budget 64) started 2026-12-07 07:27; the browsers follow, stack only, one at a time.
+  **Run 3, Bun done (775 figures, 769 bound by memory, 2 by stack):** -O2+ on the six SIMD shapes
+  and `table.get` report `<256` — over 64 MB below the CURRENT limit. ⚠️ **That is Bun's
+  measurement, not the stage:** at 256, -O2 `simdload` grows Bun's process 109 MB but Node 24's
+  24 MB, and under the V8 cap (baseline 19 + 64) the stage passes, growing 9 MB; `table.get` 74
+  vs 29 MB. Peak process memory counts what JavaScriptCore has not collected yet, so Bun's figures
+  measure its collector's laziness. **Before Bun's figures count:** a better Bun reading (e.g.
+  `bun --smol`, JSC's `forceRAMSize` through `BUN_JSC_`, or `bun:jsc` heap figures after a full
+  collection), and the search must bisect BELOW 256 when its first probe fails (it reports
+  `<256` and stops). V8 runtimes in progress; peak probe memory on this machine ~60 MB.
+- **Run 3 stopped (owner, 2026-12-07, to scope the gated optimizer — open-work 60):** Bun
+  complete (862 figures, judged on peak process memory: not yet usable), Node 22 at 483 of 862,
+  Node 24 / 26 and Deno not started. Logs of runs 1–3: `cmem/local/nesting-runs/` (private).
+- **Where -O's memory and time go (mac-arm64, Node 24, 2026-12-07; `scripts/nesting/passes.ts`:
+  each pass alone on a snapshot taken just before it in the -O2 pipeline).** Every pass but a few
+  grows ≤ 12 MB at 2,000 levels. The few, each superlinear (~4× per doubling):
+  **RemoveUnusedBrs** on nested `if` — 14 / 28 / 89 / 482 MB at 500 / 1,000 / 2,000 / 4,000: the
+  flowing-branch rewrite copied its label `Set` at every void `block` / `if` (n²/2 entries); a
+  shared chain (`Reach`, one link a level) brings it to 9 MB at 2,000 and 35 MB at 4,000 (in the
+  working tree, open-work 60 B1); its time stays superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
+  4,000). **SimplifyLocals** on nested calls — 88 / 350 / 1,370 ms a run at 500 / 1,000 / 2,000,
+  three runs at -O2: inlining turns each call into a `local.set` of the call below, and each set
+  takes `deepEffects` of its value and walks it again (`simplify-locals.ts:280-288`); the CPU
+  profile is walk and effects functions. **PrecomputePropagate** on nested calls — one run 16 /
+  51 / 134 MB. **LocalCSE** on SIMD — ~170 ms a run at 1,000, 13 MB (not a problem). Bun's
+  `<256` on -O2 SIMD is its collector, not the passes (Node at 256: +24 MB; capped V8: passes).
+  **By input size, not depth** (`size-memory.ts`, Node 24): zlib.wasm 167 KB → IR 30 MB, -O2 peak
+  +175–182 MB; libwabt.wasm 614 KB → IR 155 MB, peak +522 MB (~250 bytes of IR per input byte).
 - **Interpreter calls vs blocks (mac-arm64, 2026-12-06):** recursion inside 0, 100 or 240 nested
   blocks ends at the same depth — on Node 22 143–155 calls, on Node 24 162–177 (a `Stop`, as
   designed), on Bun all 990 run. Since stage 2 only calls spend the host's stack; README's
