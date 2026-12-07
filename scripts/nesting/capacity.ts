@@ -71,7 +71,11 @@ function probe(runtime: string, root: string, stage: string, shape: string, dept
     // `fnm exec`, and killing fnm alone left `node` running, holding the pipe, for 20 minutes and
     // more (mac-arm64, 2026-12-06: nested calls at -O2+). Windows: `taskkill /T` ends the tree.
     const windows = process.platform === 'win32';
-    const p = spawn(cmd, argv, { cwd: root, stdio: ['ignore', 'pipe', 'pipe'], detached: !windows });
+    const p = spawn(cmd, argv, {
+      cwd: root,
+      stdio: ['ignore', 'pipe', 'pipe'],
+      detached: !windows,
+    });
     let out = '';
     let err = '';
     let timedOut = false;
