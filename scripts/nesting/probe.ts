@@ -64,7 +64,10 @@ if (import.meta.main) {
     const v = verdict(() => runStage(lib, stage, shape, Number(depthText)));
     // The process's peak, less what it held before the stage: an over-estimate when the peak was
     // reached while loading, so a budget judged on it errs on the safe side.
-    const grew = Math.max(0, Math.round((process.resourceUsage().maxRSS * 1024 - before) / 2 ** 20));
+    const grew = Math.max(
+      0,
+      Math.round((process.resourceUsage().maxRSS * 1024 - before) / 2 ** 20),
+    );
     console.log(`grew ${grew}`);
     const budget = Number(process.env['NESTING_BUDGET_MB'] ?? 0);
     // Bun: judged on that peak. V8: its heap is capped (capacity.ts), so the engine judges.

@@ -131,7 +131,9 @@ if (import.meta.main) {
     });
     await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
     const port = (server.address() as AddressInfo).port;
-    const jobs = stages.flatMap((s) => shapes.filter((h) => notMeasurable(s, h) === undefined).map((h) => [s, h]));
+    const jobs = stages.flatMap((s) =>
+      shapes.filter((h) => notMeasurable(s, h) === undefined).map((h) => [s, h])
+    );
     const specs = selectSpecs(browserSpecs(), arg('only'));
     for (const s of specs.filter((x) => x.missing)) {
       console.log(`- ${s.name}: not run, ${s.missing}`);

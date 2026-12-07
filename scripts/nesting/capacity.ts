@@ -39,7 +39,7 @@ const ALL_STAGES = [
   'read',
   'validate',
   'wasm2wat',
-    'fold',
+  'fold',
   'write',
   'interp',
   'opt',
@@ -120,7 +120,9 @@ function probe(
   depth: number | 'baseline',
   heapMb?: number,
 ) {
-  const v8Flags = runtime === 'bun' ? [] : depth === 'baseline'
+  const v8Flags = runtime === 'bun'
+    ? []
+    : depth === 'baseline'
     ? ['--expose-gc']
     : heapMb !== undefined
     ? [`--max-old-space-size=${heapMb}`, `--max-semi-space-size=${SEMI_SPACE_MB}`]
@@ -159,12 +161,18 @@ function probe(
     p.on('close', () => {
       clearTimeout(timer);
       if (p.pid !== undefined) running.delete(p.pid);
-      if (killed === 'time') return resolve(`error timeout: over ${PROBE_MS / 1000} s (time, not stack)`);
+      if (killed === 'time') {
+        return resolve(`error timeout: over ${PROBE_MS / 1000} s (time, not stack)`);
+      }
       if (killed === 'watchdog') return resolve(`memory over ${WATCHDOG_MB} MB (the watchdog)`);
       const last = out.trim().split('\n').pop();
       if (last) return resolve(last);
       // V8 past its heap cap ends the process with a fatal line on stderr, no verdict.
-      if (MEMORY_WORDS.test(err)) return resolve(`memory ${err.trim().split('\n').find((l) => MEMORY_WORDS.test(l))!.slice(0, 120)}`);
+      if (MEMORY_WORDS.test(err)) {
+        return resolve(
+          `memory ${err.trim().split('\n').find((l) => MEMORY_WORDS.test(l))!.slice(0, 120)}`,
+        );
+      }
       resolve(`error no output: ${err.trim().slice(0, 120)}`);
     });
   });
@@ -193,8 +201,13 @@ async function capacity(runtime: string, root: string, stage: string, shape: str
     }
   }
   const why = () => {
-    const kind = cause.startsWith('deep') ? 'stack' : cause.startsWith('memory') ? 'memory'
-      : /timeout/.test(cause) ? 'time' : 'error';
+    const kind = cause.startsWith('deep')
+      ? 'stack'
+      : cause.startsWith('memory')
+      ? 'memory'
+      : /timeout/.test(cause)
+      ? 'time'
+      : 'error';
     return `${kind}: ${cause.slice(0, 100)}`;
   };
   if (hi === 0) return `>=${lo}`;
@@ -229,11 +242,17 @@ if (import.meta.main) {
     if (lifted === text) throw new Error('nesting.ts: MAX_NESTING_DEPTH is not where it was');
     writeFileSync(nesting, lifted);
 
-    const jobs = runtimes.flatMap((r) => stages.flatMap((s) => shapes.filter((h) => notMeasurable(s, h) === undefined).map((h) => [r, s, h])));
+    const jobs = runtimes.flatMap((r) =>
+      stages.flatMap((s) =>
+        shapes.filter((h) => notMeasurable(s, h) === undefined).map((h) => [r, s, h])
+      )
+    );
     let next = 0;
     const lines: string[] = [];
     console.log(
-      `budget ${BUDGET_MB > 0 ? `${BUDGET_MB} MB` : 'none'}, ${WORKERS} probes at once, watchdog ${WATCHDOG_MB} MB`,
+      `budget ${
+        BUDGET_MB > 0 ? `${BUDGET_MB} MB` : 'none'
+      }, ${WORKERS} probes at once, watchdog ${WATCHDOG_MB} MB`,
     );
     const dog = watchdog();
     await Promise.all(

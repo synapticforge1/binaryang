@@ -21,8 +21,20 @@
 interface Shape {
   nodes: number;
   want: (n: number) => number;
-  bin: { pre?: number[]; open?: number[]; seed: number[] | ((n: number) => number[]); close?: number[]; post?: number[] };
-  text: { pre?: string; open?: string; seed: string | ((n: number) => string); close?: string; post?: string };
+  bin: {
+    pre?: number[];
+    open?: number[];
+    seed: number[] | ((n: number) => number[]);
+    close?: number[];
+    post?: number[];
+  };
+  text: {
+    pre?: string;
+    open?: string;
+    seed: string | ((n: number) => string);
+    close?: string;
+    post?: string;
+  };
   /** The chain is a global's initializer, `f` reads it: `[global type bytes, f's body bytes, f's body text, global type text]`. */
   global?: [number[], number[], string, string];
   /** Uses the GC types (3–6): declared only then, since `wasm-bundle` refuses a module with any. */
@@ -84,7 +96,16 @@ export const MORE: Record<string, Shape> = {
     want: () => 0,
     bin: {
       open: [0x02, 0x40],
-      seed: (n) => [0x41, 0x00, 0x0e, ...leb(n), ...Array.from({ length: n }, (_, i) => leb(i)).flat(), 0x00],
+      seed: (
+        n,
+      ) => [
+        0x41,
+        0x00,
+        0x0e,
+        ...leb(n),
+        ...Array.from({ length: n }, (_, i) => leb(i)).flat(),
+        0x00,
+      ],
       close: [0x0b],
       post: I0,
     },
@@ -100,7 +121,13 @@ export const MORE: Record<string, Shape> = {
     nodes: 1,
     want: () => 0,
     bin: { pre: [0x02, 0x7f], seed: I0, close: [0x41, 0x00, 0x0d, 0x00], post: [0x0b] },
-    text: { pre: '(block (result i32) ', open: '(br_if 0 ', seed: '(i32.const 0)', close: ' (i32.const 0))', post: ')' },
+    text: {
+      pre: '(block (result i32) ',
+      open: '(br_if 0 ',
+      seed: '(i32.const 0)',
+      close: ' (i32.const 0))',
+      post: ')',
+    },
   },
   bron: {
     nodes: 1,
@@ -131,13 +158,25 @@ export const MORE: Record<string, Shape> = {
     nodes: 1,
     want: () => 0,
     bin: { seed: I0, close: [0x40, 0x00], post: MASK.bin },
-    text: { pre: MASK.pre, open: '(memory.grow ', seed: '(i32.const 0)', close: ')', post: MASK.post },
+    text: {
+      pre: MASK.pre,
+      open: '(memory.grow ',
+      seed: '(i32.const 0)',
+      close: ')',
+      post: MASK.post,
+    },
   },
   tablegrow: {
     nodes: 1,
     want: () => 0,
     bin: { open: [0xd0, 0x70], seed: I0, close: [0xfc, 0x0f, 0x00], post: MASK.bin },
-    text: { pre: MASK.pre, open: '(table.grow 0 (ref.null func) ', seed: '(i32.const 0)', close: ')', post: MASK.post },
+    text: {
+      pre: MASK.pre,
+      open: '(table.grow 0 (ref.null func) ',
+      seed: '(i32.const 0)',
+      close: ')',
+      post: MASK.post,
+    },
   },
   tableget: {
     nodes: 2,
@@ -171,7 +210,11 @@ export const MORE: Record<string, Shape> = {
     nodes: 1,
     want: () => 0,
     bin: { seed: I0, close: [0x41, 0x00, 0x41, 0x00, 0xfe, 0x48, 0x02, 0x00] },
-    text: { open: '(i32.atomic.rmw.cmpxchg ', seed: '(i32.const 0)', close: ' (i32.const 0) (i32.const 0))' },
+    text: {
+      open: '(i32.atomic.rmw.cmpxchg ',
+      seed: '(i32.const 0)',
+      close: ' (i32.const 0) (i32.const 0))',
+    },
   },
   atomicload: {
     shared: true,
@@ -192,7 +235,11 @@ export const MORE: Record<string, Shape> = {
     nodes: 1,
     want: () => 1, // "not-equal": the memory holds 0, the expected value is 1
     bin: { open: I0, seed: [0x41, 0x01], close: [0x42, 0x00, 0xfe, 0x01, 0x02, 0x00] },
-    text: { open: '(memory.atomic.wait32 (i32.const 0) ', seed: '(i32.const 1)', close: ' (i64.const 0))' },
+    text: {
+      open: '(memory.atomic.wait32 (i32.const 0) ',
+      seed: '(i32.const 1)',
+      close: ' (i64.const 0))',
+    },
   },
   // SIMD.
   simdextract: {
@@ -259,7 +306,11 @@ export const MORE: Record<string, Shape> = {
   add128: {
     nodes: 1,
     want: () => 0,
-    bin: { seed: [0x42, 0x00, 0x42, 0x00], close: [0x42, 0x00, 0x42, 0x00, 0xfc, 0x13], post: [0x1a, 0xa7] },
+    bin: {
+      seed: [0x42, 0x00, 0x42, 0x00],
+      close: [0x42, 0x00, 0x42, 0x00, 0xfc, 0x13],
+      post: [0x1a, 0xa7],
+    },
     text: {
       seed: 'i64.const 0 i64.const 0 ',
       close: 'i64.const 0 i64.const 0 i64.add128 ',
@@ -272,34 +323,62 @@ export const MORE: Record<string, Shape> = {
     nodes: 1,
     want: () => 0,
     bin: { seed: [0xd0, 0x03], close: [0xfb, 0x00, 0x03], post: [IS_NULL] },
-    text: { pre: '(ref.is_null ', open: '(struct.new $s ', seed: '(ref.null $s)', close: ')', post: ')' },
+    text: {
+      pre: '(ref.is_null ',
+      open: '(struct.new $s ',
+      seed: '(ref.null $s)',
+      close: ')',
+      post: ')',
+    },
   },
   structget: {
     gc: true,
     nodes: 2,
     want: () => 1,
     bin: { seed: [0xd0, 0x03], close: [0xfb, 0x00, 0x03, 0xfb, 0x02, 0x03, 0x00], post: [IS_NULL] },
-    text: { pre: '(ref.is_null ', open: '(struct.get $s 0 (struct.new $s ', seed: '(ref.null $s)', close: '))', post: ')' },
+    text: {
+      pre: '(ref.is_null ',
+      open: '(struct.get $s 0 (struct.new $s ',
+      seed: '(ref.null $s)',
+      close: '))',
+      post: ')',
+    },
   },
   arraynew: {
     gc: true,
     nodes: 1,
     want: () => 0,
     bin: { seed: [0xd0, 0x04], close: [0x41, 0x01, 0xfb, 0x06, 0x04], post: [IS_NULL] },
-    text: { pre: '(ref.is_null ', open: '(array.new $a ', seed: '(ref.null $a)', close: ' (i32.const 1))', post: ')' },
+    text: {
+      pre: '(ref.is_null ',
+      open: '(array.new $a ',
+      seed: '(ref.null $a)',
+      close: ' (i32.const 1))',
+      post: ')',
+    },
   },
   arraynewfixed: {
     gc: true,
     nodes: 1,
     want: () => 0,
     bin: { seed: [0xd0, 0x04], close: [0xfb, 0x08, 0x04, 0x01], post: [IS_NULL] },
-    text: { pre: '(ref.is_null ', open: '(array.new_fixed $a 1 ', seed: '(ref.null $a)', close: ')', post: ')' },
+    text: {
+      pre: '(ref.is_null ',
+      open: '(array.new_fixed $a 1 ',
+      seed: '(ref.null $a)',
+      close: ')',
+      post: ')',
+    },
   },
   arrayget: {
     gc: true,
     nodes: 2,
     want: () => 1,
-    bin: { seed: [0xd0, 0x04], close: [0xfb, 0x08, 0x04, 0x01, 0x41, 0x00, 0xfb, 0x0b, 0x04], post: [IS_NULL] },
+    bin: {
+      seed: [0xd0, 0x04],
+      close: [0xfb, 0x08, 0x04, 0x01, 0x41, 0x00, 0xfb, 0x0b, 0x04],
+      post: [IS_NULL],
+    },
     text: {
       pre: '(ref.is_null ',
       open: '(array.get $a (array.new_fixed $a 1 ',
@@ -320,20 +399,34 @@ export const MORE: Record<string, Shape> = {
     nodes: 2,
     want: () => 0,
     bin: { seed: I0, close: [0x41, 0x00, 0xfb, 0x09, 0x05, 0x00, 0xfb, 0x0f] },
-    text: { open: '(array.len (array.new_data $ai 0 ', seed: '(i32.const 0)', close: ' (i32.const 0)))' },
+    text: {
+      open: '(array.len (array.new_data $ai 0 ',
+      seed: '(i32.const 0)',
+      close: ' (i32.const 0)))',
+    },
   },
   arraynewelem: {
     gc: true,
     nodes: 2,
     want: () => 0,
     bin: { seed: I0, close: [0x41, 0x00, 0xfb, 0x0a, 0x06, 0x00, 0xfb, 0x0f] },
-    text: { open: '(array.len (array.new_elem $af 0 ', seed: '(i32.const 0)', close: ' (i32.const 0)))' },
+    text: {
+      open: '(array.len (array.new_elem $af 0 ',
+      seed: '(i32.const 0)',
+      close: ' (i32.const 0)))',
+    },
   },
   refas: {
     nodes: 1,
     want: () => 0,
     bin: { seed: I31_0, close: [0xd4], post: [IS_NULL] },
-    text: { pre: '(ref.is_null ', open: '(ref.as_non_null ', seed: '(ref.i31 (i32.const 0))', close: ')', post: ')' },
+    text: {
+      pre: '(ref.is_null ',
+      open: '(ref.as_non_null ',
+      seed: '(ref.i31 (i32.const 0))',
+      close: ')',
+      post: ')',
+    },
   },
   i31: {
     nodes: 2,
@@ -357,7 +450,13 @@ export const MORE: Record<string, Shape> = {
     nodes: 1,
     want: () => 0,
     bin: { seed: I31_0, close: [0xfb, 0x16, 0x6c], post: [IS_NULL] },
-    text: { pre: '(ref.is_null ', open: '(ref.cast (ref i31) ', seed: '(ref.i31 (i32.const 0))', close: ')', post: ')' },
+    text: {
+      pre: '(ref.is_null ',
+      open: '(ref.cast (ref i31) ',
+      seed: '(ref.i31 (i32.const 0))',
+      close: ')',
+      post: ')',
+    },
   },
   reftest: {
     nodes: 2,
@@ -404,7 +503,12 @@ export const MORE: Record<string, Shape> = {
     want: () => 0,
     bin: { seed: [0xd0, 0x03], close: [0xfb, 0x00, 0x03] },
     text: { open: '(struct.new $s ', seed: '(ref.null $s)', close: ')' },
-    global: [[0x63, 0x03, 0x00], [0x23, 0x00, IS_NULL], '(ref.is_null (global.get 0))', '(ref null $s)'],
+    global: [
+      [0x63, 0x03, 0x00],
+      [0x23, 0x00, IS_NULL],
+      '(ref.is_null (global.get 0))',
+      '(ref null $s)',
+    ],
   },
 };
 
@@ -412,7 +516,10 @@ export const MORE: Record<string, Shape> = {
  * The flat-text shapes: the binary of a first-eight shape, the text written flat (no
  * parentheses), which the parser reads by another path than folded text.
  */
-export const FLAT: Record<string, { binaryOf: string; text: (n: number) => string; want: (n: number) => number }> = {
+export const FLAT: Record<
+  string,
+  { binaryOf: string; text: (n: number) => string; want: (n: number) => number }
+> = {
   flatchain: {
     binaryOf: 'chain',
     text: (n) => 'i32.const 0 ' + 'i32.const 1 i32.add '.repeat(n),
@@ -482,12 +589,15 @@ function chainBytes(s: Shape, n: number): number[] {
 function chainText(s: Shape, n: number): string {
   const t = s.text;
   return (t.pre ?? '') + (t.open ?? '').repeat(n) +
-    (typeof t.seed === 'function' ? t.seed(n) : t.seed) + (t.close ?? '').repeat(n) + (t.post ?? '');
+    (typeof t.seed === 'function' ? t.seed(n) : t.seed) + (t.close ?? '').repeat(n) +
+    (t.post ?? '');
 }
 
 export function moreText(name: string, n: number): string {
   const s = MORE[name]!;
-  return s.global ? moduleText(s, s.global[2], chainText(s, n)) : moduleText(s, chainText(s, n), '');
+  return s.global
+    ? moduleText(s, s.global[2], chainText(s, n))
+    : moduleText(s, chainText(s, n), '');
 }
 
 export function moreBinary(name: string, n: number): Uint8Array {

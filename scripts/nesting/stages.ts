@@ -154,7 +154,10 @@ const OPT_LEVELS: Record<string, [number, number]> = {
 
 /** What a stage needs of the library — loaded from a lifted copy of `src/`. */
 export interface Lib {
-  wat2wasm(text: string, o: { textForm: boolean; features: unknown }): WithErrors & { binary: Uint8Array };
+  wat2wasm(
+    text: string,
+    o: { textForm: boolean; features: unknown },
+  ): WithErrors & { binary: Uint8Array };
   readBinaryIr(b: Uint8Array, errors: unknown[], o: object): unknown;
   makeErrorList(): { message?: string }[];
   wasmValidate(b: Uint8Array, o: { features: unknown }): WithErrors;
