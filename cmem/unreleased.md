@@ -78,6 +78,10 @@
   ways out carry (`foldBranchValues`); a first-operand block is hoisted before its statement.
   Corpus -Oz 802,566 → 802,356 (−210; -O2 −230, -O3 −210, -Os −210), six unchanged
   (`code_folding_branch_values.test.ts`).
+- **Behaviour, output change (step 29):** Vacuum drops an empty `else`, inverts an empty
+  `then`, reduces an armless `if` to its condition, and removes a `drop` of any one
+  effect-free value (not a multi-value block's). Corpus -Oz 802,356 → 802,131 (−225), six -Oz
+  137,272 → 137,232, -O2 139,108 → 139,070; speed unchanged (`vacuum_upstream_rules.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

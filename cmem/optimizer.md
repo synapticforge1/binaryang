@@ -3,9 +3,9 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-08.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 28): corpus -Oz 802,356 bytes, −0.942%,
-BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,272 (−0.254%, below
-upstream's 137,621), -O2 139,108 (−2.62%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
+**Now (2026-12-08, branch `opt/below-upstream`, step 29): corpus -Oz 802,131 bytes, −0.970%,
+BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,232 (−0.283%, below
+upstream's 137,621), -O2 139,070 (−2.65%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 
@@ -210,18 +210,14 @@ known result kept as `(block (drop x) r)` cost +26 until the `if` hoist (−413)
 identical module moved 2.3%). Test:
 `optimize_instructions_upstream.test.ts`.
 
-**Step 25 (2026-12-08): what runs after inlining (divergence PC1).** inlining-optimizing's 866
-(13 modules) was mostly one inlined helper: `(i32.wrap_i64 (i64.shr_u (local.tee $l (i64.const
-C)) (i64.const 52)))` tested by an `if`; upstream's precompute alone took 73 of each module's
-~190 (it evaluates with local writes allowed). Ours now folds a value behind tees of constants,
-the writes kept first. Corpus -Oz → **803,854** (−582; -O3 −844); six byte-identical. Left: 486,
-upstream inlining callees our inliner refuses (a multi-value call's `pop`s as arguments; step
-21 measured that +837 at -O3). Test: `precompute_through_writes.test.ts`.
+**Step 25 (2026-12-08): after inlining (PC1).** inlining-optimizing's 866 was mostly an inlined
+`(i32.wrap_i64 (i64.shr_u (local.tee $l (i64.const C)) …))` under an `if`: Precompute now folds
+behind tees of constants, the writes kept. Corpus -Oz → **803,854** (−582). Left: 486, callees
+taking a multi-value call's `pop`s (+837 at -O3 in step 21). Test:
+`precompute_through_writes.test.ts`.
 
-**Step 26 (2026-12-08): unused imported functions.** The corpus re-rank (open-work 31) led with
-remove-unused-module-elements 830 in 23 modules: upstream removes an imported function nothing
-references (an unused WASI `proc_exit`), ours kept every import. Now gone at every level:
-corpus −666 each, six unchanged. Test: `remove_unused_imports.test.ts`.
+**Step 26 (2026-12-08): unused imported functions** (RUME 830, 23 modules; an unused WASI
+`proc_exit`): removed at every level, corpus −666. Test: `remove_unused_imports.test.ts`.
 
 **Step 27 (2026-12-08): LocalCSE into the `then` arm.** local-cse's 491 was 228 modules at 1
 byte: the allocator's `memory.size << 16` compared, then recomputed in the arm. Ours cleared
@@ -234,6 +230,12 @@ way out of a block carries (a `br $b (local.get 3)` and the fall-through's `loca
 the block made void. Wrapping an operand block cost +116 (our merge-blocks keeps the wrapper);
 hoisting a first operand before its statement: corpus -Oz → **802,356** (−210),
 six unchanged. Test: `code_folding_branch_values.test.ts`.
+
+**Step 29 (2026-12-08): Vacuum's empty arms and drops.** Of vacuum's 217, 152 modules were 1
+byte: an empty `else` (`0x05`) the printer hides. Also an empty `then` (inverted) and a
+dropped pure value. A `drop` of a multi-value block takes one value: such a block stays.
+Corpus -Oz → **802,131** (−225), six -Oz → **137,232**, -O2 → 139,070; speed unchanged. Test:
+`vacuum_upstream_rules.test.ts`.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

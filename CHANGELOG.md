@@ -71,6 +71,13 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   the same value (such as `(local.get $p)`) gives none, and the value follows it; a block that
   is a statement's first operand runs before that statement. The corpus's `-Oz` is 210 bytes
   smaller (`-O2` 230, `-O3` 210, `-Os` 210); the six benchmark modules are unchanged.
+- **Output change. `--vacuum` (and every `-O` level, which runs it) takes upstream binaryen's
+  empty-arm and drop rules**: an `if`'s empty `else` is not written (one byte, which the
+  printed text never showed); an empty `then` with an `else` becomes the `else` under the
+  inverted condition; an `if` with nothing in either arm is its condition, dropped only if it
+  has effects; and a dropped value that nothing needed (no trap, write or branch) goes. The
+  corpus's `-Oz` is 225 bytes smaller (`-O2` 225, `-O3` 224, `-Os` 225, `-O1` 8); the six
+  benchmark modules' `-Oz` 40 (`-O2` 38); run speed unchanged.
 - **Fix. `--remove-unused-brs` no longer turns an `if` into a `select` when its condition leaves
   a value for later code**: in stack code such as `call $two; if (result i32) … end; i32.add`
   (a two-value call whose first value the `i32.add` uses), the `select` took that value as an

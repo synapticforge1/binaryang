@@ -178,7 +178,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     **Step 27:** local-cse reuses the condition's values in the `then` arm (228 of its 242
     modules were the allocator's grow check) — corpus 802,566 (−0.916%), six -Oz 137,272
     (−0.254%). **Step 28:** code-folding writes a block's shared branch value once — corpus
-    802,356 (−0.942%). **Next:** vacuum (217), remove-unused-brs (205), reorder-locals (203).
+    802,356 (−0.942%). **Step 29:** vacuum's empty arms and drops — corpus 802,131 (−0.970%), six
+    -Oz 137,232 (−0.283%). **Next:** reorder-locals (221), remove-unused-brs (219).
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

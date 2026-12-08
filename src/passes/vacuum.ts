@@ -22,6 +22,11 @@
  * - `drop(local.get)` → `nop` (local reads have no side effects).
  * - `drop(global.get)` → `nop` (global reads have no side effects).
  * - `drop(local.tee $x v)` → `local.set $x v` (upstream's "a drop of a tee is a set").
+ * - `drop(v)` → `nop` for any single value `v` with no side effects: no trap, write, branch or
+ *   `pop` (open-work 31 step 29).
+ * - On a void `if` without parameters (step 29): an empty `else` goes; an empty `then` with an
+ *   `else` becomes `if (eqz c)` of the `else`; empty arms both leave `c`, dropped if it has
+ *   effects.
  *
  * Reference: `WebAssembly/binaryen/src/passes/Vacuum.cpp`
  *
@@ -32,12 +37,17 @@ import {
   blockParamsOf,
   type Expression,
   ExpressionKind,
+  makeDrop,
   makeLocalSet,
   makeNop,
+  makeUnary,
   neverFallsThrough,
+  typeOf,
+  UnaryOp,
 } from '../ir/expressions.ts';
 import type { WasmModule } from '../ir/module.ts';
 import { None, Unreachable } from '../ir/types.ts';
+import { deepEffects, hasSideEffects } from '../ir/effects.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { branchTargets, mapExpression, walkExpression } from '../ir/walk.ts';
 
@@ -96,6 +106,29 @@ function _vacuumNode(expr: Expression): Expression {
         : { ...expr, children: kept };
     }
 
+    // An empty `else` of an `if` with no results and no parameters is one byte (`0x05`) that does
+    // nothing: upstream's `visitIf` drops it. 🔧 Missing until open-work 31 step 29 — 152 corpus
+    // modules kept one (the printed text hides it).
+    // And the rest of its empty-arm rules: an empty `then` with an `else` runs the `else` as the
+    // `then` of the inverted condition (optimize-instructions then flips a comparison), and an
+    // `if` with nothing in either arm is its condition, dropped.
+    case ExpressionKind.If: {
+      if (expr.type !== None || blockParamsOf(expr) !== undefined) return expr;
+      const ifFalse = expr.ifFalse?.children.length === 0 ? null : expr.ifFalse;
+      if (expr.ifTrue.children.length === 0) {
+        if (ifFalse === null) {
+          return hasSideEffects(deepEffects(expr.condition)) ? makeDrop(expr.condition) : makeNop();
+        }
+        return {
+          ...expr,
+          condition: makeUnary(UnaryOp.EqzI32, expr.condition),
+          ifTrue: ifFalse,
+          ifFalse: null,
+        };
+      }
+      return ifFalse === expr.ifFalse ? expr : { ...expr, ifFalse };
+    }
+
     case ExpressionKind.Drop: {
       const inner = expr.value;
       if (inner.kind === ExpressionKind.Nop) return makeNop();
@@ -111,6 +144,15 @@ function _vacuumNode(expr: Expression): Expression {
       ) {
         return makeNop();
       }
+      // Any value computed for nothing, as upstream's `visitDrop` (step 29: a dropped `f64.lt`
+      // survived in two corpus modules). Not one that traps, writes, branches or holds a `pop`;
+      // and only one value: a `drop` of a multi-value block takes its top value alone.
+      const t = typeOf(inner);
+      if (
+        t !== None && t !== Unreachable && !Array.isArray(t) &&
+        blockParamsOf(inner) === undefined &&
+        !hasSideEffects(deepEffects(inner))
+      ) return makeNop();
       // A drop of a tee is a set, as upstream's `visitDrop`: one byte less where it stands, and
       // the passes after it see a plain set. 🔧 Missing until open-work 31 step 17: nine
       // survived the six's -Oz (six -Oz −27).
