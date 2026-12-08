@@ -49,6 +49,12 @@
   -O1 unchanged), six -Oz 138,057 → 137,988, -O2 139,851 → 139,780. Fixes an `if`→`select`
   whose condition left a value for later code (pre-existing, stack code only)
   (`remove_unused_brs_tables.test.ts`).
+- **Behaviour, output change (step 23, RB1 widened):** RemoveUnusedBrs: the block around a loop
+  whose exit `br_if` is partway down goes (`_leadingBrIfToIf`); `select` of any effect-free arms
+  and nested `if`s joined, within a slice of upstream's cost below -Oz; `(br $self v)` ending a
+  block; a one-entry `br_table` as a `br_if`; leading trims folding into an added constant.
+  Corpus -Oz 807,654 → 806,577 (−1,077; -O2 −1,081, -O3 −1,196, -Os −1,077), six -Oz
+  137,988 → 137,983, -O2 139,780 → 139,775; speed unchanged (V8, JSC).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

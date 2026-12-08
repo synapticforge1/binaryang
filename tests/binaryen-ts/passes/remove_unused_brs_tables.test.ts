@@ -12,6 +12,12 @@
 //   - `if c (then (br $l v))` is `drop (br_if $l v c)` when `v` has no effect.
 //   - `if c1 (then (br_if $l c2))` is `br_if $l (select c1 0 c2)` when `c2` has no effect.
 //
+// Step 23 adds: an `if` of any two arms without effect is a `select`, and an `if` holding only an
+// `if` is one `if` on a `select` (at -Oz always, below it within upstream's cost); a loop's exit
+// further down its body takes its block away; `(br $self v)` ending a block is `v`; a `br_table`
+// with one entry besides its default is a `br_if`; its leading defaults fold into an added
+// constant.
+//
 // Each case RUNS the module before and after the pass alone. The controls are a range too wide,
 // a repeated constant, a tested value that may trap, a multi-value call whose first value is used
 // outside the condition, and values or conditions with an effect.
@@ -28,10 +34,10 @@ import { allFeatures } from '../../../src/core/feature.ts';
 
 type Fn = (...a: number[]) => unknown;
 
-function rub(wat: string) {
+function rub(wat: string, options: { shrinkLevel?: 0 | 1 | 2 } = {}) {
   const before = wat2wasm(wat, { textForm: false, features: allFeatures() }).binary;
   const m = readForPasses(before);
-  new PassRunner(m, {}).add('RemoveUnusedBrs').run();
+  new PassRunner(m, options).add('RemoveUnusedBrs').run();
   const out = writeWasm(m);
   expect(wasmValidate(out, { features: allFeatures() }).errors.map((e) => e.message)).toEqual([]);
   return { before, after: out, text: wasm2wat(out).text };
@@ -234,6 +240,135 @@ describe('an `if` holding one branch', () => {
   it('not when the inner condition has an effect (control)', async () => {
     const { before, after, text } = rub(withBrIf('(call $side)'));
     expect(count(text, 'select')).toBe(0);
+    await same(before, after);
+  });
+});
+
+describe('step 23: wider selects and merged ifs', () => {
+  const pick = (a: string, b: string) =>
+    `(module ${G}
+      (func (export "f") (param i32) (result i32)
+        (if (result i32) (i32.gt_s (local.get 0) (i32.const 3))
+          (then ${a}) (else ${b}))))`;
+  const cheap = '(i32.add (local.get 0) (i32.const 1))';
+  const dear =
+    '(i32.mul (i32.mul (local.get 0) (local.get 0)) (i32.mul (local.get 0) (i32.const 3)))';
+  it('arms without effect are a `select`', async () => {
+    const { before, after, text } = rub(pick(cheap, '(i32.const 9)'));
+    expect(count(text, 'select')).toBe(1);
+    await same(before, after);
+  });
+
+  it('a costly arm at -O2 stays an `if`, at -Oz is a `select`', async () => {
+    const o2 = rub(pick(dear, '(i32.const 9)'));
+    expect(count(o2.text, 'select')).toBe(0);
+    const oz = rub(pick(dear, '(i32.const 9)'), { shrinkLevel: 2 });
+    expect(count(oz.text, 'select')).toBe(1);
+    await same(oz.before, oz.after);
+  });
+
+  it('not when an arm may trap (control)', async () => {
+    const { before, after, text } = rub(
+      pick('(i32.div_s (i32.const 1) (local.get 0))', '(i32.const 9)'),
+      { shrinkLevel: 2 },
+    );
+    expect(count(text, 'select')).toBe(0);
+    await same(before, after);
+  });
+
+  const nested = (c2: string) =>
+    `(module ${G} ${SIDE}
+      (func (export "f") (param i32) (result i32)
+        (if (i32.gt_s (local.get 0) (i32.const 1))
+          (then (if ${c2} (then ${BUMP}))))
+        (global.get $g)))`;
+  it('an `if` holding only an `if` is one `if`', async () => {
+    const { before, after, text } = rub(nested(EQ(5)));
+    expect(count(text, '(if')).toBe(1);
+    expect(count(text, 'select')).toBe(1);
+    await same(before, after);
+  });
+
+  it('not when the inner condition has an effect (control)', async () => {
+    const { before, after, text } = rub(nested('(call $side)'));
+    expect(count(text, '(if')).toBe(2);
+    await same(before, after);
+  });
+});
+
+describe('step 23: a loop whose exit is further down', () => {
+  const loop = (b: string, tail = '') =>
+    `(module ${G}
+      (func (export "f") (param i32) (result i32) (local i32)
+        (block $out
+          (loop $in
+            ${BUMP}
+            (br_if $out (i32.ge_s (local.get 1) (local.get 0)))
+            ${b}
+            (local.set 1 (i32.add (local.get 1) (i32.const 1)))
+            (br $in))
+          ${tail})
+        (global.get $g)))`;
+  it('the block goes and the rest of the body is an `if`', async () => {
+    const { before, after, text } = rub(loop(BUMP));
+    expect(count(text, '(block')).toBe(0);
+    expect(count(text, '(if')).toBe(1);
+    await same(before, after);
+  });
+
+  it('a dead `unreachable` after the loop goes too', async () => {
+    const { before, after, text } = rub(loop(BUMP, '(unreachable)'));
+    expect(count(text, '(block')).toBe(0);
+    expect(count(text, 'unreachable')).toBe(0);
+    await same(before, after);
+  });
+
+  it('not when the rest also branches out (control)', async () => {
+    const { before, after, text } = rub(
+      loop(`(if (i32.eq (local.get 1) (i32.const 3)) (then ${BUMP} (br $out)))`),
+    );
+    expect(count(text, '(block')).toBe(1);
+    await same(before, after);
+  });
+});
+
+describe('step 23: blocks and tables that end in one place', () => {
+  it('`(br $self v)` ending a block is `v`', async () => {
+    const { before, after, text } = rub(`(module ${G}
+      (func (export "f") (param i32) (result i32)
+        (i32.add (block $b (result i32) (br $b (local.get 0))) (i32.const 1))))`);
+    expect(count(text, '(block')).toBe(0);
+    await same(before, after);
+  });
+
+  const table = (targets: string) =>
+    `(module ${G}
+      (func (export "f") (param i32) (result i32)
+        (block $a
+          (block $d
+            (br_table ${targets} $d (local.get 0)))
+          ${BUMP})
+        (global.get $g)))`;
+  it('a `br_table` with one entry besides its default is a `br_if`', async () => {
+    const { before, after, text } = rub(table('$d $d $a $d'));
+    expect(count(text, 'br_table')).toBe(0);
+    expect(count(text, 'br_if')).toBe(1);
+    await same(before, after);
+  });
+
+  it('at index 0 it tests the index itself', async () => {
+    const { before, after, text } = rub(table('$a $d $d'));
+    expect(count(text, 'br_table')).toBe(0);
+    expect(count(text, 'i32.eqz')).toBe(1);
+    await same(before, after);
+  });
+
+  it('leading defaults fold into an added constant', async () => {
+    const { before, after, text } = rub(
+      switchy(`(br_table $d $a $b $c $d (i32.add (local.get 0) (i32.const 5)))`),
+    );
+    expect(count(text, 'i32.sub')).toBe(0);
+    expect(count(text, 'i32.const 4')).toBe(1);
     await same(before, after);
   });
 });

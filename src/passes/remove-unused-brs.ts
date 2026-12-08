@@ -30,7 +30,9 @@
  * ({@link _mergeBrIfs}), a run of `br_if`s on one value's constants becoming a
  * `br_table` ({@link _tablify}), a `br_table`'s default entries at its ends
  * going ({@link _trimSwitch}), and an `if` holding one branch becoming a
- * `br_if` ({@link _optimizeIf}).
+ * `br_if` ({@link _optimizeIf}), which also makes `select`s of `if`s and joins
+ * nested ones; a block around a loop goes when the loop's one exit to it is a
+ * `br_if` ({@link _leadingBrIfToIf}).
  *
  * Precondition: the tail child must have type `none` so that removing the
  * branch does not change the block's result type.
@@ -87,7 +89,7 @@ export class RemoveUnusedBrsPass implements Pass {
     'Removes branches to where execution falls through anyway (tail-of-block optimisation).';
   readonly requiresNonNullableLocalFixups = true;
 
-  run(module: WasmModule, _options: PassOptions): void {
+  run(module: WasmModule, options: PassOptions): void {
     for (const fn of module.functions) {
       // Merging adjacent `br_if`s nests: n of them in a row become an `i32.or` chain n deep, and a
       // flat run of 255 refused the module after this pass (the runner's re-check). The merge is
@@ -98,7 +100,10 @@ export class RemoveUnusedBrsPass implements Pass {
       for (const merge of [true, false]) {
         const labels = _labelsOf(fn.body);
         const body = _tailReturn(
-          mapExpression(fn.body, (e) => _removeUnusedBrsNode(e, merge, labels)),
+          mapExpression(
+            fn.body,
+            (e) => _removeUnusedBrsNode(e, merge, labels, options.shrinkLevel),
+          ),
         );
         const out = _dropFlowingBrs(body, _NONE) as RegionExpr;
         if (nestingDepth(out, MAX_NESTING_DEPTH) <= MAX_NESTING_DEPTH) {
@@ -116,9 +121,14 @@ registerPass(RemoveUnusedBrsPass);
 // Implementation
 // ---------------------------------------------------------------------------
 
-function _removeUnusedBrsNode(expr: Expression, merge: boolean, labels: Set<string>): Expression {
+function _removeUnusedBrsNode(
+  expr: Expression,
+  merge: boolean,
+  labels: Set<string>,
+  shrink: number,
+): Expression {
   const brIfs = merge ? _mergeBrIfs : <T>(e: T) => e;
-  if (expr.kind === ExpressionKind.If) return _optimizeIf(expr);
+  if (expr.kind === ExpressionKind.If) return _optimizeIf(expr, shrink);
   if (expr.kind === ExpressionKind.Switch) return _trimSwitch(expr);
   if (expr.kind === ExpressionKind.Region) return _tablify(brIfs(_threadJumps(expr)), labels);
   if (expr.kind !== ExpressionKind.Block) return expr;
@@ -144,12 +154,23 @@ function _trimSwitch(s: SwitchExpr): Expression {
   while (end > 0 && labelName(s.targets[end - 1]!) === d) end--;
   let lead = 0;
   while (lead < end && labelName(s.targets[lead]!) === d) lead++;
-  // The shift costs `i32.const lead` and `i32.sub`, three bytes below 64: kept only past that.
-  if (lead <= (lead < 64 ? 3 : 4)) lead = 0;
+  // The shift costs `i32.const lead` and `i32.sub`, three bytes below 64: kept only past that —
+  // or when the index already adds or subtracts a constant, which takes the shift for nothing.
+  const c = s.condition;
+  const folds = c.kind === ExpressionKind.Binary &&
+    (c.opcode === BinaryOp.AddI32 || c.opcode === BinaryOp.SubI32) &&
+    c.right.kind === ExpressionKind.Const && c.right.value.type === ValType.I32;
+  if (!folds && lead <= (lead < 64 ? 3 : 4)) lead = 0;
   if (lead === 0 && end === s.targets.length) return s;
-  const condition = lead === 0
-    ? s.condition
-    : makeBinary(BinaryOp.SubI32, s.condition, makeI32Const(lead));
+  let condition = c;
+  if (lead > 0 && folds) {
+    const k = (c.right as { value: { value: number } }).value.value;
+    condition = makeBinary(
+      c.opcode,
+      c.left,
+      makeI32Const(c.opcode === BinaryOp.AddI32 ? (k - lead) | 0 : (k + lead) | 0),
+    );
+  } else if (lead > 0) condition = makeBinary(BinaryOp.SubI32, c, makeI32Const(lead));
   return { ...s, targets: s.targets.slice(lead, end), condition };
 }
 
@@ -745,12 +766,6 @@ function _tailReturn(body: RegionExpr): RegionExpr {
 
 const _NUMERIC = new Set<unknown>([ValType.I32, ValType.I64, ValType.F32, ValType.F64]);
 
-/** A value with no effect at all, cheap to compute whether it is used or not. */
-const _cheap = (e: Expression | undefined): e is Expression =>
-  e !== undefined &&
-  (e.kind === ExpressionKind.Const || e.kind === ExpressionKind.LocalGet ||
-    e.kind === ExpressionKind.GlobalGet);
-
 const _sole = (
   r: RegionExpr | null,
 ) => (r !== null && r.children.length === 1 ? r.children[0] : undefined);
@@ -763,7 +778,10 @@ const _sole = (
  *   BEFORE `c`: only when `c` writes nothing they read.
  * And open-work 31 step 22's two from upstream's `visitIf`, each below.
  */
-function _optimizeIf(expr: IfExpr): Expression {
+function _optimizeIf(expr: IfExpr, shrink: number): Expression {
+  // What may now run whether or not it did before: no effect at all, and not too costly
+  // ({@link _tooCostly}).
+  const free = (e: Expression) => !hasSideEffects(deepEffects(e)) && !_tooCostly(e, shrink);
   const t = _sole(expr.ifTrue);
   if (
     expr.ifFalse === null && expr.type === None && t?.kind === ExpressionKind.Break &&
@@ -779,7 +797,7 @@ function _optimizeIf(expr: IfExpr): Expression {
   if (
     expr.ifFalse === null && expr.type === None && t?.kind === ExpressionKind.Break &&
     t.condition !== undefined && t.values.length === 0 && t.type === None &&
-    labelName(t.target) !== expr.label && !hasSideEffects(deepEffects(t.condition))
+    labelName(t.target) !== expr.label && free(t.condition)
   ) {
     return makeBreak(
       labelName(t.target),
@@ -803,8 +821,25 @@ function _optimizeIf(expr: IfExpr): Expression {
       return makeDrop(makeBreak(labelName(t.target), expr.condition, t.values));
     }
   }
+  // An `if` holding only an `if`: one `if` on both conditions (upstream's `visitIf`), the same
+  // size, the inner one's condition now run whatever the outer one's is:
+  //     (if c1 (then (if c2 (then …))))   →   (if (select c1 (i32.const 0) c2) (then …))
+  // Not when the inner body branches to the inner `if`'s own label, which goes.
+  if (
+    expr.ifFalse === null && expr.type === None && t?.kind === ExpressionKind.If &&
+    t.ifFalse === null && t.type === None && free(t.condition) &&
+    (t.label === '' || !branchTargets(t.ifTrue).has(t.label))
+  ) {
+    return {
+      ...expr,
+      condition: makeSelect(expr.condition, makeI32Const(0), t.condition),
+      ifTrue: t.ifTrue,
+    };
+  }
   const a = _sole(expr.ifTrue), b = _sole(expr.ifFalse);
-  if (_NUMERIC.has(expr.type) && _cheap(a) && _cheap(b)) {
+  if (
+    _NUMERIC.has(expr.type) && a !== undefined && b !== undefined && free(a) && free(b)
+  ) {
     // 🔧 The arms are pushed BEFORE the condition, so it must use only values it makes itself and
     // leave just its one ({@link _sealed}). Unchecked, `call $two; if (result i32) …; i32.add`
     // — the call's first value used after the `if` — became a `select` that took that value as
@@ -821,6 +856,52 @@ function _optimizeIf(expr: IfExpr): Expression {
 }
 
 /**
+ * Upstream's `tooCostlyToRunUnconditionally`: at -Oz never; at -Os a cost of 8 or more; else
+ * more than 4 — on upstream's `CostAnalyzer`'s numbers for what a side-effect-free value holds
+ * here (a read 0, a constant or a global read 1, arithmetic and comparisons 1, a multiplication
+ * 2, a float division 3, a square root 2, a `select` 1). Anything else counts as too costly.
+ */
+function _tooCostly(e: Expression, shrink: number): boolean {
+  if (shrink >= 2) return false;
+  const limit = shrink === 1 ? 7 : 4;
+  let cost = 0;
+  walkExpression(e, (n) => {
+    cost += _shallowCost(n);
+  });
+  return cost > limit;
+}
+
+const _COSTLY = 100;
+
+function _shallowCost(n: Expression): number {
+  switch (n.kind) {
+    case ExpressionKind.LocalGet:
+      return 0;
+    case ExpressionKind.Const:
+    case ExpressionKind.GlobalGet:
+    case ExpressionKind.Select:
+      return 1;
+    case ExpressionKind.Unary:
+      return n.opcode === UnaryOp.SqrtF32 || n.opcode === UnaryOp.SqrtF64 ? 2 : 1;
+    case ExpressionKind.Binary:
+      switch (n.opcode) {
+        case BinaryOp.MulI32:
+        case BinaryOp.MulI64:
+        case BinaryOp.MulF32:
+        case BinaryOp.MulF64:
+          return 2;
+        case BinaryOp.DivF32:
+        case BinaryOp.DivF64:
+          return 3;
+        default:
+          return 1;
+      }
+    default:
+      return _COSTLY;
+  }
+}
+
+/**
  * Whether `e`, emitted on its own, takes nothing from the stack below it and leaves its one value:
  * every `pop` in it stands for a value made inside it. The emitted code simulated: a node takes
  * one stack value per operand ({@link operandsInOrder}: a construct's own operands only, its body
@@ -829,19 +910,26 @@ function _optimizeIf(expr: IfExpr): Expression {
  * inside is taken outside. Any `unreachable` node: no.
  */
 function _sealed(e: Expression): boolean {
+  // Post-order on an explicit stack (a condition may be deep: nesting option 2). A node is pushed
+  // twice: first to push its operands, then, `done`, to be emitted after them.
   let depth = 0;
-  const visit = (n: Expression): boolean => {
-    if (n.kind === ExpressionKind.Pop) return true;
+  const work: { n: Expression; done: boolean }[] = [{ n: e, done: false }];
+  while (work.length > 0) {
+    const { n, done } = work.pop()!;
+    if (n.kind === ExpressionKind.Pop) continue;
     const ops = operandsInOrder(n);
-    for (const o of ops) if (!visit(o)) return false;
+    if (!done) {
+      work.push({ n, done: true });
+      for (let i = ops.length - 1; i >= 0; i--) work.push({ n: ops[i]!, done: false });
+      continue;
+    }
     const t = typeOf(n);
     if (t === Unreachable) return false;
     depth -= ops.length;
     if (depth < 0) return false;
     depth += slots(t).length;
-    return true;
-  };
-  return visit(e) && depth === 1;
+  }
+  return depth === 1;
 }
 
 /** A valueless `br_if` to `label`, with no other values. */
@@ -879,18 +967,45 @@ function _leadingBrIfToIf(
     if (branchTargets(first.condition!).has(label)) return null;
     return makeIf(makeUnary(UnaryOp.EqzI32, first.condition!), makeRegion(rest));
   }
-  if (block.children.length !== 1 || first?.kind !== ExpressionKind.Loop) return null;
+  if (first?.kind !== ExpressionKind.Loop || blockParamsOf(first) !== undefined) return null;
   const loop = first;
-  if (blockParamsOf(loop) !== undefined) return null;
-  const head = loop.body.children[0];
-  if (!_isBrIfTo(head, label)) return null;
-  const rest = loop.body.children.slice(1);
-  if (rest.some((c) => branchTargets(c).has(label))) return null;
-  if (branchTargets(head.condition!).has(label)) return null;
-  return {
-    ...loop,
-    body: makeRegion([makeIf(makeUnary(UnaryOp.EqzI32, head.condition!), makeRegion(rest))]),
-  };
+  const body = loop.body.children;
+  // Open-work 31 step 23 (upstream's `optimizeLoop`, `sinkBlocks` and flowing branches, which
+  // reach it in rounds): the exit further down a loop that ends going round again —
+  //     (block $out (loop $in A… (br_if $out c) B… (br $in)))
+  //       → (loop $in A… (if (i32.eqz c) (then B… (br $in))))
+  // The loop then leaves only where the `br_if` did. As it never fell through before, a dead
+  // `unreachable` after it in the block goes too. A… must leave nothing on the stack and B… take
+  // nothing from it (no `pop`s): B… moves into an arm.
+  const last = body[body.length - 1];
+  const rounds = last?.kind === ExpressionKind.Break && last.condition === undefined &&
+    last.values.length === 0 && labelName(last.target) === loop.label;
+  const tail = block.children.length === 2 &&
+    block.children[1]!.kind === ExpressionKind.Unreachable && rounds;
+  if ((block.children.length !== 1 && !tail) || loop.type !== None) return null;
+  const at = body.findIndex((c) => _isBrIfTo(c, label));
+  if (at < 0 || (at > 0 && !rounds)) return null;
+  const exit = body[at] as BreakExpr;
+  const rest = body.slice(at + 1);
+  if (body.some((c, i) => i !== at && branchTargets(c).has(label))) return null;
+  if (branchTargets(exit.condition!).has(label)) return null;
+  if (at > 0) {
+    if (body.slice(0, at).some((c) => c.type !== None)) return null;
+    if (rest.some((c) => deepEffects(c).pop)) return null;
+  }
+  const stay = _negate(exit.condition!);
+  // With nothing between, `(if c (then (br $in)))` is `(br_if $in c)`.
+  const next = rest.length === 1 && rounds
+    ? makeBreak(loop.label, stay)
+    : makeIf(stay, makeRegion(rest));
+  return { ...loop, body: makeRegion([...body.slice(0, at), next]) };
+}
+
+/** A condition that holds when `c` does not: `c`'s operand when `c` is an `i32.eqz`. */
+function _negate(c: Expression): Expression {
+  return c.kind === ExpressionKind.Unary && c.opcode === UnaryOp.EqzI32
+    ? c.value
+    : makeUnary(UnaryOp.EqzI32, c);
 }
 
 function _optimizeBlock(
@@ -918,6 +1033,54 @@ function _optimizeBlock(
     // and `_tailReturn` already check).
     if (rest.some((c) => c.type !== None)) return block;
     return { ...block, type: None, children: rest };
+  }
+
+  // Case 0 (open-work 31 step 23, upstream's `optimizeSwitch`, which trims a table to one entry
+  // and makes it an `if` it then simplifies): a `br_table` whose entries all repeat its default
+  // but the one at index k, last in a block that one of the two labels names. Going there is
+  // falling through, so it is one `br_if` to the other label: `x == k` for the entry (`eqz x`
+  // at 0), `x != k` for the default (`x` itself at 0). The same check of what comes before as
+  // Case 1.
+  if (
+    last.kind === ExpressionKind.Switch && last.values.length === 0 &&
+    [...last.targets, last.defaultTarget].every((v) => v.kind === 'name') &&
+    block.children.slice(0, -1).every((c) => c.type === None)
+  ) {
+    const other = labelName(last.defaultTarget);
+    const odd = last.targets.flatMap((v, i) => (labelName(v) === other ? [] : [i]));
+    if (odd.length === 1) {
+      const k = odd[0]!, entry = labelName(last.targets[k]!), x = last.condition;
+      const is = k === 0
+        ? makeUnary(UnaryOp.EqzI32, x)
+        : makeBinary(BinaryOp.EqI32, x, makeI32Const(k));
+      const isNot = k === 0 ? x : makeBinary(BinaryOp.NeI32, x, makeI32Const(k));
+      const br = entry === block.label && other !== block.label
+        ? makeBreak(other, isNot)
+        : other === block.label && entry !== block.label
+        ? makeBreak(entry, is)
+        : undefined;
+      if (br !== undefined) return { ...block, children: [...block.children.slice(0, -1), br] };
+    }
+  }
+
+  // Case 1b (open-work 31 step 23, upstream's flowing values): `(br $name v)` at the end of its
+  // own block is `v` falling through. The same check of what comes before; no parameters (they
+  // would be beneath `v`). The block itself goes when `v` is all that is left, does not branch to
+  // it, and has the block's own type.
+  if (
+    last.kind === ExpressionKind.Break && last.condition === undefined &&
+    last.values.length === 1 && labelName(last.target) === block.label &&
+    blockParamsOf(block) === undefined
+  ) {
+    const rest = block.children.slice(0, -1);
+    if (rest.some((c) => c.type !== None)) return block;
+    const value = last.values[0]!;
+    if (
+      rest.length === 0 && typeOf(value) === block.type && !branchTargets(value).has(block.label)
+    ) {
+      return value;
+    }
+    return { ...block, children: [...rest, value] };
   }
 
   // Case 2: (br_if $name cond) — conditional, no value, at end of own block

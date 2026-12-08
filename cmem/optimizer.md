@@ -3,9 +3,9 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-07.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 22): corpus -Oz 807,654 bytes, −0.288%,
-BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,988 (+0.267%), -O2 139,780
-(−2.15%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
+**Now (2026-12-08, branch `opt/below-upstream`, step 23): corpus -Oz 806,577 bytes, −0.421%,
+BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,983 (+0.263%), -O2 139,775
+(−2.16%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 
@@ -207,18 +207,24 @@ for a later operand's multi-value node). **The bytes were never the inlining:**
 that took 216 where our pipeline after our own inlining takes 9; single upstream passes then
 find ~100 of it (precompute-propagate 81). The lever is what runs after inlining, not inlining.
 
-**Step 22 (2026-12-08): five of upstream's RemoveUnusedBrs rules.** remove-unused-brs's 1,850
-(less the floor) led with 1_fib-rs 157 and 38_Phase38Combined 87. Ported: `tablify` (≥ 3
-`br_if`s on one pure value's distinct constants, range ≤ 1,024 and ≤ 3 per branch → a
-`br_table` in a fresh `$tablify` block; after the `i32.or` merge, as upstream); `optimizeSwitch`'s
-end trims (leading only past the `i32.sub`'s cost, RB1); `visitIf`'s `if c (br $l v)` →
-`drop (br_if $l v c)` and `if c1 (br_if $l c2)` → `br_if (select c1 0 c2)`; and `if`→`select`
-over a condition with its own `pop`s (`_sealed` simulates the emitted stack). `_sealed` exposed
-a pre-existing wrong result: a condition leaving a value for later code became a `select`.
-Corpus -Oz 807,938 → **807,654** (−284; -O3 −358), six -Oz → 137,988, -O2 → 139,780. Left:
-1,591 in 175 modules, led by 38_Phase38Combined 77 and 1_fib-rs 72; the freed `local.set`/
-`local.get` around a new `select` is not cleaned up after (27_ConsoleLogStringCompare 18).
-Test: `remove_unused_brs_tables.test.ts` (16).
+**Step 22 (2026-12-08): five of upstream's RemoveUnusedBrs rules** (gap 1,850, less the floor):
+`tablify` (after the `i32.or` merge, as upstream), `optimizeSwitch`'s end trims (RB1), `visitIf`'s
+`if`→`br_if` with a value and around a `br_if`, and `if`→`select` over a condition with its own
+`pop`s (`_sealed`; it exposed a pre-existing wrong `select`). Corpus -Oz 807,938 → **807,654** (−284; -O3 −358),
+six -Oz → 137,988, -O2 → 139,780. Test: `remove_unused_brs_tables.test.ts`.
+
+**Step 23 (2026-12-08): remove-unused-brs finished.** The 1,591 left was mostly ONE shape, 8
+bytes in dozens of modules: `(block $out (loop $in A (br_if $out c) B (br $in)))`, upstream's
+`(loop $in A (if !c (then B (br $in))))` after rounds (`sinkBlocks`, `optimizeLoop`). One rule
+in `_leadingBrIfToIf`: −910 alone. With it: `selectify` on any effect-free arms and `if (if)`
+joined, below -Oz within a slice of upstream's `CostAnalyzer` (`_tooCostly`; a height limit
+lost six -O2 11 bytes); `(br $self v)` ending a block; a one-entry `br_table` as a `br_if`;
+leading trims folded into an added constant. Corpus -Oz 807,654 → **806,577** (−1,077; -O3
+−1,196), six -Oz → 137,983, -O2 → 139,775, speed unchanged. **Tried and dropped:** porting
+`optimizeLoop` itself (+267), a second round of the rules (+8, six -O2 +70), splicing an
+unbranched first block (six -O2 +49). Left: 200 in 27 modules, 1_fib-rs 66 (a 13-entry table
+upstream makes two `if`s with a new local; leading trims upstream takes at a byte's loss that
+its later passes recover). Tests: `remove_unused_brs_tables.test.ts` (28).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

@@ -186,8 +186,17 @@ Last verified 2026-12-07. The register, its classes and the checklist are in [di
     upstream's `optimizeSwitch` always does, counting on a later fold. Trailing ones go in both.
     And an `if`-to-`select` (or to `drop (br_if …)`) asks that the condition be sealed (it takes
     no value from before it and leaves one), which lets a condition holding a multi-value call
-    with its own `pop`s through; upstream has no such `pop`s
+    with its own `pop`s through; upstream has no such `pop`s. Step 23: leading entries also go
+    when the index already adds a constant, which takes the shift. Its
+    `select`s and merged `if`s weigh what now runs unconditionally on a slice of upstream's
+    `CostAnalyzer` (`_tooCostly`: reads, constants, arithmetic, comparisons, `select`; anything
+    else too costly), not the whole model. And the loop exit further down a body
+    (`(block $out (loop $in A (br_if $out c) B (br $in)))` → `(loop $in A (if !c (then B (br
+    $in))))`) is one direct rule; upstream reaches it in rounds (`sinkBlocks`, `optimizeLoop`,
+    flowing branches)
   - class: DESIGN
   - status / authority: open-work 31 step 22, 2026-12-08. Measured: always trimming made corpus
     -Oz 3 bytes smaller but six -Oz and -O2 6 larger; the threshold makes all three smaller.
+    Step 23 (2026-12-08): porting `optimizeLoop` and running the rules twice each cost bytes
+    (corpus +267 / +8, six -O2 +66 / +70), so the direct rule stands.
     `remove_unused_brs_tables.test.ts`

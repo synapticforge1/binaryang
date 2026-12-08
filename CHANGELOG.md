@@ -32,6 +32,14 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   between two constants becomes a `select` also when its condition holds a multi-value call.
   The corpus's `-Oz` is 284 bytes smaller (`-O3` 358); the six benchmark modules' `-Oz` 69
   (`-O2` 71).
+- **Output change. `--remove-unused-brs` removes the block around a loop whose exit is a `br_if`
+  partway down its body**: `block $out (loop $in A (br_if $out c) B (br $in)))` becomes `loop $in
+  A (if !c (then B (br $in)))`, the form of every `while` loop that tests its condition after
+  some work. It also turns an `if` of any two side-effect-free arms into a `select`, joins an
+  `if` that holds only another `if` into one, drops a block that ends `(br $self v)`, and makes
+  a `br_table` with one entry besides its default a `br_if`. Below `-Oz`, code that now runs
+  unconditionally is limited by upstream binaryen's cost rule. The corpus's `-Oz` is 1,077 bytes
+  smaller (`-O2` 1,081, `-O3` 1,196); the six benchmark modules' 5; run speed unchanged.
 - **Fix. `--remove-unused-brs` no longer turns an `if` into a `select` when its condition leaves
   a value for later code**: in stack code such as `call $two; if (result i32) … end; i32.add`
   (a two-value call whose first value the `i32.add` uses), the `select` took that value as an

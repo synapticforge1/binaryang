@@ -35,7 +35,7 @@ Updated: 2026-12-07, on win-x64: item 31 resumed before 60 (owner), step 17 on i
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Item 31 FIRST (owner, 2026-12-07): steps 17–22 done (22 remove-unused-brs, corpus 807,654);
+2. Item 31 FIRST (owner, 2026-12-07): steps 17–23 done (22–23 remove-unused-brs, corpus 806,577);
    next: owner's pick, optimize-instructions or post-inline re-optimization (optimizer.md); open-work 51 CLOSED
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
