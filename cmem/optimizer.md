@@ -3,7 +3,7 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-08.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 24): corpus -Oz 804,436 bytes, −0.685%,
+**Now (2026-12-08, branch `opt/below-upstream`, step 25): corpus -Oz 803,854 bytes, −0.757%,
 BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,451 (−0.124%, below
 upstream's 137,621), -O2 139,274 (−2.51%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
@@ -218,6 +218,14 @@ hoisted it (−413). Corpus -Oz → **804,436** (−2,141; -O3 −2,238), six -O
 `run(300)`; at `run(900)` −1.4 to +3.0% with a byte-identical module 2.3%, and ablating the
 `select` → `and` rule changed nothing head to head (+0.1, +0.2%): noise, kept.
 Test: `optimize_instructions_upstream.test.ts` (19).
+
+**Step 25 (2026-12-08): what runs after inlining (divergence PC1).** inlining-optimizing's 866
+(13 modules) was mostly one inlined helper: `(i32.wrap_i64 (i64.shr_u (local.tee $l (i64.const
+C)) (i64.const 52)))` tested by an `if`; upstream's precompute alone took 73 of each module's
+~190 (it evaluates with local writes allowed). Ours now folds a value behind tees of constants,
+the writes kept first. Corpus -Oz → **803,854** (−582; -O3 −844); six byte-identical. Left: 486,
+upstream inlining callees our inliner refuses (a multi-value call's `pop`s as arguments; step
+21 measured that +837 at -O3). Test: `precompute_through_writes.test.ts`.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

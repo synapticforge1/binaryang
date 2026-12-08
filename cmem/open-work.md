@@ -168,7 +168,9 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     pass's gap → 200. **Step 24** (owner: optimize-instructions, then post-inline
     re-optimization): upstream's boolean, select, comparison, power-of-two and local-bits rules
     (OI1) — corpus 804,436 (−0.685%), six -Oz 137,451 (−0.124%, below upstream); that pass's
-    gap 1,811 → 89. **Next:** the re-optimization upstream runs after inlining.
+    gap 1,811 → 89. **Step 25** (post-inline): Precompute folds through a tee of a constant
+    (PC1) — corpus 803,854 (−0.757%); the inlining gap 866 → 486, the rest the dropped `pop`-
+    argument inlining. **Next:** owner's pick (re-rank first).
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

@@ -63,6 +63,10 @@
   `if` on that block hoists it. Corpus -Oz 806,577 → 804,436 (−2,141; -O2 −2,110, -O3 −2,238,
   -Os −2,113, -O1 unchanged), six -Oz 137,983 → 137,451 (below upstream's 137,621), -O2
   139,775 → 139,274; speed unchanged (V8, JSC) (`optimize_instructions_upstream.test.ts`).
+- **Behaviour, output change (step 25, divergence PC1):** Precompute folds a unary, binary or
+  `if` condition whose operands are constants behind local writes (`_settled`: a tee of one, a
+  block of such sets ending in one), the writes kept first. Corpus -Oz 804,436 → 803,854
+  (−582; -O2 −574, -O3 −844, -Os −582), six byte-identical (`precompute_through_writes.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

@@ -50,6 +50,11 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   cannot be negative (including a local only ever given such values) becomes unsigned. The
   corpus's `-Oz` is 2,141 bytes smaller (`-O2` 2,110, `-O3` 2,238, `-Os` 2,113); the six
   benchmark modules' `-Oz` 532 (`-O2` 501), now below upstream binaryen's; run speed unchanged.
+- **Output change. `--precompute` (and `-O2` and up) computes a value that is constant once a
+  local is written**, such as `(i32.wrap_i64 (i64.shr_u (local.tee $x (i64.const …)) (i64.const
+  52)))`, keeping the write; an `if` on such a value takes its arm. Inlining leaves this shape
+  when a constant argument meets the callee's arithmetic. The corpus's `-Oz` is 582 bytes
+  smaller (`-O2` 574, `-O3` 844); the six benchmark modules are unchanged.
 - **Fix. `--remove-unused-brs` no longer turns an `if` into a `select` when its condition leaves
   a value for later code**: in stack code such as `call $two; if (result i32) … end; i32.add`
   (a two-value call whose first value the `i32.add` uses), the `select` took that value as an

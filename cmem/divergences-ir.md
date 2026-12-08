@@ -1,7 +1,7 @@
 # Divergences — DESIGN rows: the IR, the passes and constant folding
 
 Decisions to keep where binaryen-ts represents or processes something differently from upstream
-binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1, SL1, RB1, OI1).
+binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1, SL1, RB1, OI1, PC1).
 Last verified 2026-12-08. The register, its classes and the checklist are in [divergences.md](divergences.md).
 
 ## DESIGN rows
@@ -216,3 +216,14 @@ Last verified 2026-12-08. The register, its classes and the checklist are in [di
   - status / authority: open-work 31 step 24, 2026-12-08: what upstream's pass still found on
     our corpus -Oz went 1,811 → 89. The hoist measured −413 once the dropped-operand form
     existed (+26 without it). `optimize_instructions_upstream.test.ts`
+- **id:** PC1
+  - vs: binaryen
+  - what differs: Precompute folds through local WRITES only where they are a tee of a known
+    value or a block of such sets (`_settled`), and keeps them as `local.set`s before the
+    result; upstream runs its interpreter with any local or global write allowed and keeps the
+    writing children as `drop`s. An `if` on such a condition folds with the writes first
+    (upstream gives up on an `if` whose evaluation wrote)
+  - class: DESIGN
+  - status / authority: open-work 31 step 25, 2026-12-08: the shape inlining leaves; the
+    inlining-optimizing gap 866 → 486, the rest the `pop`-argument inlining dropped in step 21.
+    `precompute_through_writes.test.ts`
