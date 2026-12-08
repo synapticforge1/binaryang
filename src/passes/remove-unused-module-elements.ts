@@ -10,8 +10,8 @@
  *
  * Removes function definitions and global variable definitions that are
  * provably unreachable from the module's public interface (exports and
- * element segments). Imported functions and globals are never removed
- * (they exist in the host environment regardless).
+ * element segments). Imported globals are never removed; an imported function
+ * goes when nothing references it, as upstream's pass removes it.
  *
  * **Reachability algorithm**:
  * 1. Seed the live set with all functions referenced by exports (kind
@@ -222,6 +222,14 @@ function _removeUnused(module: WasmModule): void {
     removedFuncs.add(fn.name);
     return false;
   });
+
+  // An imported function nothing references goes too, as upstream's pass removes it (open-work 31
+  // step 26): every reference — an export, the start function, an element segment, a call or
+  // `ref.func` in live code or in an initializer — made it live above. The instance then asks
+  // the host for one import fewer; an import object that still supplies it is unaffected.
+  module.imports = module.imports.filter(
+    (imp) => imp.kind !== ExternalKind.Func || kept.has(imp.func.name),
+  );
 
   module.globals = module.globals.filter(
     (g) => importedGlobals.has(g.name) || liveGlobals.has(g.name),

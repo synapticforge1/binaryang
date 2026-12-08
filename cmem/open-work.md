@@ -170,7 +170,12 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     (OI1) — corpus 804,436 (−0.685%), six -Oz 137,451 (−0.124%, below upstream); that pass's
     gap 1,811 → 89. **Step 25** (post-inline): Precompute folds through a tee of a constant
     (PC1) — corpus 803,854 (−0.757%); the inlining gap 866 → 486, the rest the dropped `pop`-
-    argument inlining. **Next:** owner's pick (re-rank first).
+    argument inlining. **Re-ranked** (2026-12-08, corpus, less the floor):
+    remove-unused-module-elements 830, local-cse 491, inlining-optimizing 486, code-folding 332,
+    vacuum 217, remove-unused-brs 205, reorder-locals 203, duplicate-function-elimination 189,
+    simplify-globals-optimizing 155, constraint-analysis 147, directize 102; simplify-locals
+    −571. **Step 26:** unused imported functions removed — corpus 803,188 (−0.839%).
+    **Next:** local-cse (491, 242 modules).
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

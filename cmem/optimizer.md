@@ -3,7 +3,7 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-08.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 25): corpus -Oz 803,854 bytes, −0.757%,
+**Now (2026-12-08, branch `opt/below-upstream`, step 26): corpus -Oz 803,188 bytes, −0.839%,
 BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,451 (−0.124%, below
 upstream's 137,621), -O2 139,274 (−2.51%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
@@ -188,11 +188,10 @@ for a later operand's multi-value node). **The bytes were never the inlining:**
 that took 216 where our pipeline after our own inlining takes 9; single upstream passes then
 find ~100 of it (precompute-propagate 81). The lever is what runs after inlining, not inlining.
 
-**Step 22 (2026-12-08): five of upstream's RemoveUnusedBrs rules** (gap 1,850, less the floor):
-`tablify` (after the `i32.or` merge, as upstream), `optimizeSwitch`'s end trims (RB1), `visitIf`'s
-`if`→`br_if` with a value and around a `br_if`, and `if`→`select` over a condition with its own
-`pop`s (`_sealed`; it exposed a pre-existing wrong `select`). Corpus -Oz 807,938 → **807,654** (−284; -O3 −358),
-six -Oz → 137,988, -O2 → 139,780. Test: `remove_unused_brs_tables.test.ts`.
+**Step 22 (2026-12-08): five of upstream's RemoveUnusedBrs rules** (gap 1,850): `tablify`,
+`optimizeSwitch`'s end trims (RB1), `visitIf`'s `if`→`br_if`, and `if`→`select` over a
+condition with its own `pop`s (`_sealed`; it exposed a wrong `select`). Corpus -Oz →
+**807,654** (−284), six -Oz → 137,988. Test: `remove_unused_brs_tables.test.ts`.
 
 **Step 23 (2026-12-08): remove-unused-brs finished.** The 1,591 left was mostly ONE shape, 8
 bytes in dozens of modules: `(block $out (loop $in A (br_if $out c) B (br $in)))`, upstream's
@@ -226,6 +225,11 @@ C)) (i64.const 52)))` tested by an `if`; upstream's precompute alone took 73 of 
 the writes kept first. Corpus -Oz → **803,854** (−582; -O3 −844); six byte-identical. Left: 486,
 upstream inlining callees our inliner refuses (a multi-value call's `pop`s as arguments; step
 21 measured that +837 at -O3). Test: `precompute_through_writes.test.ts`.
+
+**Step 26 (2026-12-08): unused imported functions.** The corpus re-rank (open-work 31) led with
+remove-unused-module-elements 830 in 23 modules: upstream removes an imported function nothing
+references (an unused WASI `proc_exit`), ours kept every import. Now gone at every level:
+corpus −666 each, six unchanged. Test: `remove_unused_imports.test.ts`.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

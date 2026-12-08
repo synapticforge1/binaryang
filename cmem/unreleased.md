@@ -67,6 +67,9 @@
   `if` condition whose operands are constants behind local writes (`_settled`: a tee of one, a
   block of such sets ending in one), the writes kept first. Corpus -Oz 804,436 → 803,854
   (−582; -O2 −574, -O3 −844, -Os −582), six byte-identical (`precompute_through_writes.test.ts`).
+- **Behaviour, output change (step 26):** RemoveUnusedModuleElements removes an imported
+  function nothing references (it kept every import; upstream removes them). Corpus −666 at
+  every level (-Oz 803,854 → 803,188), six unchanged (`remove_unused_imports.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

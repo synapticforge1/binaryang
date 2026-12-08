@@ -55,6 +55,12 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   52)))`, keeping the write; an `if` on such a value takes its arm. Inlining leaves this shape
   when a constant argument meets the callee's arithmetic. The corpus's `-Oz` is 582 bytes
   smaller (`-O2` 574, `-O3` 844); the six benchmark modules are unchanged.
+- **Output change. `--remove-unused-module-elements` (and every `-O` level, which runs it)
+  removes an imported function nothing references**, as upstream binaryen does: no call,
+  `ref.func`, table entry, export or start function names it. The optimized module asks the
+  host for that many fewer imports; an import object that still supplies them works unchanged.
+  The corpus is 666 bytes smaller at every level (most often an unused WASI `proc_exit`); the
+  six benchmark modules are unchanged.
 - **Fix. `--remove-unused-brs` no longer turns an `if` into a `select` when its condition leaves
   a value for later code**: in stack code such as `call $two; if (result i32) … end; i32.add`
   (a two-value call whose first value the `i32.add` uses), the `select` took that value as an
