@@ -98,7 +98,7 @@ describe("the value a block's ways out share", () => {
             (local.get 1)))
         (local.get 1)))`);
     expect(text).toMatch(
-      /\(block {2};; label = @1\n[^]*\)\n\s*\(global\.set 0\n\s*\(local\.get 1\)\)/,
+      /\(block {2};; label = @1\n[\s\S]*\)\n\s*\(global\.set 0\n\s*\(local\.get 1\)\)/,
     );
     expect(count(text, '(block')).toBe(1);
     await same(before, after, [0, 5, 10, 100]);
