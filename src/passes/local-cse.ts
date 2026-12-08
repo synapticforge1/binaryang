@@ -31,7 +31,8 @@
  * `isRelevant` rule (`_isRelevant`).
  *
  * **Where**: along straight-line code, in evaluation order — the available set
- * is cleared at a loop's start, around each `if` arm, at the end of every
+ * is cleared at a loop's start, before an `if`'s `else` arm and after the `if` (its `then`
+ * arm sees what its condition computed), at the end of every
  * block (a branch may arrive there without the first evaluation), and around
  * a `try`'s body and each of its handlers. A branch in between is no obstacle:
  * a later occurrence it skips is simply not reached.
@@ -116,8 +117,9 @@ function _cseFunction(fn: WasmFunction): void {
   const visitSteps = function* (e: Expression): Generator<Expression, void, void> {
     switch (e.kind) {
       case ExpressionKind.If:
+        // The `then` arm is entered only from the condition, so what the condition computed is
+        // still available there (upstream's `connectAdjacentBlocks`); the `else` arm is not.
         yield e.condition;
-        clear();
         yield e.ifTrue;
         clear();
         if (e.ifFalse !== null) yield e.ifFalse;
@@ -215,8 +217,9 @@ function _cseFunction(fn: WasmFunction): void {
   const visitRecursive = (e: Expression): void => {
     switch (e.kind) {
       case ExpressionKind.If:
+        // The `then` arm is entered only from the condition, so what the condition computed is
+        // still available there (upstream's `connectAdjacentBlocks`); the `else` arm is not.
         visitChild(e.condition);
-        clear();
         visitChild(e.ifTrue);
         clear();
         if (e.ifFalse !== null) visitChild(e.ifFalse);

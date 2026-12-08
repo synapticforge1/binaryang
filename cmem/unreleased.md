@@ -70,6 +70,10 @@
 - **Behaviour, output change (step 26):** RemoveUnusedModuleElements removes an imported
   function nothing references (it kept every import; upstream removes them). Corpus −666 at
   every level (-Oz 803,854 → 803,188), six unchanged (`remove_unused_imports.test.ts`).
+- **Behaviour, output change (step 27):** LocalCSE keeps what an `if`'s condition computed
+  available in its `then` arm (upstream's `connectAdjacentBlocks`; it cleared there). Corpus -Oz
+  803,188 → 802,566 (−622; -O2 −748, -O3 −634, -Os −661), six -Oz 137,451 → 137,272, -O2
+  139,274 → 139,108; speed unchanged (`local_cse_if_condition.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

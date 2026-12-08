@@ -3,9 +3,9 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-08.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 26): corpus -Oz 803,188 bytes, −0.839%,
-BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,451 (−0.124%, below
-upstream's 137,621), -O2 139,274 (−2.51%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
+**Now (2026-12-08, branch `opt/below-upstream`, step 27): corpus -Oz 802,566 bytes, −0.916%,
+BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,272 (−0.254%, below
+upstream's 137,621), -O2 139,108 (−2.62%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 
@@ -193,18 +193,14 @@ find ~100 of it (precompute-propagate 81). The lever is what runs after inlining
 condition with its own `pop`s (`_sealed`; it exposed a wrong `select`). Corpus -Oz →
 **807,654** (−284), six -Oz → 137,988. Test: `remove_unused_brs_tables.test.ts`.
 
-**Step 23 (2026-12-08): remove-unused-brs finished.** The 1,591 left was mostly ONE shape, 8
-bytes in dozens of modules: `(block $out (loop $in A (br_if $out c) B (br $in)))`, upstream's
-`(loop $in A (if !c (then B (br $in))))` after rounds (`sinkBlocks`, `optimizeLoop`). One rule
-in `_leadingBrIfToIf`: −910 alone. With it: `selectify` on any effect-free arms and `if (if)`
-joined, below -Oz within a slice of upstream's `CostAnalyzer` (`_tooCostly`; a height limit
-lost six -O2 11 bytes); `(br $self v)` ending a block; a one-entry `br_table` as a `br_if`;
-leading trims folded into an added constant. Corpus -Oz 807,654 → **806,577** (−1,077; -O3
-−1,196), six -Oz → 137,983, -O2 → 139,775, speed unchanged. **Tried and dropped:** porting
-`optimizeLoop` itself (+267), a second round of the rules (+8, six -O2 +70), splicing an
-unbranched first block (six -O2 +49). Left: 200 in 27 modules, 1_fib-rs 66 (a 13-entry table
-upstream makes two `if`s with a new local; leading trims upstream takes at a byte's loss that
-its later passes recover). Tests: `remove_unused_brs_tables.test.ts` (28).
+**Step 23 (2026-12-08): remove-unused-brs finished (RB1).** Most of the 1,591 left was 8
+bytes in dozens of modules: `(block $out (loop $in A (br_if $out c) B (br $in)))` → `(loop $in A
+(if !c (then B (br $in))))`, one rule in `_leadingBrIfToIf` (−910; upstream gets there in rounds).
+With it: `selectify` on effect-free arms and `if (if)` joined, below -Oz within a slice of
+upstream's `CostAnalyzer` (`_tooCostly`; a height limit lost six -O2 11 bytes); `(br $self v)`;
+a one-entry `br_table` as a `br_if`. Corpus -Oz → **806,577** (−1,077). Dropped: porting
+`optimizeLoop` (+267), a second round (six -O2 +70), splicing an unbranched first block (+49).
+Left: 200 (1_fib-rs 66). Test: `remove_unused_brs_tables.test.ts` (28).
 
 **Step 24 (2026-12-08): upstream's OptimizeInstructions rules (divergence OI1).** Its 1,811
 (less the floor, 202 modules) was spread thin; the opcode delta (`select` −253, `eqz` −286,
@@ -230,6 +226,12 @@ upstream inlining callees our inliner refuses (a multi-value call's `pop`s as ar
 remove-unused-module-elements 830 in 23 modules: upstream removes an imported function nothing
 references (an unused WASI `proc_exit`), ours kept every import. Now gone at every level:
 corpus −666 each, six unchanged. Test: `remove_unused_imports.test.ts`.
+
+**Step 27 (2026-12-08): LocalCSE into the `then` arm.** local-cse's 491 was 228 modules at 1
+byte: the allocator's `memory.size << 16` compared, then recomputed in the arm. Ours cleared
+the available set after every condition; upstream's walker connects the condition to the
+`then` arm. Corpus -Oz → **802,566** (−622), six -Oz → **137,272** (−179), -O2 → 139,108;
+speed unchanged. Test: `local_cse_if_condition.test.ts`.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

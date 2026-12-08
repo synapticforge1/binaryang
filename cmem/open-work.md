@@ -175,7 +175,9 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     vacuum 217, remove-unused-brs 205, reorder-locals 203, duplicate-function-elimination 189,
     simplify-globals-optimizing 155, constraint-analysis 147, directize 102; simplify-locals
     −571. **Step 26:** unused imported functions removed — corpus 803,188 (−0.839%).
-    **Next:** local-cse (491, 242 modules).
+    **Step 27:** local-cse reuses the condition's values in the `then` arm (228 of its 242
+    modules were the allocator's grow check) — corpus 802,566 (−0.916%), six -Oz 137,272
+    (−0.254%). **Next:** code-folding (332), vacuum (217), remove-unused-brs (205).
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

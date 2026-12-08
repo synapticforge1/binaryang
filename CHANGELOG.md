@@ -55,6 +55,11 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   52)))`, keeping the write; an `if` on such a value takes its arm. Inlining leaves this shape
   when a constant argument meets the callee's arithmetic. The corpus's `-Oz` is 582 bytes
   smaller (`-O2` 574, `-O3` 844); the six benchmark modules are unchanged.
+- **Output change. `--local-cse` (and `-O2` and up) reuses in an `if`'s `then` arm a value its
+  condition computed**, as upstream binaryen does: the arm is entered only from the condition.
+  Every allocator's grow check (`memory.size` shifted, compared, then computed again) is the
+  common case. The corpus's `-Oz` is 622 bytes smaller (`-O2` 748, `-O3` 634); the six
+  benchmark modules' `-Oz` 179 (`-O2` 166); run speed unchanged.
 - **Output change. `--remove-unused-module-elements` (and every `-O` level, which runs it)
   removes an imported function nothing references**, as upstream binaryen does: no call,
   `ref.func`, table entry, export or start function names it. The optimized module asks the
