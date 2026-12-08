@@ -1,11 +1,11 @@
 # The size gap to upstream `wasm-opt -Oz` — open-work item 2, closed
 
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
-Last verified 2026-12-07.
+Last verified 2026-12-08.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 23): corpus -Oz 806,577 bytes, −0.421%,
-BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,983 (+0.263%), -O2 139,775
-(−2.16%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
+**Now (2026-12-08, branch `opt/below-upstream`, step 24): corpus -Oz 804,436 bytes, −0.685%,
+BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,451 (−0.124%, below
+upstream's 137,621), -O2 139,274 (−2.51%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 
@@ -139,22 +139,12 @@ remove-unused-brs 2,251, constraint-analysis 985, simplify-locals 776 (six: 121,
 constraint-analysis leads there only through the two debug builds). Owner: simplify-locals first.
 
 **Step 19 (2026-12-07): SimplifyLocals moves the stack's values (divergence SL1).** The 2,357
-was almost all multi-value calls (eight of the top ten modules declare 16+ two-result
-signatures). Our reader keeps a multi-value call as the node for its LAST value with sibling
-`pop`s for the earlier ones, and the walk never moved a `pop`: `call; local.set 1; local.set 0;
-local.get 0; local.get 1; f64.add` stayed. Now (a) a set of a `pop` sinks into its local's
-first get (a tee when read again), and a set of the call into its local's one get, when only
-`pop`s run before that get in its statement and the statements between leave the stack alone
-(`_stackSinks`, run in a round with no other sink) — the example becomes `call; f64.add`; (b) a
-bare `pop` stops nothing in the walk (a multi-value result at a function's end kept the set
-before it). Corpus -Oz 810,645 → **809,312**: (a) −1,145 (−34 had it asked the local's ONE get, −759
-with the first get as a tee, the rest with a bare `pop` skipped between), (b) −188; -O2 −1,329, -O3 −1,943, -Os −1,345, -O1 unchanged; the six unchanged (no
-multi-value calls). Found on the way: the walk sank a multi-value call like any value, so into a
-get with an operand before it its first value went OVER that operand — valid and wrong, only in
-hand-written stack code; (a)'s rule replaces it. What nostructure still finds (1,548 before (b)):
-upstream hoists constants and arguments above a multi-value call (`f64.const 1` under the
-call's results), and local renumbering. Tests: `simplify_locals_stack.test.ts` (7; the wrong
-sink fails on the old pass).
+was multi-value calls: our reader keeps one as the node for its LAST value with sibling `pop`s,
+and the walk never moved a `pop`. Now a set of a `pop` sinks into its local's first get (a tee
+when read again), the call's set into its one get, when only `pop`s run before (`_stackSinks`);
+a bare `pop` stops nothing. Corpus -Oz 810,645 → **809,312** (-O3 −1,943); six unchanged.
+Found: the walk sank a multi-value call over an operand pushed before (hand-written stack code
+only). Tests: `simplify_locals_stack.test.ts`.
 
 **Re-ranked on the corpus after step 19 (2026-12-07), and a FLOOR found.** 23 passes that do
 nothing here (gsi, once-reduction, …) each scored exactly 848: upstream `wasm-opt` with ANY
@@ -168,23 +158,14 @@ directize 84; coalesce-locals −192, simplify-locals −1,437. **The floor is a
 own: 848 that upstream's StackIR passes find in our output.**
 
 **Step 20 (2026-12-07): the call goes where its two values are read (SL1 widened).**
-remove-unused-brs's top module, 27_ConsoleLogStringCompare, was a multi-value pattern again:
-`call 4; local.set 0; local.set 1; i32.const …×5; local.get 1; local.get 0; call 2`, where
-upstream lets the call wait past the constants. `_pairSink`: `(local.set $l (call))
-(local.set $f (pop))` and a later consumer whose operands run `(local.get $f) (local.get $l)`
-become `(… (pop) (call) …)`, no local at all (upstream keeps `call; local.set; local.get`), when
-everything the call passes may change places with it. Those locals were REUSED (coalescing:
-locals 0 and 1 held every pair), so `_readsOf` counts a set's readers in its WINDOW — up to
-the next top-level set of the local, no branch or other write inside — when every get of the
-local lies in some window (a handler's or a loop-top's get does not, and keeps the whole-
-function count, which also makes the `try` case safe). Corpus -Oz 809,312 → **809,018** (−294;
--O2 −366, -O3 −294, -Os −298); six unchanged. 🔧 First committed at 808,945; the gate's
-direct-behaviour step caught 38_MathHyperbolic (-O3/-Os/-Oz) writing other memory: a `pop` sunk
-as a tee into a call's argument while a pair sink moved that call past two reads in the same
-round. Now one sink per list stretch per round (`fence`); the 73 bytes were wrong sinks. Windows for every set took 30,000 sets to 7.7 s (bound
-4 s): only the locals a stack value is set to get them. Still open: our pipeline leaves `(block
-(pop) (local.set 0 (call)) (local.get 0))` in a consumer, which no window closes (not the body).
-Tests: `simplify_locals_stack.test.ts` (12).
+`_pairSink`: `(local.set $l (call)) (local.set $f (pop))` and a later consumer reading
+`$f $l` become `(… (pop) (call) …)` when the call may pass what lies between. Reused locals
+(coalescing) count readers in a WINDOW, up to the next top-level set, where every get lies in
+one. Corpus -Oz → **809,018** (−294). 🔧 First committed at 808,945: direct-behaviour caught
+38_MathHyperbolic writing other memory (a `pop` sunk as a tee while a pair sink moved its call
+in the same round); now one sink per stretch per round (`fence`). Windows only for locals a
+stack value is set to (30,000 sets took 7.7 s). Open: `(block (pop) (local.set 0 (call))
+(local.get 0))` in a consumer.
 
 **Step 21 (2026-12-07): upstream 133's trivial-instruction inlining.** inlining-optimizing's
 2,240 (less the floor, per module against `--gsi`) led with 39_JstyperBasic 583 and four tiny
@@ -225,6 +206,18 @@ leading trims folded into an added constant. Corpus -Oz 807,654 → **806,577** 
 unbranched first block (six -O2 +49). Left: 200 in 27 modules, 1_fib-rs 66 (a 13-entry table
 upstream makes two `if`s with a new local; leading trims upstream takes at a byte's loss that
 its later passes recover). Tests: `remove_unused_brs_tables.test.ts` (28).
+
+**Step 24 (2026-12-08): upstream's OptimizeInstructions rules (divergence OI1).** Its 1,811
+(less the floor, 202 modules) was spread thin; the opcode delta (`select` −253, `eqz` −286,
+`rem_u`/`div_u` by powers of two, `gt_u x 0`) named the families: `optimizeBoolean`,
+`optimizeSelect`'s 0 / 1 rules, comparisons on a constant, `combineAnd`/`Or`, powers of two,
+signed → unsigned with `getMaxBits` and `LocalScanner`. A known result kept its operand as
+`(block (drop x) r)`, which our pipeline did not fold under an `if` (+26) until the pass
+hoisted it (−413). Corpus -Oz → **804,436** (−2,141; -O3 −2,238), six -Oz → **137,451**
+(−532), -O2 → 139,274; that gap 1,811 → 89. Speed: JSC rust-release read +2.5 / +5.8% at
+`run(300)`; at `run(900)` −1.4 to +3.0% with a byte-identical module 2.3%, and ablating the
+`select` → `and` rule changed nothing head to head (+0.1, +0.2%): noise, kept.
+Test: `optimize_instructions_upstream.test.ts` (19).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

@@ -55,6 +55,14 @@
   block; a one-entry `br_table` as a `br_if`; leading trims folding into an added constant.
   Corpus -Oz 807,654 → 806,577 (−1,077; -O2 −1,081, -O3 −1,196, -Os −1,077), six -Oz
   137,988 → 137,983, -O2 139,780 → 139,775; speed unchanged (V8, JSC).
+- **Behaviour, output change (step 24, divergence OI1):** OptimizeInstructions ports upstream's
+  `optimizeBoolean`, `optimizeSelect`'s 0 / 1 and boolean rules, the integer rules on a
+  constant (`optimizeWithConstantOnRight`, `optimizeRelational`'s, the canonical comparisons,
+  powers of two, signed → unsigned), `combineAnd` / `combineOr`, `eqz` / `wrap` / reinterpret
+  pairs, `getMaxBits` with `LocalScanner`; a known result keeps its operand's effects and an
+  `if` on that block hoists it. Corpus -Oz 806,577 → 804,436 (−2,141; -O2 −2,110, -O3 −2,238,
+  -Os −2,113, -O1 unchanged), six -Oz 137,983 → 137,451 (below upstream's 137,621), -O2
+  139,775 → 139,274; speed unchanged (V8, JSC) (`optimize_instructions_upstream.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

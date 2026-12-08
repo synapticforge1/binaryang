@@ -40,6 +40,16 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   a `br_table` with one entry besides its default a `br_if`. Below `-Oz`, code that now runs
   unconditionally is limited by upstream binaryen's cost rule. The corpus's `-Oz` is 1,077 bytes
   smaller (`-O2` 1,081, `-O3` 1,196); the six benchmark modules' 5; run speed unchanged.
+- **Output change. `--optimize-instructions` (and `-O2` and up) takes many more of upstream
+  binaryen's rules**: a condition drops what only changes which non-zero value it is (`x != 0`,
+  `0 - x`); `select` between 0 and 1 becomes its condition (or its `eqz`), and over 0 / 1
+  values an `and` or `or`; `eqz a & eqz b` becomes `eqz (a | b)`, and `a != 0 | b != 0`
+  one test; comparisons against 0, -1, 1 and the signed limits take their shorter or constant
+  form; `x + 5 == 7` becomes `x == 2`, `eqz (x - y)` `x == y`; multiplying, dividing or taking
+  the remainder by a power of two becomes a shift or a mask; a signed operation on a value that
+  cannot be negative (including a local only ever given such values) becomes unsigned. The
+  corpus's `-Oz` is 2,141 bytes smaller (`-O2` 2,110, `-O3` 2,238, `-Os` 2,113); the six
+  benchmark modules' `-Oz` 532 (`-O2` 501), now below upstream binaryen's; run speed unchanged.
 - **Fix. `--remove-unused-brs` no longer turns an `if` into a `select` when its condition leaves
   a value for later code**: in stack code such as `call $two; if (result i32) … end; i32.add`
   (a two-value call whose first value the `i32.add` uses), the `select` took that value as an

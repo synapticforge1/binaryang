@@ -1,7 +1,8 @@
 # Divergences — DESIGN rows: the IR, the passes and constant folding
 
-Decisions to keep where binaryen-ts represents or processes something differently from upstream binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1, SL1, RB1).
-Last verified 2026-12-07. The register, its classes and the checklist are in [divergences.md](divergences.md).
+Decisions to keep where binaryen-ts represents or processes something differently from upstream
+binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1, SL1, RB1, OI1).
+Last verified 2026-12-08. The register, its classes and the checklist are in [divergences.md](divergences.md).
 
 ## DESIGN rows
 
@@ -200,3 +201,18 @@ Last verified 2026-12-07. The register, its classes and the checklist are in [di
     Step 23 (2026-12-08): porting `optimizeLoop` and running the rules twice each cost bytes
     (corpus +267 / +8, six -O2 +66 / +70), so the direct rule stands.
     `remove_unused_brs_tables.test.ts`
+- **id:** OI1
+  - vs: binaryen
+  - what differs: OptimizeInstructions ports a PART of upstream's pass (step 24): conditions
+    (`optimizeBoolean`), integer comparisons and arithmetic with a constant, `select` between 0
+    and 1 and over 0 / 1 values, `and` / `or` of two like tests, powers of two, signed to
+    unsigned, the bits a local holds (`LocalScanner`), `eqz` of a difference, `wrap` / `extend`
+    and reinterpret pairs. Not ported: the order of two non-constant operands (by node kind and
+    local index; size-neutral), float rules, sign-extension rules, memory offset folding,
+    `optimizeTernary`, the GC rules. A result known whatever the operand is keeps the operand
+    as `(block (drop x) r)`, refused around a `pop` or a branch; and `if (block S… c)` becomes
+    `(block S… (if c))` in this pass (upstream leaves that to MergeBlocks, ours did not fold it)
+  - class: DESIGN
+  - status / authority: open-work 31 step 24, 2026-12-08: what upstream's pass still found on
+    our corpus -Oz went 1,811 → 89. The hoist measured −413 once the dropped-operand form
+    existed (+26 without it). `optimize_instructions_upstream.test.ts`

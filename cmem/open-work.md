@@ -165,8 +165,10 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     (−0.288%), six -Oz 137,988 (+0.267%); that pass's gap 1,850 → 1,591. **Step 23** (owner:
     finish remove-unused-brs): the loop whose exit is partway down, wider `select`s within
     upstream's cost, and three smaller rules — corpus 806,577 (−0.421%), six -Oz 137,983; that
-    pass's gap → 200. **Next:** owner's pick — optimize-instructions (1,299) or what runs
-    after inlining.
+    pass's gap → 200. **Step 24** (owner: optimize-instructions, then post-inline
+    re-optimization): upstream's boolean, select, comparison, power-of-two and local-bits rules
+    (OI1) — corpus 804,436 (−0.685%), six -Oz 137,451 (−0.124%, below upstream); that pass's
+    gap 1,811 → 89. **Next:** the re-optimization upstream runs after inlining.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 
