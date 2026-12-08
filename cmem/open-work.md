@@ -177,7 +177,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     −571. **Step 26:** unused imported functions removed — corpus 803,188 (−0.839%).
     **Step 27:** local-cse reuses the condition's values in the `then` arm (228 of its 242
     modules were the allocator's grow check) — corpus 802,566 (−0.916%), six -Oz 137,272
-    (−0.254%). **Next:** code-folding (332), vacuum (217), remove-unused-brs (205).
+    (−0.254%). **Step 28:** code-folding writes a block's shared branch value once — corpus
+    802,356 (−0.942%). **Next:** vacuum (217), remove-unused-brs (205), reorder-locals (203).
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

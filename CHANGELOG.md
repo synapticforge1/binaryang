@@ -66,6 +66,11 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   host for that many fewer imports; an import object that still supplies them works unchanged.
   The corpus is 666 bytes smaller at every level (most often an unused WASI `proc_exit`); the
   six benchmark modules are unchanged.
+- **Output change. `--code-folding` (and `-O2` and up) writes once the value every way out of a
+  block carries**, as upstream binaryen does: a block whose `br`s and fall-through all end with
+  the same value (such as `(local.get $p)`) gives none, and the value follows it; a block that
+  is a statement's first operand runs before that statement. The corpus's `-Oz` is 210 bytes
+  smaller (`-O2` 230, `-O3` 210, `-Os` 210); the six benchmark modules are unchanged.
 - **Fix. `--remove-unused-brs` no longer turns an `if` into a `select` when its condition leaves
   a value for later code**: in stack code such as `call $two; if (result i32) … end; i32.add`
   (a two-value call whose first value the `i32.add` uses), the `select` took that value as an

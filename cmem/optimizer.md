@@ -3,7 +3,7 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-08.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 27): corpus -Oz 802,566 bytes, −0.916%,
+**Now (2026-12-08, branch `opt/below-upstream`, step 28): corpus -Oz 802,356 bytes, −0.942%,
 BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,272 (−0.254%, below
 upstream's 137,621), -O2 139,108 (−2.62%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
@@ -202,17 +202,13 @@ a one-entry `br_table` as a `br_if`. Corpus -Oz → **806,577** (−1,077). Drop
 `optimizeLoop` (+267), a second round (six -O2 +70), splicing an unbranched first block (+49).
 Left: 200 (1_fib-rs 66). Test: `remove_unused_brs_tables.test.ts` (28).
 
-**Step 24 (2026-12-08): upstream's OptimizeInstructions rules (divergence OI1).** Its 1,811
-(less the floor, 202 modules) was spread thin; the opcode delta (`select` −253, `eqz` −286,
-`rem_u`/`div_u` by powers of two, `gt_u x 0`) named the families: `optimizeBoolean`,
-`optimizeSelect`'s 0 / 1 rules, comparisons on a constant, `combineAnd`/`Or`, powers of two,
-signed → unsigned with `getMaxBits` and `LocalScanner`. A known result kept its operand as
-`(block (drop x) r)`, which our pipeline did not fold under an `if` (+26) until the pass
-hoisted it (−413). Corpus -Oz → **804,436** (−2,141; -O3 −2,238), six -Oz → **137,451**
-(−532), -O2 → 139,274; that gap 1,811 → 89. Speed: JSC rust-release read +2.5 / +5.8% at
-`run(300)`; at `run(900)` −1.4 to +3.0% with a byte-identical module 2.3%, and ablating the
-`select` → `and` rule changed nothing head to head (+0.1, +0.2%): noise, kept.
-Test: `optimize_instructions_upstream.test.ts` (19).
+**Step 24 (2026-12-08): upstream's OptimizeInstructions rules (OI1).** Its 1,811 (202
+modules) was spread thin; the opcode delta named the families: `optimizeBoolean`, `optimizeSelect`,
+comparisons on a constant, `combineAnd`/`Or`, powers of two, signed → unsigned (`getMaxBits`). A
+known result kept as `(block (drop x) r)` cost +26 until the `if` hoist (−413). Corpus -Oz →
+**804,436** (−2,141), six -Oz → **137,451**; gap → 89. JSC's +2.5 / +5.8% was noise (an
+identical module moved 2.3%). Test:
+`optimize_instructions_upstream.test.ts`.
 
 **Step 25 (2026-12-08): what runs after inlining (divergence PC1).** inlining-optimizing's 866
 (13 modules) was mostly one inlined helper: `(i32.wrap_i64 (i64.shr_u (local.tee $l (i64.const
@@ -232,6 +228,12 @@ byte: the allocator's `memory.size << 16` compared, then recomputed in the arm. 
 the available set after every condition; upstream's walker connects the condition to the
 `then` arm. Corpus -Oz → **802,566** (−622), six -Oz → **137,272** (−179), -O2 → 139,108;
 speed unchanged. Test: `local_cse_if_condition.test.ts`.
+
+**Step 28 (2026-12-08): CodeFolding, a block's shared value.** Upstream folds the value every
+way out of a block carries (a `br $b (local.get 3)` and the fall-through's `local.get 3`),
+the block made void. Wrapping an operand block cost +116 (our merge-blocks keeps the wrapper);
+hoisting a first operand before its statement: corpus -Oz → **802,356** (−210),
+six unchanged. Test: `code_folding_branch_values.test.ts`.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

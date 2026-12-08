@@ -74,6 +74,10 @@
   available in its `then` arm (upstream's `connectAdjacentBlocks`; it cleared there). Corpus -Oz
   803,188 → 802,566 (−622; -O2 −748, -O3 −634, -Os −661), six -Oz 137,451 → 137,272, -O2
   139,274 → 139,108; speed unchanged (`local_cse_if_condition.test.ts`).
+- **Behaviour, output change (step 28):** CodeFolding writes once the value all of a block's
+  ways out carry (`foldBranchValues`); a first-operand block is hoisted before its statement.
+  Corpus -Oz 802,566 → 802,356 (−210; -O2 −230, -O3 −210, -Os −210), six unchanged
+  (`code_folding_branch_values.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

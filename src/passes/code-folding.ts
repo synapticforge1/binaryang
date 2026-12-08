@@ -40,7 +40,8 @@
  *
  * **Branch tails** (open-work 31): what every way into a block's `end` ends with — its
  * fall-through and each plain `br` to it — is written once, after the block
- * ({@link foldBranchTails}).
+ * ({@link foldBranchTails}). And the value they all carry, in a block with one: the block
+ * becomes void and the value follows it ({@link foldBranchValues}, step 28).
  *
  * Reference: `WebAssembly/binaryen/src/passes/CodeFolding.cpp`
  *
@@ -50,6 +51,7 @@
 import {
   type BlockExpr,
   blockParamsOf,
+  type BreakExpr,
   type Expression,
   ExpressionKind,
   type IfExpr,
@@ -65,7 +67,7 @@ import {
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import type { Var } from '../ir/ir.ts';
 import { None, Unreachable } from '../ir/types.ts';
-import { mapChildrenShallow, mapExpression, walkExpression } from '../ir/walk.ts';
+import { mapChildrenShallow, mapExpression, visitChildren, walkExpression } from '../ir/walk.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { pushAll } from '../core/arrays.ts';
 
@@ -82,7 +84,11 @@ export class CodeFoldingPass implements Pass {
   run(module: WasmModule, _options: PassOptions): void {
     for (const fn of module.functions) {
       fn.body = mapExpression(fn.body, _foldSequences);
-      for (let round = 0; round < 1000 && foldBranchTails(fn); round++);
+      for (
+        let round = 0;
+        round < 1000 && (foldBranchTails(fn) || foldBranchValues(fn));
+        round++
+      );
       // One fold per round, as upstream: each changes the tails the next sees.
       for (
         let round = 0;
@@ -644,4 +650,118 @@ function commonWayTail(b: BlockExpr, into: WayIn[]): { lists: WayIn[]; depth: nu
     depth = k;
   }
   return depth === 0 ? null : { lists: ways, depth };
+}
+
+/**
+ * The value every way out of a block carries, written once after it:
+ *
+ *     (block $b (result t) …(br $b V)… V)   →   (block $b …(br $b)…) V
+ *
+ * Upstream's CodeFolding folds a block's tails with its values. Every branch to `$b` must be a
+ * plain `br` with one value (a `br_if`, `br_table` or `br_on_*` to it leaves nothing folded),
+ * the block's fall-through (if it has one) ends with the same value, and at least two ways out
+ * carry it. `V` is read where it was, just before the block's end: nothing runs between a `br`
+ * and the code after the block. It moves only if it branches to no label it does not declare
+ * and holds no `pop` ({@link pinned}). A block in a list is followed by `V`; one that is an
+ * operand becomes `(block (result t) (block $b …) V)` only if that still saves bytes. The block,
+ * now void, may then have statement tails for {@link foldBranchTails}. One fold per call.
+ */
+function foldBranchValues(fn: WasmFunction): boolean {
+  const seen = new Set<Expression>();
+  const declared = new Set<string>();
+  const twice = new Set<string>();
+  const brs = new Map<string, BreakExpr[]>();
+  const other = new Set<string>();
+  const inList = new Set<Expression>();
+  // A block that is the first operand of a list's item: it can run before that item.
+  const firstOf = new Map<Expression, Expression>();
+  const candidates: BlockExpr[] = [];
+  let refuse = false;
+  walkExpression(fn.body, (e) => {
+    if (seen.has(e)) refuse = true;
+    seen.add(e);
+    switch (e.kind) {
+      case ExpressionKind.Try:
+      case ExpressionKind.TryTable:
+        refuse = true;
+        break;
+      case ExpressionKind.Break: {
+        const t = labelName(e.target);
+        if (e.condition !== undefined || e.values.length !== 1) other.add(t);
+        else brs.set(t, [...(brs.get(t) ?? []), e]);
+        break;
+      }
+      case ExpressionKind.Switch:
+        for (const t of [...e.targets, e.defaultTarget]) other.add(labelName(t));
+        break;
+      case ExpressionKind.BrOn:
+      case ExpressionKind.Rethrow:
+        other.add(labelName(e.target));
+        break;
+      case ExpressionKind.Block:
+        if (
+          e.label !== '' && e.type !== None && !Array.isArray(e.type) &&
+          blockParamsOf(e) === undefined
+        ) candidates.push(e);
+        break;
+      default:
+        break;
+    }
+    if (DECLARES_LABEL.has(e.kind)) {
+      const l = (e as { label: string }).label;
+      if (l !== '') {
+        if (declared.has(l)) twice.add(l);
+        declared.add(l);
+      }
+    }
+    if (e.kind === ExpressionKind.Region || e.kind === ExpressionKind.Block) {
+      for (const c of e.children) {
+        inList.add(c);
+        if (c.kind === ExpressionKind.Block || c.kind === ExpressionKind.Region) continue;
+        let first: Expression | undefined;
+        visitChildren(c, (x) => {
+          first ??= x;
+        });
+        if (first?.kind === ExpressionKind.Block) firstOf.set(first, c);
+      }
+    }
+  });
+  if (refuse) return false;
+
+  for (const b of candidates) {
+    if (other.has(b.label) || twice.has(b.label)) continue;
+    const into = brs.get(b.label) ?? [];
+    if (into.length === 0) continue;
+    const values = into.map((br) => br.values[0]!);
+    const last = b.children[b.children.length - 1];
+    const falls = last !== undefined && !neverFallsThrough(last);
+    if (falls) values.push(last);
+    if (values.length < 2) continue;
+    const v = values[0]!;
+    if (pinned(v)) continue;
+    const key = deepKey(v);
+    if (!values.every((x) => x.kind === v.kind && deepKey(x) === key)) continue;
+    const parent = inList.has(b) ? undefined : firstOf.get(b);
+    if (!inList.has(b) && parent === undefined) continue;
+    const cut = new Set<Expression>(into);
+    const kids = falls ? b.children.slice(0, -1) : b.children;
+    const fold = (): BlockExpr => ({ ...b, type: None, children: kids.map(rebuild) });
+    const rebuild = (e: Expression): Expression => {
+      if (cut.has(e)) return { ...(e as BreakExpr), values: [] };
+      if (e === b) return parent === undefined ? fold() : v;
+      if (e.kind === ExpressionKind.Region || e.kind === ExpressionKind.Block) {
+        const children: Expression[] = [];
+        for (const c of e.children) {
+          if (c === parent) children.push(fold());
+          children.push(rebuild(c));
+          if (c === b) children.push(v);
+        }
+        return { ...e, children };
+      }
+      return mapChildrenShallow(e, rebuild);
+    };
+    fn.body = rebuild(fn.body) as RegionExpr;
+    return true;
+  }
+  return false;
 }
