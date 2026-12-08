@@ -27,7 +27,10 @@
  * Branches anywhere else are left unchanged, apart from jump threading below
  * (which also sends a block's branches to its parent when it is the parent's
  * last statement) and adjacent `br_if`s to one label merging on `i32.or`
- * ({@link _mergeBrIfs}).
+ * ({@link _mergeBrIfs}), a run of `br_if`s on one value's constants becoming a
+ * `br_table` ({@link _tablify}), a `br_table`'s default entries at its ends
+ * going ({@link _trimSwitch}), and an `if` holding one branch becoming a
+ * `br_if` ({@link _optimizeIf}).
  *
  * Precondition: the tail child must have type `none` so that removing the
  * branch does not change the block's result type.
@@ -46,6 +49,7 @@ import {
   type IfExpr,
   labelName,
   makeBinary,
+  makeBlock,
   makeBreak,
   makeDrop,
   makeI32Const,
@@ -53,17 +57,24 @@ import {
   makeNop,
   makeRegion,
   makeSelect,
+  makeSwitch,
   makeUnary,
   type RegionExpr,
+  type SwitchExpr,
+  typeOf,
   UnaryOp,
 } from '../ir/expressions.ts';
 import type { WasmModule } from '../ir/module.ts';
-import { varName } from '../ir/ir.ts';
-import { None, ValType } from '../ir/types.ts';
+import { requireIndex, varName } from '../ir/ir.ts';
+import { None, Unreachable, ValType } from '../ir/types.ts';
+import { slots } from '../ir/derive-types.ts';
+import { operandsInOrder } from '../ir/phantoms.ts';
 import { deepEffects, hasSideEffects, invalidates, mergeEffects } from '../ir/effects.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { expressionHeight, MAX_NESTING_DEPTH, nestingDepth } from '../ir/nesting.ts';
 import { branchTargets, mapChildrenShallow, mapExpression, walkExpression } from '../ir/walk.ts';
+import { unique } from '../ir/made-up-names.ts';
+import { deepKey } from './code-folding.ts';
 
 // ---------------------------------------------------------------------------
 // Pass class
@@ -85,7 +96,10 @@ export class RemoveUnusedBrsPass implements Pass {
       // add a level at the very limit — left as it was if that is still past (the input was
       // within: the runner checks it first). Below the limit, nothing changes.
       for (const merge of [true, false]) {
-        const body = _tailReturn(mapExpression(fn.body, (e) => _removeUnusedBrsNode(e, merge)));
+        const labels = _labelsOf(fn.body);
+        const body = _tailReturn(
+          mapExpression(fn.body, (e) => _removeUnusedBrsNode(e, merge, labels)),
+        );
         const out = _dropFlowingBrs(body, _NONE) as RegionExpr;
         if (nestingDepth(out, MAX_NESTING_DEPTH) <= MAX_NESTING_DEPTH) {
           fn.body = out;
@@ -102,13 +116,162 @@ registerPass(RemoveUnusedBrsPass);
 // Implementation
 // ---------------------------------------------------------------------------
 
-function _removeUnusedBrsNode(expr: Expression, merge: boolean): Expression {
+function _removeUnusedBrsNode(expr: Expression, merge: boolean, labels: Set<string>): Expression {
   const brIfs = merge ? _mergeBrIfs : <T>(e: T) => e;
   if (expr.kind === ExpressionKind.If) return _optimizeIf(expr);
-  if (expr.kind === ExpressionKind.Region) return brIfs(_threadJumps(expr));
+  if (expr.kind === ExpressionKind.Switch) return _trimSwitch(expr);
+  if (expr.kind === ExpressionKind.Region) return _tablify(brIfs(_threadJumps(expr)), labels);
   if (expr.kind !== ExpressionKind.Block) return expr;
-  const threaded = brIfs(_threadJumps(expr));
+  const threaded = _tablify(brIfs(_threadJumps(expr)), labels);
   return threaded.kind === ExpressionKind.Block ? _optimizeBlock(threaded) : threaded;
+}
+
+/**
+ * A `br_table`'s entries that go to its default at either end are not needed (open-work 31,
+ * upstream's `optimizeSwitch`): trailing ones go, and leading ones go with the index shifted down
+ * by their number — out of range is the default too, and `i32.sub` wraps below zero to a large
+ * index, so every value still picks the same label:
+ *
+ *     (br_table $d $d $a $b $d $d (x))   →   (br_table $a $b $d (i32.sub x (i32.const 2)))
+ *
+ * Only tables whose labels are all names, which compare by name.
+ */
+function _trimSwitch(s: SwitchExpr): Expression {
+  const all = [...s.targets, s.defaultTarget];
+  if (!all.every((t) => t.kind === 'name')) return s;
+  const d = labelName(s.defaultTarget);
+  let end = s.targets.length;
+  while (end > 0 && labelName(s.targets[end - 1]!) === d) end--;
+  let lead = 0;
+  while (lead < end && labelName(s.targets[lead]!) === d) lead++;
+  // The shift costs `i32.const lead` and `i32.sub`, three bytes below 64: kept only past that.
+  if (lead <= (lead < 64 ? 3 : 4)) lead = 0;
+  if (lead === 0 && end === s.targets.length) return s;
+  const condition = lead === 0
+    ? s.condition
+    : makeBinary(BinaryOp.SubI32, s.condition, makeI32Const(lead));
+  return { ...s, targets: s.targets.slice(lead, end), condition };
+}
+
+/** Every label a function declares or names: the fresh `$tablify` labels are clear of them. */
+function _labelsOf(body: Expression): Set<string> {
+  const labels = new Set<string>();
+  walkExpression(body, (n) => {
+    if (_DECLARES_LABEL.has(n.kind)) {
+      const l = (n as { label: string }).label;
+      if (l !== '') labels.add(l);
+    }
+    if (n.kind === ExpressionKind.Break) labels.add(labelName(n.target));
+    if (n.kind === ExpressionKind.Switch) {
+      for (const t of [...n.targets, n.defaultTarget]) labels.add(labelName(t));
+    }
+  });
+  return labels;
+}
+
+/**
+ * A run of conditional branches testing one value against constants is one `br_table` (open-work
+ * 31, upstream's `tablify`, run after the `br_if` merge as upstream's is):
+ *
+ *     (br_if $a (i32.eq X (i32.const 2))) (br_if $b (i32.eq X (i32.const 3)))
+ *     (br_if $c (i32.eq X (i32.const 4)))
+ *       →  (block $t (br_table $a $b $c $t (i32.sub X (i32.const 2))))
+ *
+ * Upstream's heuristics: at least 3 valueless `br_if`s in a row, each on `i32.eq(X, const)` or
+ * `i32.eqz(X)` (constant 0), X the same expression in each and without effects (the first may be
+ * a `local.tee` of it, the rest reads of that local), the constants distinct and below 2^31 - 1,
+ * their range at most 1,024 and at most three times the number of branches. A value matching no
+ * constant takes the default to the new block's end, where the last `br_if` would have fallen
+ * through. Only targets that are names: the new block adds a level an index would cross.
+ */
+function _tablify<T extends Expression & { children: Expression[] }>(
+  e: T,
+  labels: Set<string>,
+): T {
+  const list = e.children;
+  if (list.length <= 1) return e;
+  let out: Expression[] | undefined;
+  // `list[copied..]` is not in `out` yet.
+  let copied = 0;
+  let start = 0;
+  while (start < list.length - 1) {
+    const first = _tableBrIf(list[start]!);
+    if (first === null) {
+      start++;
+      continue;
+    }
+    const value = first.value;
+    let same: (x: Expression) => boolean;
+    if (value.kind === ExpressionKind.LocalTee) {
+      const local = requireIndex(value.var, 'local index');
+      same = (x) =>
+        x.kind === ExpressionKind.LocalGet && requireIndex(x.var, 'local index') === local;
+    } else if (hasSideEffects(deepEffects(value))) {
+      start++;
+      continue;
+    } else {
+      const key = deepKey(value);
+      same = (x) => deepKey(x) === key;
+    }
+    const used = new Set<number>([first.constant]);
+    const run = [first];
+    let end = start + 1;
+    for (; end < list.length; end++) {
+      const next = _tableBrIf(list[end]!);
+      if (next === null || used.has(next.constant) || !same(next.value)) break;
+      used.add(next.constant);
+      run.push(next);
+    }
+    const num = run.length;
+    if (num >= 3) {
+      let min = first.constant, max = first.constant;
+      for (const r of run) {
+        min = Math.min(min, r.constant);
+        max = Math.max(max, r.constant);
+      }
+      const range = max - min;
+      if (range <= 1024 && range <= num * 3) {
+        const name = unique(labels, '$tablify');
+        const table = Array.from({ length: range + 1 }, () => name);
+        for (const r of run) table[r.constant - min] = labelName(r.br.target);
+        const index = min === 0
+          ? first.value
+          : makeBinary(BinaryOp.SubI32, first.value, makeI32Const(min));
+        out ??= [];
+        for (; copied < start; copied++) out.push(list[copied]!);
+        out.push(makeBlock([makeSwitch(table, name, index)], name));
+        copied = end;
+      }
+    }
+    start = end;
+  }
+  if (out === undefined) return e;
+  for (; copied < list.length; copied++) out.push(list[copied]!);
+  return { ...e, children: out };
+}
+
+/** A `br_if` {@link _tablify} can take: the value it tests and the constant it tests it against. */
+interface _TableBrIf {
+  br: BreakExpr;
+  value: Expression;
+  constant: number;
+}
+
+function _tableBrIf(x: Expression): _TableBrIf | null {
+  if (
+    x.kind !== ExpressionKind.Break || x.condition === undefined || x.values.length !== 0 ||
+    x.type !== None || x.target.kind !== 'name'
+  ) return null;
+  const c = x.condition;
+  if (c.kind === ExpressionKind.Unary) {
+    return c.opcode === UnaryOp.EqzI32 ? { br: x, value: c.value, constant: 0 } : null;
+  }
+  if (c.kind !== ExpressionKind.Binary || c.opcode !== BinaryOp.EqI32) return null;
+  const k = c.right;
+  if (k.kind !== ExpressionKind.Const || k.value.type !== ValType.I32) return null;
+  const constant = (k.value.value as number) >>> 0;
+  if (constant >= 0x7fffffff) return null;
+  return { br: x, value: c.left, constant };
 }
 
 /**
@@ -598,6 +761,7 @@ const _sole = (
  * - `if (result t) c (then a) (else b)` → `select a b c` for a numeric `t` and
  *   arms that are each one constant or read. A `select` evaluates `a` and `b`
  *   BEFORE `c`: only when `c` writes nothing they read.
+ * And open-work 31 step 22's two from upstream's `visitIf`, each below.
  */
 function _optimizeIf(expr: IfExpr): Expression {
   const t = _sole(expr.ifTrue);
@@ -608,14 +772,76 @@ function _optimizeIf(expr: IfExpr): Expression {
     // A `br` is `unreachable`; a valueless `br_if` falls through: `none`.
     return { ...t, condition: expr.condition, type: None };
   }
+  // A valueless `br_if` in an `if`: one branch on both (open-work 31, upstream's `visitIf`), the
+  // same size, but a `block` it starts may then become an `if` ({@link _leadingBrIfToIf}):
+  //     (if c1 (then (br_if $l c2)))   →   (br_if $l (select c1 (i32.const 0) c2))
+  // `c1` still runs first; `c2` now runs whatever `c1` is, so it must have no effect at all.
+  if (
+    expr.ifFalse === null && expr.type === None && t?.kind === ExpressionKind.Break &&
+    t.condition !== undefined && t.values.length === 0 && t.type === None &&
+    labelName(t.target) !== expr.label && !hasSideEffects(deepEffects(t.condition))
+  ) {
+    return makeBreak(
+      labelName(t.target),
+      makeSelect(expr.condition, makeI32Const(0), t.condition),
+    );
+  }
+  // With one numeric value, the `br_if` leaves it when not taken: dropped (open-work 31, upstream's
+  // `canTurnIfIntoBrIf`). The value now runs first and whether or not the branch is taken: it
+  // must have no effect, and the condition must not change what it reads.
+  if (
+    expr.ifFalse === null && expr.type === None && t?.kind === ExpressionKind.Break &&
+    t.condition === undefined && t.values.length === 1 && labelName(t.target) !== expr.label &&
+    _NUMERIC.has(typeOf(t.values[0]!))
+  ) {
+    // The value is now pushed BEFORE the condition: one it leaves for a later statement, or takes
+    // from an earlier one, would find it in the way ({@link _sealed}).
+    if (!_sealed(expr.condition)) return expr;
+    const value = deepEffects(t.values[0]!);
+    const cond = { ...deepEffects(expr.condition), pop: false };
+    if (!hasSideEffects(value) && !invalidates(value, cond)) {
+      return makeDrop(makeBreak(labelName(t.target), expr.condition, t.values));
+    }
+  }
   const a = _sole(expr.ifTrue), b = _sole(expr.ifFalse);
   if (_NUMERIC.has(expr.type) && _cheap(a) && _cheap(b)) {
+    // 🔧 The arms are pushed BEFORE the condition, so it must use only values it makes itself and
+    // leave just its one ({@link _sealed}). Unchecked, `call $two; if (result i32) …; i32.add`
+    // — the call's first value used after the `if` — became a `select` that took that value as
+    // its first arm (open-work 31 step 22). Its `pop`s, which {@link invalidates} would take as
+    // clashing with anything, are then the condition's own.
+    if (!_sealed(expr.condition)) return expr;
     const arms = mergeEffects(deepEffects(a), deepEffects(b));
-    if (!invalidates(arms, deepEffects(expr.condition))) {
+    const cond = { ...deepEffects(expr.condition), pop: false };
+    if (!invalidates(arms, cond)) {
       return makeSelect(a, b, expr.condition);
     }
   }
   return expr;
+}
+
+/**
+ * Whether `e`, emitted on its own, takes nothing from the stack below it and leaves its one value:
+ * every `pop` in it stands for a value made inside it. The emitted code simulated: a node takes
+ * one stack value per operand ({@link operandsInOrder}: a construct's own operands only, its body
+ * being balanced by validation) and pushes its result's slots; a `pop` pushes nothing, as it
+ * emits nothing. Below zero, a value came from outside; more than one at the end, a value made
+ * inside is taken outside. Any `unreachable` node: no.
+ */
+function _sealed(e: Expression): boolean {
+  let depth = 0;
+  const visit = (n: Expression): boolean => {
+    if (n.kind === ExpressionKind.Pop) return true;
+    const ops = operandsInOrder(n);
+    for (const o of ops) if (!visit(o)) return false;
+    const t = typeOf(n);
+    if (t === Unreachable) return false;
+    depth -= ops.length;
+    if (depth < 0) return false;
+    depth += slots(t).length;
+    return true;
+  };
+  return visit(e) && depth === 1;
 }
 
 /** A valueless `br_if` to `label`, with no other values. */

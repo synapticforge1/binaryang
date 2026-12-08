@@ -24,6 +24,18 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   binaryen 133 does at every level: the call is never smaller, and constant arguments fold. The
   corpus's `-Oz` is 1,080 bytes smaller; the six benchmark modules' 6 (`-O2` 14); `-O3`, which
   inlined these already, is unchanged.
+- **Output change. `--remove-unused-brs` (and the `-O` levels, which run it) takes five more of
+  upstream binaryen's rules**: three or more `br_if`s testing one value against nearby constants
+  become one `br_table`; a `br_table`'s entries that only repeat its default go from its end,
+  and from its start when that saves bytes; `if c (then (br $l v))` becomes `drop (br_if $l v
+  c)`; `if c1 (then (br_if $l c2))` becomes one `br_if` on a `select`; and an `if` choosing
+  between two constants becomes a `select` also when its condition holds a multi-value call.
+  The corpus's `-Oz` is 284 bytes smaller (`-O3` 358); the six benchmark modules' `-Oz` 69
+  (`-O2` 71).
+- **Fix. `--remove-unused-brs` no longer turns an `if` into a `select` when its condition leaves
+  a value for later code**: in stack code such as `call $two; if (result i32) … end; i32.add`
+  (a two-value call whose first value the `i32.add` uses), the `select` took that value as an
+  arm, and the optimized module computed a different result. Through 4.2.0.
 - **Fix. `--simplify-locals` no longer moves a multi-value call under an operand pushed before
   its local's read**: in hand-written stack code (`call $two; local.set 3; local.get 1;
   local.get 3; f64.mul; …; local.set 2`) the call's first value went above `local.get 1`, and

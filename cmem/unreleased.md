@@ -42,6 +42,13 @@
   `TrivialInstruction::Shrinks` (one instruction on the parameters in order, inlined at every
   level); corpus -Oz 809,018 → 807,938 (−1,080; -O2 −1,084, -Os −1,080, -O3 unchanged), six
   -Oz 138,063 → 138,057, -O2 139,865 → 139,851 (`inlining_trivial.test.ts`).
+- **Behaviour, output change + fix (step 22, divergence RB1):** RemoveUnusedBrs ports
+  upstream's `tablify`, `optimizeSwitch`'s end trims (leading only past their cost), and
+  `visitIf`'s `if`→`br_if` (with a value; around a `br_if`); its `if`→`select` takes a condition
+  holding its own `pop`s. Corpus -Oz 807,938 → 807,654 (−284; -O2 −284, -O3 −358, -Os −284,
+  -O1 unchanged), six -Oz 138,057 → 137,988, -O2 139,851 → 139,780. Fixes an `if`→`select`
+  whose condition left a value for later code (pre-existing, stack code only)
+  (`remove_unused_brs_tables.test.ts`).
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

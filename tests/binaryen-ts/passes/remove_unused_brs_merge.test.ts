@@ -165,7 +165,10 @@ describe('adjacent br_ifs to one label', () => {
           (br_if $l ${EQ(1)})
           (if (call $side) (then (br_if $l ${EQ(7)}))))
         (global.get $g)))`);
-    expect(count(text, 'select')).toBe(0);
+    // The `if` itself becomes `(br_if $l (select (call $side) (i32.const 0) …))`, the call still
+    // first and run as often as before (and, last in its block, a `drop` of that condition); it
+    // is not merged into the `br_if` before it, which would run the call when that one is taken.
+    expect(count(text, 'i32.or')).toBe(0);
     await same(before, after, [0, 1, 7]);
   });
 });

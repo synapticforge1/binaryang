@@ -159,8 +159,11 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     **Step 21** (owner's pick, inlining): upstream 133's trivial-instruction rule — corpus
     807,938 (−0.253%), six -Oz 138,057 (+0.317%). The inlining gap's other 937: spilling
     `pop` arguments to inline them measured −73 at -Oz, +837 at -O3, dropped — the bytes are
-    upstream's post-inline re-optimization ([optimizer.md](optimizer.md)). **Next:** owner's
-    pick — remove-unused-brs, or what runs after inlining.
+    upstream's post-inline re-optimization ([optimizer.md](optimizer.md)). **Step 22**
+    (remove-unused-brs): tablify, `br_table` end trims (RB1), `visitIf`'s `if`→`br_if`, and
+    `select` over a sealed multi-value condition, fixing a wrong `select` — corpus 807,654
+    (−0.288%), six -Oz 137,988 (+0.267%); that pass's gap 1,850 → 1,591. **Next:** owner's
+    pick — optimize-instructions (1,299), what runs after inlining, or more remove-unused-brs.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

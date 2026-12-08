@@ -116,8 +116,10 @@ describe('the bound is exact', () => {
     expect(depthOf(after)).toBeLessThanOrEqual(MAX_NESTING_DEPTH);
     const text = wasm2wat(after).text;
     expect(text).not.toContain('i32.or');
-    // The rest of the pass still ran: the last `br_if` to its own block's end became a drop.
-    expect(text.split('br_if').length - 1).toBe(249);
+    // The rest of the pass still ran: the run, constants 7 to 256 against one value, is one
+    // `br_table` (tablify adds no depth to speak of, so it runs in the unmerged round too).
+    expect(text.split('br_if').length - 1).toBe(0);
+    expect(text.split('br_table').length - 1).toBe(1);
     for (const p of INPUTS) expect(await result(after, p)).toBe(await result(before, p));
   });
 });

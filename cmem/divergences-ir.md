@@ -1,6 +1,6 @@
 # Divergences — DESIGN rows: the IR, the passes and constant folding
 
-Decisions to keep where binaryen-ts represents or processes something differently from upstream binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1, SL1).
+Decisions to keep where binaryen-ts represents or processes something differently from upstream binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1, SL1, RB1).
 Last verified 2026-12-07. The register, its classes and the checklist are in [divergences.md](divergences.md).
 
 ## DESIGN rows
@@ -179,3 +179,15 @@ Last verified 2026-12-07. The register, its classes and the checklist are in [di
     call whose values one consumer reads together moves there as `(… (pop) (call) …)`
     (upstream keeps `call; local.set; local.get`), and for a local the code reuses, a set's
     readers are its window's gets (`_readsOf`); corpus → 809,018. `simplify_locals_stack.test.ts`
+- **id:** RB1
+  - vs: binaryen
+  - what differs: RemoveUnusedBrs drops a `br_table`'s LEADING default entries (shifting the
+    index with `i32.sub`) only when there are more than the shift costs (3, or 4 from 64);
+    upstream's `optimizeSwitch` always does, counting on a later fold. Trailing ones go in both.
+    And an `if`-to-`select` (or to `drop (br_if …)`) asks that the condition be sealed (it takes
+    no value from before it and leaves one), which lets a condition holding a multi-value call
+    with its own `pop`s through; upstream has no such `pop`s
+  - class: DESIGN
+  - status / authority: open-work 31 step 22, 2026-12-08. Measured: always trimming made corpus
+    -Oz 3 bytes smaller but six -Oz and -O2 6 larger; the threshold makes all three smaller.
+    `remove_unused_brs_tables.test.ts`
