@@ -3,9 +3,11 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-08.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 29): corpus -Oz 802,131 bytes, −0.970%,
-BELOW binaryen 133's 809,986**; the six real-compiler modules -Oz 137,232 (−0.283%, below
-upstream's 137,621), -O2 139,070 (−2.65%). Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
+**Now (2026-12-08, branch `opt/below-upstream`, step 29): corpus -Oz 802,131 bytes, −0.901%,
+BELOW binaryen 134's 809,424**; the six real-compiler modules -Oz 137,232 (−0.085%, below
+upstream's 137,349), -O2 139,070 (−2.65%). The target is binaryen 134 since 2026-12-08 (owner;
+Scoop updated it): against 133, step 29 was −0.970% / −0.283%; step numbers
+before 29 are against 133. Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 
@@ -219,11 +221,10 @@ taking a multi-value call's `pop`s (+837 at -O3 in step 21). Test:
 **Step 26 (2026-12-08): unused imported functions** (RUME 830, 23 modules; an unused WASI
 `proc_exit`): removed at every level, corpus −666. Test: `remove_unused_imports.test.ts`.
 
-**Step 27 (2026-12-08): LocalCSE into the `then` arm.** local-cse's 491 was 228 modules at 1
-byte: the allocator's `memory.size << 16` compared, then recomputed in the arm. Ours cleared
-the available set after every condition; upstream's walker connects the condition to the
-`then` arm. Corpus -Oz → **802,566** (−622), six -Oz → **137,272** (−179), -O2 → 139,108;
-speed unchanged. Test: `local_cse_if_condition.test.ts`.
+**Step 27 (2026-12-08): LocalCSE into the `then` arm** (228 modules at 1 byte: the allocator's
+`memory.size << 16` recomputed in the arm; upstream connects the condition to it). Corpus -Oz →
+**802,566** (−622), six -Oz → **137,272** (−179); speed unchanged. Test:
+`local_cse_if_condition.test.ts`.
 
 **Step 28 (2026-12-08): CodeFolding, a block's shared value.** Upstream folds the value every
 way out of a block carries (a `br $b (local.get 3)` and the fall-through's `local.get 3`),

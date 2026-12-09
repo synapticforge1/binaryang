@@ -179,7 +179,9 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     modules were the allocator's grow check) — corpus 802,566 (−0.916%), six -Oz 137,272
     (−0.254%). **Step 28:** code-folding writes a block's shared branch value once — corpus
     802,356 (−0.942%). **Step 29:** vacuum's empty arms and drops — corpus 802,131 (−0.970%), six
-    -Oz 137,232 (−0.283%). **Next:** reorder-locals (221), remove-unused-brs (219).
+    -Oz 137,232 (−0.283%). **Target → binaryen 134** (owner, 2026-12-08; baseline re-recorded:
+    corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Next:** re-rank against 134, then
+    reorder-locals (221 against 133), duplicate-function-elimination (189).
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

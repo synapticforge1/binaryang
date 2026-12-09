@@ -82,6 +82,8 @@
   `then`, reduces an armless `if` to its condition, and removes a `drop` of any one
   effect-free value (not a multi-value block's). Corpus -Oz 802,356 → 802,131 (−225), six -Oz
   137,272 → 137,232, -O2 139,108 → 139,070; speed unchanged (`vacuum_upstream_rules.test.ts`).
+- **Repo only:** the size baseline is against binaryen 134 (was 133; owner 2026-12-08); the
+  linux-x64 run needs binaryen 134 in WSL (platforms.md) before its ratchet step passes.
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 
