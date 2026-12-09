@@ -99,6 +99,15 @@ export function codeBytes(wasm: Uint8Array): number {
   return total;
 }
 
+/**
+ * The release a `wasm-opt --version` line names: `134` of both `wasm-opt version 134 (version_134.a)`
+ * (the Windows build) and `wasm-opt version 134` (the Linux build of the same release, which leaves
+ * the tag off). Two builds of one release are one baseline; the whole line if it names none.
+ */
+export function binaryenRelease(version: string): string {
+  return version.match(/version (\d+)/)?.[1] ?? version;
+}
+
 /** `wasm-opt --version`, or a failure that says how to get it. */
 export function binaryenVersion(): string {
   const r = spawnSync('wasm-opt', ['--version'], { encoding: 'utf8' });

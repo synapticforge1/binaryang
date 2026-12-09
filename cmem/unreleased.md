@@ -86,8 +86,9 @@
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through
   4.2.0 (`implicit_type_final.test.ts`).
-- **Repo only:** the size baseline is against binaryen 134 (was 133; owner 2026-12-08); the
-  linux-x64 run needs binaryen 134 in WSL (platforms.md) before its ratchet step passes.
+- **Repo only:** the size baseline is against binaryen 134 (was 133; owner 2026-12-08); WSL has
+  binaryen 134.a and wasm-tools 1.264.0 since the same day (platforms.md), and the ratchet compares
+  the release number (`binaryenRelease`): the Linux build prints `wasm-opt version 134`, untagged.
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,
   emit, speed, fnwat); `opt-size.ts` exports its feature list.
 

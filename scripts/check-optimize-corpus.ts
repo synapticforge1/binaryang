@@ -49,6 +49,7 @@ import { wat2wasm } from '../src/tools/wat2wasm.ts';
 import { featuresNeeded } from '../src/tools/target.ts';
 import {
   BASELINE,
+  binaryenRelease,
   binaryenSize,
   binaryenVersion,
   codeBytes,
@@ -230,7 +231,7 @@ function sizeRatchet(): void {
   const base = readBaseline();
   const fails: string[] = [];
   const notes: string[] = [];
-  if (base.binaryen !== version) {
+  if (binaryenRelease(base.binaryen) !== binaryenRelease(version)) {
     fails.push(
       `binaryen is "${version}", the baseline was taken with "${base.binaryen}": ratios of ` +
         'different versions do not compare; install that version, or re-record deliberately ' +
