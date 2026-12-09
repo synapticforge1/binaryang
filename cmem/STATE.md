@@ -36,7 +36,7 @@ Updated: 2026-12-09, on win-x64: item 31 step 30 baselined, gated, re-ranked vs 
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
 2. Item 31 FIRST (owner, 2026-12-07): steps 17–30 done; corpus 801,560 (baseline, gate 32/32 2026-12-09); re-ranked vs 134;
-   step 31 constraint-analysis (owner 2026-12-09: full port, 3 stages): stage 1 library done, next stage 2 (CFG, WTO)
+   step 31 constraint-analysis (owner 2026-12-09: full port, 3 stages): stages 1 (library) and 2 (cfg-walker.ts, wto.ts) done, next stage 3 (the pass)
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 4. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)
