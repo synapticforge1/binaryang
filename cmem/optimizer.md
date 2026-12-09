@@ -3,8 +3,8 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-09.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 30): corpus -Oz 801,560 bytes, −0.972%,
-BELOW binaryen 134's 809,424**; the six real-compiler modules -Oz 137,204 (−0.106%, below
+**Now (2026-12-09, branch `opt/below-upstream`, step 31): corpus -Oz 801,116 bytes, −1.026%,
+BELOW binaryen 134's 809,424**; the six real-compiler modules -Oz 136,851 (−0.363%, below
 upstream's 137,349), -O2 139,050 (−2.66%). Target: binaryen 134 since 2026-12-08 (owner); steps
 before 30 were measured against 133. Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
@@ -198,49 +198,35 @@ a one-entry `br_table` as a `br_if`. Corpus -Oz → **806,577** (−1,077). Drop
 `optimizeLoop` (+267), a second round (six -O2 +70), splicing an unbranched first block (+49).
 Left: 200 (1_fib-rs 66). Test: `remove_unused_brs_tables.test.ts` (28).
 
-**Step 24 (2026-12-08): upstream's OptimizeInstructions rules (OI1).** Its 1,811 (202
-modules) was spread thin; the opcode delta named the families: `optimizeBoolean`, `optimizeSelect`,
-comparisons on a constant, `combineAnd`/`Or`, powers of two, signed → unsigned (`getMaxBits`). A
-known result kept as `(block (drop x) r)` cost +26 until the `if` hoist (−413). Corpus -Oz →
-**804,436** (−2,141), six -Oz → **137,451**; gap → 89. JSC's +2.5 / +5.8% was noise (an
-identical module moved 2.3%). Test:
-`optimize_instructions_upstream.test.ts`.
+**Steps 24–30 (2026-12-08; corpus -Oz after each, test file):** 24 upstream's
+OptimizeInstructions rules (`optimizeBoolean`/`Select`, comparisons on a constant,
+`combineAnd`/`Or`, powers of two, signed → unsigned; a known result as `(block (drop x) r)` cost
++26 until the `if` hoist) **804,436** (−2,141), `optimize_instructions_upstream`; 25 Precompute
+behind tees of constants after inlining **803,854** (−582; left: callees taking a multi-value
+call's `pop`s), `precompute_through_writes`; 26 unused imported functions at every level (−666),
+`remove_unused_imports`; 27 LocalCSE into the `then` arm **802,566** (−622),
+`local_cse_if_condition`; 28 CodeFolding of a block's shared value, a first operand hoisted
+(wrapping it cost +116) **802,356** (−210), `code_folding_branch_values`; 29 Vacuum's empty arms
+and dropped pure values (a multi-value block's drop stays) **802,131** (−225),
+`vacuum_upstream_rules`; 30 no slot for a local nothing names **801,560** (−571), six -Oz
+137,204, `coalesce_budget`. Speed unchanged throughout (JSC noise to 2.3% on identical modules).
 
-**Step 25 (2026-12-08): after inlining (PC1).** inlining-optimizing's 866 was mostly an inlined
-`(i32.wrap_i64 (i64.shr_u (local.tee $l (i64.const C)) …))` under an `if`: Precompute now folds
-behind tees of constants, the writes kept. Corpus -Oz → **803,854** (−582). Left: 486, callees
-taking a multi-value call's `pop`s (+837 at -O3 in step 21). Test:
-`precompute_through_writes.test.ts`.
-
-**Step 26 (2026-12-08): unused imported functions** (RUME 830, 23 modules; an unused WASI
-`proc_exit`): removed at every level, corpus −666. Test: `remove_unused_imports.test.ts`.
-
-**Step 27 (2026-12-08): LocalCSE into the `then` arm** (228 modules at 1 byte: the allocator's
-`memory.size << 16` recomputed in the arm). Corpus -Oz →
-**802,566** (−622), six -Oz → **137,272** (−179); speed unchanged. Test:
-`local_cse_if_condition.test.ts`.
-
-**Step 28 (2026-12-08): CodeFolding, a block's shared value.** Upstream folds the value every
-way out of a block carries (a `br $b (local.get 3)` and the fall-through's `local.get 3`),
-the block made void, by hoisting a first operand before its statement (wrapping an operand
-block cost +116): corpus -Oz → **802,356** (−210),
-six unchanged. Test: `code_folding_branch_values.test.ts`.
-
-**Step 29 (2026-12-08): Vacuum's empty arms and drops.** Of vacuum's 217, 152 modules were 1
-byte: an empty `else` (`0x05`) the printer hides. Also an empty `then` (inverted) and a
-dropped pure value. A `drop` of a multi-value block takes one value: such a block stays.
-Corpus -Oz → **802,131** (−225), six -Oz → **137,232**, -O2 → 139,070; speed unchanged. Test:
-`vacuum_upstream_rules.test.ts`.
-
-**Step 30 (2026-12-08): locals nothing names.** reorder-locals' 221 was 106 modules at 2 bytes:
-a local declared, never named (a later pass removed its uses); CoalesceLocals kept a slot
-for it, now none. Corpus -Oz →
-**801,560** (−571), six -Oz → 137,204.
-Test: `coalesce_budget.test.ts`. Baseline 527cfc95b, gate 32 / 32.
+**Step 31 (2026-12-09): constraint-analysis, a full port** (owner: three stages). Upstream's
+library (`constraint.ts`, its gtest ported), its CFGWalker block for block (`cfg-walker.ts`: a
+fixed-order flow matches only on the same graph) and WTO worklist (`wto.ts`), the pass
+(`constraint-analysis.ts`) after the last remove-unused-names at -O3/-Os/-Oz. Against 134 on its
+8 lit files, both outputs through `--dce`: 144 / 152 functions equal; the rest are this IR's (the
+reader spills an operand block to a local; the writer's unnamed blocks; a `pop` never wrapped);
+3 files our reader refuses (strings, stack switching, nesting > 256). Found on the way: our labels
+may shadow (the walker keys branches by scope); the reader types `ref.as_non_null` nullable
+(non-null read from the kind); a parent sees its folded children (upstream writes in place).
+Corpus -Oz → **801,116** (−444), six -Oz → **136,851** (−353); speed unchanged (identical pairs
+moved to 4.2%, changed −2.0 to +1.5%); optimizer time rust-debug +4–8%. Tests:
+`constraint`, `wto`, `cfg_walker`, `constraint_analysis`.
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488
-(the dropped `pop` inlining), constraint-analysis 325, remove-unused-brs 219,
-duplicate-function-elimination 189, remove-unused-module-elements 162, directize 102.
+(the dropped `pop` inlining), remove-unused-brs 219, duplicate-function-elimination 189,
+remove-unused-module-elements 162, directize 102 (constraint-analysis 325: step 31).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

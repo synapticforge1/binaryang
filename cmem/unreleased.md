@@ -86,6 +86,10 @@
   slot (it took the lowest of its type, or a new one), so its declaration goes. Corpus -Oz
   802,131 → 801,560 (−571), six -Oz 137,232 → 137,204, -O2 139,070 → 139,050; speed unchanged
   (`coalesce_budget.test.ts`).
+- **Behaviour, output change (step 31):** new pass ConstraintAnalysis (`--constraint-analysis`,
+  -O3 / -Os / -Oz), upstream 134's whole (`constraint.ts`, `cfg-walker.ts`, `wto.ts`). Corpus -Oz
+  801,560 → 801,116 (−444), six -Oz 137,204 → 136,851 (−353), -O2 unchanged; speed unchanged
+  (`constraint_analysis.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

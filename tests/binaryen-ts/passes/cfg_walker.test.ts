@@ -81,6 +81,21 @@ describe('cfg-walker: upstream CFGWalker block and edge order', () => {
     expect(cfg.exit).toBe(cfg.blocks[2]);
   });
 
+  it('a label reused by a nested loop: each branch goes to its own scope', () => {
+    // Binaryen's names are unique; this IR's may shadow. A branch to the outer $l made before
+    // the loop must not become a back edge of the inner $l.
+    const { dump } = walk(`(module (func (param i32)
+      (block $l (br_if $l (local.get 0)) (loop $l (br_if $l (local.get 0))))))`);
+    expect(dump).toEqual([
+      '0[local.get,br]->1,5',
+      '1[]->2',
+      '2[local.get,br]->3,2',
+      '3[loop]->4',
+      '4[block]->5',
+      '5[]->',
+    ]);
+  });
+
   it('a br_table: each target once; code after it is in no block', () => {
     const { dump, unreachableVisits } = walk(`(module (func (param i32)
       (block $a (block $b (br_table $a $b $a (local.get 0))) (nop))))`);

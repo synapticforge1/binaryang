@@ -109,8 +109,15 @@ export function walkCFG<C>(
   const tryStack: Expression[] = [];
   const processCatchStack: (CFGBlock<C> | null)[][] = [];
   const catchIndexStack: number[] = [];
-  /** Each enclosing label, with how many tries enclosed its construct (for `delegate`). */
-  const labelScopes: { name: string; tryDepth: number; isTry: boolean }[] = [];
+  /**
+   * Each enclosing label: its scope's own key (this IR may reuse a name in a nested scope, which
+   * binaryen's never does, so branches collect by scope, not by name) and how many tries enclosed
+   * its construct (for `delegate`).
+   */
+  const labelScopes: { name: string; id: string; tryDepth: number; isTry: boolean }[] = [];
+  /** Per entry of tryStack: how many label scopes were open outside it (`delegate` looks there). */
+  const tryScopeBase: number[] = [];
+  let scopeIds = 0;
   let current: CFGBlock<C> | null = null;
   let exit: CFGBlock<C> | null = null;
   let hasSyntheticExit = false;
@@ -132,11 +139,20 @@ export function walkCFG<C>(
     from.out.push(to);
     to.in.push(from);
   };
-  const key = (name: string): string => (name === '' || name === options.bodyLabel ? FRAME : name);
-  const addBranch = (name: string, from: CFGBlock<C> | null): void => {
+  /** The innermost open scope named `name` among the first `below`. */
+  const resolve = (name: string, below = labelScopes.length) => {
+    for (let j = below - 1; j >= 0; j--) {
+      if (labelScopes[j]!.name === name) return labelScopes[j]!;
+    }
+    return undefined;
+  };
+  /** Where branches to `name` collect: its scope, or the frame when no construct declares it. */
+  const key = (name: string, below?: number): string =>
+    name === '' ? FRAME : resolve(name, below)?.id ?? FRAME;
+  const addBranch = (name: string, from: CFGBlock<C> | null, below?: number): void => {
     // Upstream records the current block even when it is null (unreachable): link ignores it,
     // but the target still starts a new block.
-    const k = key(name);
+    const k = key(name, below);
     let list = branches.get(k);
     if (list === undefined) {
       list = [];
@@ -145,10 +161,10 @@ export function walkCFG<C>(
     list.push(from);
   };
 
-  /** A block's end: branches to its label arrive at a new block. */
-  const endBlockLabel = (name: string): void => {
+  /** A labelled construct's end: its scope closes, and branches to it arrive at a new block. */
+  const endScope = (name: string): void => {
     if (name === '') return;
-    const k = key(name);
+    const k = labelScopes.pop()!.id;
     const origins = branches.get(k);
     if (origins === undefined) return;
     branches.delete(k);
@@ -179,16 +195,11 @@ export function walkCFG<C>(
       const t = tryStack[i]!;
       if (t.kind === ExpressionKind.Try && t.delegate !== undefined) {
         const target = labelName(t.delegate);
-        if (key(target) === FRAME) break; // delegates to the caller
+        // The label is one outside this try; none (the frame) delegates to the caller.
+        const scope = resolve(target, tryScopeBase[i]!);
+        if (scope === undefined) break;
         // Skip to the tries outside the target label (to the target try itself, if it is one).
-        let next = -1;
-        for (let j = labelScopes.length - 1; j >= 0; j--) {
-          const scope = labelScopes[j]!;
-          if (scope.name === target) {
-            next = scope.isTry ? scope.tryDepth : scope.tryDepth - 1;
-            break;
-          }
-        }
+        const next = scope.isTry ? scope.tryDepth : scope.tryDepth - 1;
         if (next >= i) {
           throw new Error(`cfg-walker: delegate to "${target}" does not leave its try`);
         }
@@ -212,7 +223,9 @@ export function walkCFG<C>(
 
   const tasks: Task[] = [];
   const pushLabel = (name: string, isTry: boolean): void => {
-    if (name !== '') labelScopes.push({ name, tryDepth: tryStack.length, isTry });
+    if (name !== '') {
+      labelScopes.push({ name, id: String(scopeIds++), tryDepth: tryStack.length, isTry });
+    }
   };
   const popLabel = (name: string): void => {
     if (name !== '') labelScopes.pop();
@@ -222,8 +235,7 @@ export function walkCFG<C>(
     switch (e.kind) {
       case ExpressionKind.Block: {
         tasks.push(() => {
-          popLabel(e.label);
-          endBlockLabel(e.label);
+          endScope(e.label);
         });
         scanChildren(e);
         tasks.push(() => pushLabel(e.label, false));
@@ -236,8 +248,7 @@ export function walkCFG<C>(
       case ExpressionKind.If: {
         // A label on an `if` is a block around it.
         tasks.push(() => {
-          popLabel(e.label);
-          endBlockLabel(e.label);
+          endScope(e.label);
         });
         tasks.push(() => {
           // doEndIf
@@ -313,8 +324,7 @@ export function walkCFG<C>(
         return;
       case ExpressionKind.Try: {
         tasks.push(() => {
-          popLabel(e.label);
-          endBlockLabel(e.label);
+          endScope(e.label);
         });
         tasks.push(() => {
           // doEndTry
@@ -354,11 +364,13 @@ export function walkCFG<C>(
           }
           throwingInstsStack.pop();
           tryStack.pop();
+          tryScopeBase.pop();
           catchIndexStack.push(0);
         });
         tasks.push(() => scan(e.body));
         tasks.push(() => {
           // doStartTry
+          tryScopeBase.push(labelScopes.length);
           pushLabel(e.label, true);
           throwingInstsStack.push([]);
           tryStack.push(e);
@@ -367,8 +379,7 @@ export function walkCFG<C>(
       }
       case ExpressionKind.TryTable: {
         tasks.push(() => {
-          popLabel(e.label);
-          endBlockLabel(e.label);
+          endScope(e.label);
         });
         tasks.push(() => {
           // doEndTryTable: each catch's destination is reached from every throwing block.
@@ -378,15 +389,19 @@ export function walkCFG<C>(
             const target = labelName(c.target);
             if (seen.has(target)) continue;
             seen.add(target);
-            for (const pred of preds) addBranch(target, pred);
+            // A catch names a label outside the try_table: its own scope does not count.
+            const below = labelScopes.length - (e.label === '' ? 0 : 1);
+            for (const pred of preds) addBranch(target, pred, below);
           }
           throwingInstsStack.pop();
           tryStack.pop();
+          tryScopeBase.pop();
         });
         scanChildren(e);
         tasks.push(() => {
           // doStartTryTable (the label's scope opens with it, so a `delegate` sees this try_table
           // as not a `try`, as binaryen's wrapper block)
+          tryScopeBase.push(labelScopes.length);
           pushLabel(e.label, false);
           throwingInstsStack.push([]);
           tryStack.push(e);

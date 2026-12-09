@@ -539,6 +539,9 @@ const functionPasses = (opts: PassOptions): string[] => [
   // The labels its threading left unnamed, so Vacuum can splice their blocks
   // (upstream: remove-unused-names after this remove-unused-brs).
   'RemoveUnusedNames',
+  // What the conditions branched on prove about locals, folded — where upstream places
+  // constraint-analysis, after the branches settle (open-work 31, step 31).
+  ...(opts.optimizeLevel >= 3 || opts.shrinkLevel >= 1 ? ['ConstraintAnalysis'] : []),
   'Vacuum',
 ];
 
