@@ -222,7 +222,7 @@ may shadow (the walker keys branches by scope); the reader types `ref.as_non_nul
 (non-null read from the kind); a parent sees its folded children (upstream writes in place).
 Corpus -Oz → **801,116** (−444), six -Oz → **136,851** (−353); speed unchanged (identical pairs
 moved to 4.2%, changed −2.0 to +1.5%); optimizer time rust-debug +4–8%. Tests:
-`constraint`, `wto`, `cfg_walker`, `constraint_analysis`.
+`constraint`, `wto`, `cfg_walker`, `constraint_analysis`. Baseline ea2508204, gate 32 / 32.
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488
 (the dropped `pop` inlining), remove-unused-brs 219, duplicate-function-elimination 189,

@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-09, on win-x64: item 31 step 31 (constraint-analysis, all 3 stages) landed, baselined
+Updated: 2026-12-09, on win-x64: item 31 step 31 (constraint-analysis, all 3 stages) landed, baselined, gate 32/32
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -35,7 +35,7 @@ Updated: 2026-12-09, on win-x64: item 31 step 31 (constraint-analysis, all 3 sta
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Item 31 FIRST (owner, 2026-12-07): steps 17–31 done; corpus 801,116, six -Oz 136,851 (baseline 2026-12-09);
+2. Item 31 FIRST (owner, 2026-12-07): steps 17–31 done; corpus 801,116, six -Oz 136,851 (baseline, gate 32/32 2026-12-09);
    step 31 = constraint-analysis ported whole (owner 2026-12-09). Next (vs 134): inlining 488, remove-unused-brs 219; owner picks
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
