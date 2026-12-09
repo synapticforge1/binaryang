@@ -1,13 +1,12 @@
 # The size gap to upstream `wasm-opt -Oz` — open-work item 2, closed
 
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
-Last verified 2026-12-08.
+Last verified 2026-12-09.
 
 **Now (2026-12-08, branch `opt/below-upstream`, step 30): corpus -Oz 801,560 bytes, −0.972%,
 BELOW binaryen 134's 809,424**; the six real-compiler modules -Oz 137,204 (−0.106%, below
-upstream's 137,349), -O2 139,050 (−2.66%). The target is binaryen 134 since 2026-12-08 (owner;
-Scoop updated it): against 133, step 29 was −0.970% / −0.283%; step numbers
-before 29 are against 133. Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
+upstream's 137,349), -O2 139,050 (−2.66%). Target: binaryen 134 since 2026-12-08 (owner); steps
+before 30 were measured against 133. Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 
@@ -217,14 +216,14 @@ taking a multi-value call's `pop`s (+837 at -O3 in step 21). Test:
 `proc_exit`): removed at every level, corpus −666. Test: `remove_unused_imports.test.ts`.
 
 **Step 27 (2026-12-08): LocalCSE into the `then` arm** (228 modules at 1 byte: the allocator's
-`memory.size << 16` recomputed in the arm; upstream connects the condition to it). Corpus -Oz →
+`memory.size << 16` recomputed in the arm). Corpus -Oz →
 **802,566** (−622), six -Oz → **137,272** (−179); speed unchanged. Test:
 `local_cse_if_condition.test.ts`.
 
 **Step 28 (2026-12-08): CodeFolding, a block's shared value.** Upstream folds the value every
 way out of a block carries (a `br $b (local.get 3)` and the fall-through's `local.get 3`),
-the block made void. Wrapping an operand block cost +116 (our merge-blocks keeps the wrapper);
-hoisting a first operand before its statement: corpus -Oz → **802,356** (−210),
+the block made void, by hoisting a first operand before its statement (wrapping an operand
+block cost +116): corpus -Oz → **802,356** (−210),
 six unchanged. Test: `code_folding_branch_values.test.ts`.
 
 **Step 29 (2026-12-08): Vacuum's empty arms and drops.** Of vacuum's 217, 152 modules were 1
@@ -234,10 +233,14 @@ Corpus -Oz → **802,131** (−225), six -Oz → **137,232**, -O2 → 139,070; s
 `vacuum_upstream_rules.test.ts`.
 
 **Step 30 (2026-12-08): locals nothing names.** reorder-locals' 221 was 106 modules at 2 bytes:
-a local declared and never named (a pass after the last CoalesceLocals removed its uses).
-CoalesceLocals gave it the lowest slot of its type, or a NEW one; now none. Corpus -Oz →
-**801,560** (−571, more than the gap: upstream reorders where that costs), six -Oz → 137,204.
-Test: `coalesce_budget.test.ts`.
+a local declared, never named (a later pass removed its uses); CoalesceLocals kept a slot
+for it, now none. Corpus -Oz →
+**801,560** (−571), six -Oz → 137,204.
+Test: `coalesce_budget.test.ts`. Baseline 527cfc95b, gate 32 / 32.
+
+**Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488
+(the dropped `pop` inlining), constraint-analysis 325, remove-unused-brs 219,
+duplicate-function-elimination 189, remove-unused-module-elements 162, directize 102.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

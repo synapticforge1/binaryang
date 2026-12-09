@@ -180,7 +180,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     -Oz 137,232 (−0.283%). **Target → binaryen 134** (owner, 2026-12-08; baseline re-recorded:
     corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Step 30:** CoalesceLocals declares no
     local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
-    **Next:** the re-rank against 134 decides; duplicate-function-elimination was 189.
+    Baseline and gate 32 / 32 (2026-12-09). **Re-ranked vs 134:** inlining 488 (the `pop`
+    case), constraint-analysis 325, remove-unused-brs 219, DFE 189. **Next:** the owner's pick.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 
