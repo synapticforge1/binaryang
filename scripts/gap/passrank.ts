@@ -15,7 +15,7 @@
 import process from 'node:process';
 import { codeBytes, ours, readSix, sixNames, upstream } from './lib.ts';
 
-/** Upstream `wasm-opt -Oz`'s passes (binaryen 133, `--debug`), `strip-dwarf` left out. */
+/** Upstream `wasm-opt -Oz`'s passes (binaryen 134, `--debug`; 134 added optimize-noreturn), `strip-dwarf` left out. */
 const OZ_PASSES = [
   'duplicate-function-elimination',
   'remove-unused-module-elements',
@@ -24,6 +24,7 @@ const OZ_PASSES = [
   'global-refining',
   'gsi',
   'ssa-nomerge',
+  'optimize-noreturn',
   'dce',
   'remove-unused-names',
   'remove-unused-brs',
