@@ -96,11 +96,21 @@ describe('security round 2 — CoalesceLocals is bounded by the input, not by th
     expect(m.functions[0]!.locals.length).toBeLessThanOrEqual(1);
   });
 
-  it('places locals nothing references in the lowest slot of their type, a new one if none', () => {
-    // params i32, f64; locals i64 i32 f64 i64, none used: i32 → param 0's slot, f64 → param 1's,
-    // the i64s share one new slot.
+  it('declares no slot for a local the body never names (open-work 31 step 30)', () => {
+    // params i32, f64; locals i64 i32 f64 i64, none named: only the params are left. They took
+    // the lowest slot of their type, or a new one (the i64s), as upstream's ReorderLocals does not.
     const m = readWat(
       '(module (func (export "f") (param i32 f64) (local i64 i32 f64 i64)))',
+    );
+    coalesce(m);
+    expect(m.functions[0]!.locals.map((l) => l.type)).toEqual([ValType.I32, ValType.F64]);
+  });
+
+  it('a local named only where the CFG does not reach keeps a slot, the lowest of its type', () => {
+    // Local 2 (i64) is read after a return: no action names it, the body does. Local 3 is never
+    // named and goes; local 2 opens the i64 slot.
+    const m = readWat(
+      '(module (func (export "f") (param i32 f64) (local i64 i64) (return) (drop (local.get 2))))',
     );
     coalesce(m);
     expect(m.functions[0]!.locals.map((l) => l.type)).toEqual([

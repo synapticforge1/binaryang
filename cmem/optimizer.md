@@ -3,9 +3,9 @@
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
 Last verified 2026-12-08.
 
-**Now (2026-12-08, branch `opt/below-upstream`, step 29): corpus -Oz 802,131 bytes, −0.901%,
-BELOW binaryen 134's 809,424**; the six real-compiler modules -Oz 137,232 (−0.085%, below
-upstream's 137,349), -O2 139,070 (−2.65%). The target is binaryen 134 since 2026-12-08 (owner;
+**Now (2026-12-08, branch `opt/below-upstream`, step 30): corpus -Oz 801,560 bytes, −0.972%,
+BELOW binaryen 134's 809,424**; the six real-compiler modules -Oz 137,204 (−0.106%, below
+upstream's 137,349), -O2 139,050 (−2.66%). The target is binaryen 134 since 2026-12-08 (owner;
 Scoop updated it): against 133, step 29 was −0.970% / −0.283%; step numbers
 before 29 are against 133. Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
@@ -170,15 +170,10 @@ stack value is set to (30,000 sets took 7.7 s). Open: `(block (pop) (local.set 0
 (local.get 0))` in a consumer.
 
 **Step 21 (2026-12-07): upstream 133's trivial-instruction inlining.** inlining-optimizing's
-2,240 (less the floor, per module against `--gsi`) led with 39_JstyperBasic 583 and four tiny
-`core_*Comparison` modules: `(f64.gt (local.get 0) (local.get 1))` called with constants, which
-upstream inlines and folds. 133's `worthFullInlining` inlines at every level a body that is ONE
-non-construct instruction on `local.get 0, 1, …` in order (`TrivialInstruction::Shrinks`); ours
-had only size ≤ 2, one caller, and -O3's flexible tier. Ported as is (asking that every
-parameter be read measured the same). Corpus -Oz 809,018 → **807,938** (−1,080; -O2 −1,084, -Os
-−1,080, -O3 unchanged), six -Oz 138,063 → 138,057, -O2 → 139,851. Left: 937 in 13 modules,
-led by 22_ConstEnumFolding… 216 and 48_Phase48Combined 214 (unchanged by this: another
-shape). Test: `inlining_trivial.test.ts`.
+2,240 led with four tiny `core_*Comparison` modules: `(f64.gt (local.get 0) (local.get 1))`
+called with constants. 133's `worthFullInlining` inlines at every level a body that is ONE
+non-construct instruction on `local.get 0, 1, …` in order; ported as is. Corpus -Oz →
+**807,938** (−1,080; -O3 unchanged), six -Oz → 138,057. Test: `inlining_trivial.test.ts`.
 
 **Tried and dropped (2026-12-07): inlining a call whose first arguments are `pop`s.** The other
 937 was one-caller functions called as `(call $f (pop) (local.get 1))` — a multi-value call's
@@ -237,6 +232,12 @@ byte: an empty `else` (`0x05`) the printer hides. Also an empty `then` (inverted
 dropped pure value. A `drop` of a multi-value block takes one value: such a block stays.
 Corpus -Oz → **802,131** (−225), six -Oz → **137,232**, -O2 → 139,070; speed unchanged. Test:
 `vacuum_upstream_rules.test.ts`.
+
+**Step 30 (2026-12-08): locals nothing names.** reorder-locals' 221 was 106 modules at 2 bytes:
+a local declared and never named (a pass after the last CoalesceLocals removed its uses).
+CoalesceLocals gave it the lowest slot of its type, or a NEW one; now none. Corpus -Oz →
+**801,560** (−571, more than the gap: upstream reorders where that costs), six -Oz → 137,204.
+Test: `coalesce_budget.test.ts`.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

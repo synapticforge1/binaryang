@@ -82,6 +82,10 @@
   `then`, reduces an armless `if` to its condition, and removes a `drop` of any one
   effect-free value (not a multi-value block's). Corpus -Oz 802,356 → 802,131 (−225), six -Oz
   137,272 → 137,232, -O2 139,108 → 139,070; speed unchanged (`vacuum_upstream_rules.test.ts`).
+- **Behaviour, output change (step 30):** CoalesceLocals gives a local the body never names no
+  slot (it took the lowest of its type, or a new one), so its declaration goes. Corpus -Oz
+  802,131 → 801,560 (−571), six -Oz 137,232 → 137,204, -O2 139,070 → 139,050; speed unchanged
+  (`coalesce_budget.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

@@ -187,8 +187,28 @@ function _coalesceFunction(fn: WasmFunction): void {
     return slotMembers.get(slot)!.every((m) => !interferes.get(m, local));
   };
 
+  // The locals the body never names at all: no slot, so their declaration goes — what upstream's
+  // ReorderLocals does for a local with no uses. 🔧 Open-work 31 step 30: such a local took the
+  // lowest slot of its type, or a new slot when its type had none, and stayed declared (176
+  // corpus modules; a pass after the last CoalesceLocals removed its last use). A local named
+  // only in code the CFG does not reach is still named, and keeps a slot below.
+  const named = new Uint8Array(numLocals);
+  walkExpression(fn.body, (e) => {
+    if (
+      e.kind === ExpressionKind.LocalGet || e.kind === ExpressionKind.LocalSet ||
+      e.kind === ExpressionKind.LocalTee
+    ) {
+      const x = requireIndex(e.var, 'local index');
+      if (x >= 0 && x < numLocals) named[x] = 1;
+    }
+  });
+
   let nextSlot = numParams;
   for (let local = numParams; local < numLocals; local++) {
+    if (named[local] === 0) {
+      mapping[local] = -1;
+      continue;
+    }
     if (compact[local] === -1) {
       // Referenced by nothing: the lowest slot of its type fits it, as the search below would
       // find; a new slot when there is none.
@@ -238,7 +258,7 @@ function _coalesceFunction(fn: WasmFunction): void {
     const newLocals = new Array(nextSlot);
     for (let i = 0; i < numParams; i++) newLocals[i] = fn.locals[i];
     for (let i = numParams; i < numLocals; i++) {
-      // A variable sharing a PARAM's slot leaves the param's entry as it is.
+      // A variable sharing a PARAM's slot, or one with none (never named), declares nothing.
       if (mapping[i]! >= numParams) newLocals[mapping[i]!] = fn.locals[i]!;
     }
     // Every slot from numParams to nextSlot-1 was allocated by the loop above,

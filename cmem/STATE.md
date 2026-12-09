@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-08, on win-x64: item 31 steps 24–29 on its own branch
+Updated: 2026-12-08, on win-x64: item 31 steps 24–30 on its own branch
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -12,7 +12,7 @@ Updated: 2026-12-08, on win-x64: item 31 steps 24–29 on its own branch
 - Working branch: `fix/defects-gaps`, pushed 2026-12-07 (twice; the second carries open-work
   60's scope and tools and the RemoveUnusedBrs fix), not merged; gate 32 / 32 on win-x64
 - Item 31 branch: `opt/below-upstream` (from `fix/defects-gaps` 3e69684a2; owner 2026-12-07),
-  local only, merged AFTER 4.3.0; steps 17–29 (corpus and six -Oz below upstream, now binaryen 134), `scripts/gap/`
+  local only, merged AFTER 4.3.0; steps 17–30 (corpus and six -Oz below upstream, now binaryen 134), `scripts/gap/`
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
@@ -35,8 +35,8 @@ Updated: 2026-12-08, on win-x64: item 31 steps 24–29 on its own branch
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Item 31 FIRST (owner, 2026-12-07): steps 17–29 done (24 optimize-instructions, 25 precompute
-   after inlining, 26 imports, 27 local-cse, 28 code-folding, 29 vacuum; corpus 802,131); next: reorder-locals; open-work 51 CLOSED
+2. Item 31 FIRST (owner, 2026-12-07): steps 17–30 done (24 optimize-instructions, 25 precompute
+   after inlining, 26 imports, 27 local-cse, 28 code-folding, 29 vacuum, 30 locals; corpus 801,560; its baseline + gate not yet run); next: baseline, gate, re-rank vs 134; open-work 51 CLOSED
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 4. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)

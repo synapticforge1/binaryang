@@ -78,6 +78,10 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   has effects; and a dropped value that nothing needed (no trap, write or branch) goes. The
   corpus's `-Oz` is 225 bytes smaller (`-O2` 225, `-O3` 224, `-Os` 225, `-O1` 8); the six
   benchmark modules' `-Oz` 40 (`-O2` 38); run speed unchanged.
+- **Output change. `--coalesce-locals` (and `-O2` and up) no longer declares a local the code never
+  names**, as upstream binaryen's ReorderLocals does not: such a local kept a slot of its type,
+  a new one if the function had none. The corpus's `-Oz` is 571 bytes smaller (`-O2` 529,
+  `-O3` 546, `-Os` 571); the six benchmark modules' `-Oz` 28 (`-O2` 20); run speed unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

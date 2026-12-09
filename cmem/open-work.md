@@ -160,9 +160,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     807,938 (−0.253%), six -Oz 138,057 (+0.317%). The inlining gap's other 937: spilling
     `pop` arguments to inline them measured −73 at -Oz, +837 at -O3, dropped — the bytes are
     upstream's post-inline re-optimization ([optimizer.md](optimizer.md)). **Step 22**
-    (remove-unused-brs): tablify, `br_table` end trims (RB1), `visitIf`'s `if`→`br_if`, and
-    `select` over a sealed multi-value condition, fixing a wrong `select` — corpus 807,654
-    (−0.288%), six -Oz 137,988 (+0.267%); that pass's gap 1,850 → 1,591. **Step 23** (owner:
+    (remove-unused-brs): five upstream rules (RB1), a wrong `select` fixed — corpus 807,654. **Step 23** (owner:
     finish remove-unused-brs): the loop whose exit is partway down, wider `select`s within
     upstream's cost, and three smaller rules — corpus 806,577 (−0.421%), six -Oz 137,983; that
     pass's gap → 200. **Step 24** (owner: optimize-instructions, then post-inline
@@ -180,8 +178,9 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     (−0.254%). **Step 28:** code-folding writes a block's shared branch value once — corpus
     802,356 (−0.942%). **Step 29:** vacuum's empty arms and drops — corpus 802,131 (−0.970%), six
     -Oz 137,232 (−0.283%). **Target → binaryen 134** (owner, 2026-12-08; baseline re-recorded:
-    corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Next:** re-rank against 134, then
-    reorder-locals (221 against 133), duplicate-function-elimination (189).
+    corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Step 30:** CoalesceLocals declares no
+    local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
+    **Next:** the re-rank against 134 decides; duplicate-function-elimination was 189.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 
