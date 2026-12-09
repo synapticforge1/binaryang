@@ -86,8 +86,10 @@ Status `runtime`: covered by the runtime and by `host`'s result for that OS.
   baseline, the spec suite, the interpreter checks and the privacy scan. A line that becomes LTS
   needs `fnm install <major>` here too, or `bun run lts` fails naming it.
 - **The reference tools in this WSL** (installed 2026-11-20 on the owner's word, the same versions as
-  win-x64, under `~/.local/opt`, on PATH from `~/.bashrc`): binaryen 133 (`wasm-opt`), wabt 1.0.41
-  (`wat2wasm`, `wast2json`), wasm-tools 1.263.0 (sha256 checked for the first two; wasm-tools
+  win-x64, under `~/.local/opt`, on PATH from `~/.bashrc`): binaryen 134.a (`wasm-opt`; updated 2026-12-08
+  from 133 with the baseline — its Linux build prints `version 134` without the tag, so the
+  ratchet compares the release number), wabt 1.0.41
+  (`wat2wasm`, `wast2json`), wasm-tools 1.264.0 (from 1.263.0 the same day; sha256 checked for the first two; wasm-tools
   publishes none). So a Linux run prepares the spec corpus itself and runs the `wat2wasm` and
   size-ratchet steps. Last full Linux run 2026-11-25 at 36e6141c8 (4.2.0): every step passed. The run
   script (20 steps, a fresh clone of one branch) is the private `cmem/local/linux-run.sh`.

@@ -10,6 +10,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import {
+  binaryenRelease,
   binaryenSize,
   judge,
   judgeRun,
@@ -205,5 +206,17 @@ describe('the module set and the refused set are not recorded blindly', () => {
     const src = readFileSync('scripts/check-optimize-corpus.ts', 'utf8');
     expect(src).toContain("process.argv.includes('--accept-refused-change')");
     expect(src.indexOf('refusedChanges(')).toBeLessThan(src.indexOf('writeFileSync(BASELINE'));
+  });
+});
+
+describe('binaryenRelease: two builds of one release are one baseline', () => {
+  it("the Windows build's tagged line and the Linux build's bare one name the same release", () => {
+    expect(binaryenRelease('wasm-opt version 134 (version_134.a)')).toBe('134');
+    expect(binaryenRelease('wasm-opt version 134')).toBe('134');
+    expect(binaryenRelease('wasm-opt version 133 (version_133)')).not.toBe('134');
+  });
+
+  it('a line that names no release is compared whole', () => {
+    expect(binaryenRelease('something else')).toBe('something else');
   });
 });
