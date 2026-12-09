@@ -8,7 +8,7 @@ Updated: 2026-12-07, on mac-arm64: nesting paused and scoped (open-work 60); run
 - 4.1.2 on 2026-11-20, run 44782414500 green in every job, first attempt
 - 4.1.1 on 2026-11-19 (release.md § 4.1.1); run 44639032099 green on the owner's re-run
 - 4.1.0 on 2026-11-19, run 44621909375 green in every job
-- Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
+- Unreleased on main: nothing; on the branch: 5 changes (unreleased.md, CHANGELOG § Unreleased)
 - Working branch: `fix/defects-gaps`, pushed 2026-12-07 (twice; the second carries open-work
   60's scope and tools and the RemoveUnusedBrs fix, to this record's commit), not merged
 

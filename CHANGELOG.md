@@ -4,6 +4,11 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Fix. A function written without `(type …)` gets the type the text format gives it**, a
+  final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
+  earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so
+  a `call_indirect` or `ref.cast` against the function's type could pass or trap where it
+  should not. Only modules declaring such non-final function types are affected. Through 4.2.0.
 - **Output change. Fixed: the optimizer could change what a GC module computes.** Its control-flow graph had no
   edge for `br_on_null`, `br_on_non_null`, `br_on_cast` or `br_on_cast_fail`, so a local set
   before one of them and read only where it branches to looked dead from that set:

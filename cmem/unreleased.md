@@ -19,6 +19,10 @@
   option 2"); `scripts/nesting/` probes 55 shapes × 16 stages (the tools included) on every
   runtime and browser, under a 64 MB memory budget. README: the interpreter's call depth no longer drops with nested blocks
   (2026-12-06). No release-note line until the limit itself rises.
+- **Behaviour fix (text reader):** an implicit function type is reused only from a final type
+  with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
+  1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through
+  4.2.0 (`implicit_type_final.test.ts`).
 
 **Shipped in 4.2.0** (CHANGELOG § 4.2.0; kept here until the next release): the fixes batch,
 reviewed in 11 rounds (the last with no items), gated on win-x64 and linux-x64. The API surface
