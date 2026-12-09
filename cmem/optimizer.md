@@ -5,7 +5,9 @@ Last verified 2026-11-25.
 
 **Now (2026-11-25, shipped in 4.2.0): corpus -Oz 810,806 bytes, +0.101% over binaryen 133's
 809,986** (Inlining's upstream `inlinedInto` rule, 58c7e3c52; was 811,071, +0.134%); the six
-real-compiler modules -Oz 138,410 (+0.573%), -O2 139,865 (−2.09%). These are the size ratchet's
+real-compiler modules -Oz 138,410 (+0.573%), -O2 139,865 (−2.09%). Since 2026-12-08 the baseline is
+binaryen 134 (owner; Scoop updated it): the same output is corpus +0.171% over 809,424, six -Oz
++0.772% over 137,349, -O2 unchanged. These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 

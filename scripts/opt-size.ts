@@ -116,7 +116,7 @@ export function binaryenVersion(): string {
       'binaryen `wasm-opt` is REQUIRED (the size ratchet compares against it) and was not found ' +
         'on PATH: install binaryen (scoop install binaryen / brew install binaryen / a release ' +
         'from https://github.com/WebAssembly/binaryen/releases); the baseline was taken with ' +
-        'version 133',
+        'version 134',
     );
   }
   return r.stdout.trim();
