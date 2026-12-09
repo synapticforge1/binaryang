@@ -72,7 +72,12 @@ export function makeTypeInterner(module: Module): (sig: FuncSignature) => number
   const singleton = new Set<number>();
   for (const g of recGroups(module.types)) if (g.count === 1) singleton.add(g.start);
   for (const [i, te] of module.types.entries()) {
-    if (te.kind === 'func' && singleton.has(i) && !sigToIdx.has(sigKey(te.sig))) {
+    // And only a FINAL type with no supertype: the implicit type is `(sub final (func …))`, so
+    // `(sub (func))` — open to subtypes — or `(sub $t (func))` is a different type. wasm-tools
+    // 1.264 measured this (type-subtyping.wast modules 15 and 16): we gave a `(func)` the open
+    // `$t1`, and a `call_indirect` / `ref.cast` against the function's type then saw the wrong one.
+    const finalRoot = te.sub === undefined || (te.sub.final && te.sub.supertypes.length === 0);
+    if (te.kind === 'func' && finalRoot && singleton.has(i) && !sigToIdx.has(sigKey(te.sig))) {
       sigToIdx.set(sigKey(te.sig), i);
     }
   }

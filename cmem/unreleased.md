@@ -82,6 +82,10 @@
   `then`, reduces an armless `if` to its condition, and removes a `drop` of any one
   effect-free value (not a multi-value block's). Corpus -Oz 802,356 → 802,131 (−225), six -Oz
   137,272 → 137,232, -O2 139,108 → 139,070; speed unchanged (`vacuum_upstream_rules.test.ts`).
+- **Behaviour fix (text reader):** an implicit function type is reused only from a final type
+  with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
+  1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through
+  4.2.0 (`implicit_type_final.test.ts`).
 - **Repo only:** the size baseline is against binaryen 134 (was 133; owner 2026-12-08); the
   linux-x64 run needs binaryen 134 in WSL (platforms.md) before its ratchet step passes.
 - **Repo only:** `scripts/gap/`, the open-work 31 measurement scripts (passrank, passfn, six,

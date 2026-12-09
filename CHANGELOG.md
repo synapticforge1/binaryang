@@ -78,6 +78,11 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   has effects; and a dropped value that nothing needed (no trap, write or branch) goes. The
   corpus's `-Oz` is 225 bytes smaller (`-O2` 225, `-O3` 224, `-Os` 225, `-O1` 8); the six
   benchmark modules' `-Oz` 40 (`-O2` 38); run speed unchanged.
+- **Fix. A function written without `(type …)` gets the type the text format gives it**, a
+  final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
+  earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so
+  a `call_indirect` or `ref.cast` against the function's type could pass or trap where it
+  should not. Only modules declaring such non-final function types are affected. Through 4.2.0.
 - **Fix. `--remove-unused-brs` no longer turns an `if` into a `select` when its condition leaves
   a value for later code**: in stack code such as `call $two; if (result i32) … end; i32.add`
   (a two-value call whose first value the `i32.add` uses), the `select` took that value as an
