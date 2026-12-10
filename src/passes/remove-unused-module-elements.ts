@@ -360,6 +360,31 @@ function _unusedTables(
     } else seenKept = true;
   }
   if (!suffix) candidates.clear();
+  if (candidates.size === 0) return candidates;
+  // 🔧 A segment is also a function's DECLARATION, which a `ref.func` in code needs: removed, the
+  // module was invalid ("undeclared reference to function"; spec `type-equivalence.7` at -O1,
+  // once Directize left its table unused). Nothing goes while a `ref.func` names a function only
+  // these segments hold.
+  const declaredElsewhere = new Set<string>();
+  const removedHold = new Set<string>();
+  module.elements.forEach((seg, i) => {
+    for (const name of elemFuncNames(seg)) (goes(i) ? removedHold : declaredElsewhere).add(name);
+  });
+  const refNamed = (e: Expression): boolean => {
+    let found = false;
+    walkExpression(e, (x) => {
+      if (x.kind === ExpressionKind.RefFunc && x.func.kind === 'name') {
+        const n = x.func.name;
+        if (removedHold.has(n) && !declaredElsewhere.has(n)) found = true;
+      }
+    });
+    return found;
+  };
+  if (
+    module.functions.some((fn) => refNamed(fn.body)) ||
+    module.globals.some((g) => g.init !== undefined && refNamed(g.init)) ||
+    module.tables.some((t) => t.init !== undefined && refNamed(t.init))
+  ) candidates.clear();
   return candidates;
 }
 

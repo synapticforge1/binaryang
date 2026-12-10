@@ -106,7 +106,15 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   binaryen does: a table the module alone can see that no live instruction names, with its
   element segments and the functions only they held (a one-slot table holding a trapping stub,
   left by some compilers). Not when a segment could trap at instantiation, nor a table before
-  one kept, nor when removing its segments would renumber one an instruction names. The corpus's `-Oz` is 150 bytes smaller; the six benchmark modules unchanged.
+  one kept, nor when removing its segments would renumber one an instruction names, nor while a
+  `ref.func` names a function only those segments declare. The corpus's `-Oz` is 150 bytes
+  smaller; the six benchmark modules unchanged.
+- **Output change. New pass `--directize`, run before each inlining round and last**, a port of
+  upstream binaryen 134's: a `call_indirect` of a constant slot, in a table nothing outside the
+  module sees and nothing in it changes, becomes the direct `call` of the function there, or the
+  trap it would be (a slot past the end, an empty one, a function of another type). Only in a
+  module whose types are all plain function types. The corpus's `-Oz` is 241 bytes smaller
+  (`-O3` 360); the six benchmark modules unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

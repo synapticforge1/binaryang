@@ -204,11 +204,9 @@ and dropped pure values (a multi-value block's drop stays) **802,131** (−225),
 137,204, `coalesce_budget`. Speed unchanged throughout (JSC noise to 2.3% on identical modules).
 
 **Step 31 (2026-12-09): constraint-analysis, a full port** (owner: three stages): `constraint.ts`
-(gtest ported), the CFGWalker block for block (`cfg-walker.ts`: a fixed-order flow matches only
-on the same graph), WTO (`wto.ts`), the pass after the last remove-unused-names at -O3/-Os/-Oz.
-Vs 134's 8 lit files through `--dce`: 144 / 152 functions equal, the rest this IR's (operand
-blocks spilled, unnamed blocks, no wrapped `pop`). Found: our labels may shadow (keyed by scope);
-`ref.as_non_null` typed nullable (kind read); a parent sees folded children. Corpus -Oz
+(gtest ported), the CFGWalker block for block (`cfg-walker.ts`), WTO (`wto.ts`), the pass after
+the last remove-unused-names at -O3/-Os/-Oz. Vs 134's lit files: 144 / 152 functions equal, the
+rest this IR's. Found: labels may shadow (keyed by scope). Corpus -Oz
 **801,116** (−444), six -Oz **136,851** (−353); speed unchanged; optimizer rust-debug +4–8%.
 
 **Steps 32–34 (2026-12-09).** 32: `(call $f (pop) (pop) (local.get $l))` inlines, the pops
@@ -220,9 +218,12 @@ two-value result; a re-encoding): closed. 34: DFE ported (we had none), first an
 hashed first (`deepKey` for all: +10% optimizer time). **800,091**, six -Oz **136,730**; left 0.
 **35:** RUME drops a closed table nothing live names, its segments and functions: **799,941**; left 0.
 🔧 Not when that renumbers a segment an instruction names (the gate: spec `table_init.11`).
+**36:** Directize ported (we had none), before each Inlining and last; plain function types only.
+🔧 Equal-but-named ref types made traps (spec `type-equivalence`). **799,700** (−241); left 0.
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
-steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102.
+steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102 (340
+by 2026-12-10; 0: step 36).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

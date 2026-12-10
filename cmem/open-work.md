@@ -180,7 +180,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
     **Step 31:** constraint-analysis (full port): corpus 801,116, six -Oz 136,851. **Steps
     32–33:** inlining at `pop` operands — 800,981, -O3 +786 (−0.96% vs 134); inlining closed.
-    **Step 34:** DFE ported — 800,091 (−1.153%), six -Oz 136,730 (−0.451%). **35:** RUME unused tables — 799,941. **Next:** RUB 219.
+    **Step 34:** DFE ported — 800,091 (−1.153%), six -Oz 136,730 (−0.451%). **35:** RUME tables — 799,941. **36:** directize — 799,700 (−1.201%). **Next:** RUB 219.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

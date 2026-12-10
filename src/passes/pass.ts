@@ -587,7 +587,9 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
     // three rounds over one; a fourth, −71 bytes, not kept). Upstream's
     // inlining-optimizing iterates the same way.
     for (let round = 0; round < 3; round++) {
-      passes.push('DeadArgumentElimination', 'Inlining');
+      // Directize before each Inlining (open-work 31, step 36): a `call_indirect` of a known slot
+      // becomes a direct call, which this round can inline. Upstream runs it once, last.
+      passes.push('DeadArgumentElimination', 'Directize', 'Inlining');
       pushAll(passes, functionPasses(opts));
       passes.push('Vacuum');
     }
@@ -602,6 +604,8 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   if (opts.shrinkLevel >= 1) {
     passes.push('Vacuum');
   }
+  // And last, where upstream's post passes place it, at every level.
+  if (opts.optimizeLevel >= 1) passes.push('Directize');
   if (opts.optimizeLevel >= 1) passes.push('RemoveUnusedModuleElements');
   // The data segments as the fewest bytes that build the same image, in the
   // post passes at every level as upstream runs memory-packing (open-work 2,

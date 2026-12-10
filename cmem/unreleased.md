@@ -103,8 +103,12 @@
 - **Behaviour, output change (step 35):** RemoveUnusedModuleElements removes a closed table no
   live instruction names, with its active segments and the functions only they held
   (`_unusedTables`: segments that cannot trap, tables at the end only; not when that renumbers
-  a segment an instruction names — spec `table_init.11`, found by the gate). Corpus -Oz 800,091 →
-  799,941 (−150); the six unchanged (`rume_closed_tables.test.ts`).
+  a segment an instruction names — spec `table_init.11`, found by the gate; nor while a
+  `ref.func` names a function only those segments declare — spec `type-equivalence.7`). Corpus
+  -Oz 800,091 → 799,941 (−150); the six unchanged (`rume_closed_tables.test.ts`).
+- **Behaviour, output change (step 36):** new pass Directize (`--directize`; before each
+  Inlining round, and last at -O1 and up). Corpus -Oz 799,941 → 799,700 (−241), -O3 −360; the six
+  unchanged (`directize.test.ts`; `dead_function_removal`'s slot made non-constant).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

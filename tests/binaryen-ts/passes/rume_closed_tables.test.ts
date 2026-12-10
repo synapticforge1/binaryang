@@ -229,3 +229,12 @@ describe('segments are numbered: an unused table stays when removing its segment
     expect(count(text, '(table (;')).toBe(1);
   });
 });
+
+describe('a segment is also a declaration', () => {
+  // Spec `type-equivalence.7` at -O1, once Directize left its table unused: the segment was the
+  // only declaration a `ref.func` in code had ("undeclared reference to function").
+  it('a ref.func of a function only the unused table holds: kept', () => {
+    const { text } = rume(NAMED('(drop (ref.func $two))'));
+    expect(count(text, '(table (;')).toBe(1);
+  });
+});
