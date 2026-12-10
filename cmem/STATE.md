@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-09, on win-x64: item 31 step 34 (duplicate-function-elimination port) landed, baselined
+Updated: 2026-12-09, on win-x64: item 31 step 34 (duplicate-function-elimination port) landed, baselined, gate 32/32
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
