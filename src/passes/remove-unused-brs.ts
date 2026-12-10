@@ -1148,21 +1148,22 @@ function _optimizeBlock(
   // Case 1b (open-work 31 step 23, upstream's flowing values): `(br $name v)` at the end of its
   // own block is `v` falling through. The same check of what comes before; no parameters (they
   // would be beneath `v`). The block itself goes when `v` is all that is left, does not branch to
-  // it, and has the block's own type.
+  // it, and has the block's own type. Several values (step 39) fall through in their order.
   if (
     last.kind === ExpressionKind.Break && last.condition === undefined &&
-    last.values.length === 1 && labelName(last.target) === block.label &&
+    last.values.length >= 1 && labelName(last.target) === block.label &&
     blockParamsOf(block) === undefined
   ) {
     const rest = block.children.slice(0, -1);
     if (rest.some((c) => c.type !== None)) return block;
     const value = last.values[0]!;
     if (
-      rest.length === 0 && typeOf(value) === block.type && !branchTargets(value).has(block.label)
+      last.values.length === 1 && rest.length === 0 && typeOf(value) === block.type &&
+      !branchTargets(value).has(block.label)
     ) {
       return value;
     }
-    return { ...block, children: [...rest, value] };
+    return { ...block, children: [...rest, ...last.values] };
   }
 
   // Case 2: (br_if $name cond) — conditional, no value, at end of own block

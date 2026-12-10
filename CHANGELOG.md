@@ -127,6 +127,9 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   shrinking) one of 13 or more entries whose only others are its first and last two `br_if`s on
   a new local. The corpus's `-Oz` is 78 bytes smaller (`-O2` and `-O3` 48); the six benchmark
   modules unchanged.
+- **Output change. `--remove-unused-brs` removes a `br` carrying several values that ends
+  its own block**, letting the values fall through, as it already did for one value. The corpus
+  is 17 bytes smaller at every level from `-O2`; the six benchmark modules unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

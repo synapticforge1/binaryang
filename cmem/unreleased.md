@@ -117,6 +117,9 @@
   none, one, or (shrinking, 13+ entries) first-and-last entries besides its default plain branches
   (`_expandSwitches`, upstream's `optimizeSwitch`). Corpus -Oz 798,343 → 798,265 (−78); the six
   unchanged (`remove_unused_brs_tables.test.ts`).
+- **Behaviour, output change (step 39):** RemoveUnusedBrs's flowing-value rule (Case 1b) takes a
+  `br` with several values too. Corpus -Oz 798,265 → 798,248 (−17); the six unchanged
+  (`remove_unused_brs_flowing.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

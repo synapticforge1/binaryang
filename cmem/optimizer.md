@@ -213,7 +213,8 @@ hashed first (`deepKey` for all: +10% optimizer time). **800,091**, six -Oz **13
 on our output first (1,496). **798,343** (−1,357), six -Oz **136,646**; optimizer +1–4%.
 **38:** RUB `optimizeSwitch`'s three expansions (229 → 161 left): **798,265** (−78). Tried and dropped:
 `optimizeLoop` (161 → 130 left, but corpus +270: our pipeline lacks the cleanups after it; the
-`br_if` swap alone +2). Left: a two-value block's closing `br` (17, StringFromCodePoint), loops.
+`br_if` swap alone +2). 🔧 The gate: C9 (no `push(...x)` in src/). **39:** Case 1b takes several values:
+**798,248** (−17). Left: loops (need the cleanups upstream runs after `optimizeLoop`).
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
 steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102 (340
