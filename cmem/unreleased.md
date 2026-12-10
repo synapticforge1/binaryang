@@ -100,6 +100,10 @@
   (`--duplicate-function-elimination`, every level, first and after inlining). Corpus -Oz
   800,981 → 800,091 (−890), six -Oz 136,851 → 136,730, -O2 139,050 → 138,925; speed unchanged
   (`duplicate_function_elimination.test.ts`).
+- **Behaviour, output change (step 35):** RemoveUnusedModuleElements removes a closed table no
+  live instruction names, with its active segments and the functions only they held
+  (`_unusedTables`: segments that cannot trap, tables at the end only). Corpus -Oz 800,091 →
+  799,941 (−150); the six unchanged (`rume_closed_tables.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

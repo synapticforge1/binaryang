@@ -53,6 +53,7 @@ import { walkExpression } from '../ir/walk.ts';
 import { deepEffects } from '../ir/effects.ts';
 import { requireName } from '../ir/ir.ts';
 import { ExternalKind } from '../core/binary.ts';
+import { Type } from '../core/types.ts';
 
 // ---------------------------------------------------------------------------
 // Pass class
@@ -161,6 +162,22 @@ function _removeUnused(module: WasmModule): void {
     if (!fn) continue; // imported or unknown
     _collectCallTargets(fn.body, liveFuncs, queue, reachIndirect);
   }
+  // A closed table nothing live names at all — no `call_indirect`, no `table.size` — goes, with
+  // its active segments, as upstream's pass removes it (open-work 31, step 35): Zig and
+  // AssemblyScript leave a one-slot table whose only function traps. Only when no segment of it
+  // can trap at instantiation (a constant offset, every element in its initial size), and only
+  // tables after every table kept, so no index reference shifts.
+  const unused = _unusedTables(module, closed, liveFuncs, funcMap, tableName);
+  if (unused.size > 0) {
+    module.tables = module.tables.filter((t) => !unused.has(t.name));
+    module.elements = module.elements.filter(
+      (seg) => seg.kind !== 'active' || !unused.has(tableName(seg.tableVar)),
+    );
+    const held = new Set<string>();
+    for (const seg of module.elements) for (const name of elemFuncNames(seg)) held.add(name);
+    for (const name of tableOnly) if (!held.has(name)) tableOnly.delete(name);
+  }
+
   // A function only a closed table holds, that no call can reach: its slot
   // stays (so every index means what it did), its body traps, and what only
   // it called or read is no longer kept for it.
@@ -245,6 +262,75 @@ function _removeUnused(module: WasmModule): void {
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** The instructions that name a table, and the fields they name it in. */
+const TABLE_FIELDS: ReadonlyMap<string, readonly string[]> = new Map([
+  [ExpressionKind.CallIndirect, ['table']],
+  [ExpressionKind.TableGet, ['table']],
+  [ExpressionKind.TableSet, ['table']],
+  [ExpressionKind.TableSize, ['table']],
+  [ExpressionKind.TableGrow, ['table']],
+  [ExpressionKind.TableFill, ['table']],
+  [ExpressionKind.TableInit, ['table']],
+  [ExpressionKind.TableCopy, ['destTable', 'sourceTable']],
+]);
+
+/**
+ * The closed tables that may go (see the caller): named by no instruction of a live function,
+ * every active segment into them unable to trap, and all of them after every table kept.
+ */
+function _unusedTables(
+  module: WasmModule,
+  closed: ReadonlySet<string>,
+  liveFuncs: ReadonlySet<string>,
+  funcMap: ReadonlyMap<string, { body: Expression }>,
+  tableName: (v: Var) => string,
+): Set<string> {
+  const candidates = new Set([...closed].filter((name) => {
+    const t = module.tables.find((x) => x.name === name);
+    return t !== undefined && t.init === undefined;
+  }));
+  if (candidates.size === 0) return candidates;
+  for (const name of liveFuncs) {
+    const fn = funcMap.get(name);
+    if (fn === undefined) continue;
+    walkExpression(fn.body, (e) => {
+      const fields = TABLE_FIELDS.get(e.kind);
+      if (fields === undefined) return;
+      for (const f of fields) {
+        candidates.delete(tableName((e as unknown as Record<string, Var>)[f]!));
+      }
+    });
+  }
+  for (const seg of module.elements) {
+    if (seg.kind !== 'active') continue;
+    const table = tableName(seg.tableVar);
+    if (!candidates.has(table)) continue;
+    const t = module.tables.find((x) => x.name === table)!;
+    const offset = seg.offset?.children;
+    const c = offset?.length === 1 && offset[0]!.kind === ExpressionKind.Const
+      ? offset[0]!.value
+      : undefined;
+    const at = c === undefined
+      ? undefined
+      : c.type === Type.I32
+      ? BigInt(c.value >>> 0)
+      : c.type === Type.I64
+      ? BigInt.asUintN(64, c.value)
+      : undefined;
+    if (at === undefined || at + BigInt(seg.elemExprs.length) > t.limits.initial) {
+      candidates.delete(table);
+    }
+  }
+  // Only a run of tables at the END: removing one before a kept table would shift its index.
+  for (let i = module.tables.length - 1; i >= 0; i--) {
+    if (!candidates.has(module.tables[i]!.name)) {
+      for (const t of module.tables.slice(0, i)) candidates.delete(t.name);
+      break;
+    }
+  }
+  return candidates;
+}
 
 function _collectCallTargets(
   expr: Expression,

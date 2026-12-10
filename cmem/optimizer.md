@@ -226,10 +226,10 @@ $h (pop) (f64.add (call $pair …)))`: 12 modules invalid at -O3). -Oz **800,993
 (`isTupleOperandCall`) **800,981**; upstream's inlining-optimizing then finds 20 (copies of a
 two-value result; a re-encoding): closed. 34: DFE ported (we had none), first and after inlining;
 hashed first (`deepKey` for all: +10% optimizer time). **800,091**, six -Oz **136,730**; left 0.
+**35:** RUME drops a closed table nothing live names, its segments and functions: **799,941**; left 0.
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
-steps 32–33), remove-unused-brs 219, duplicate-function-elimination 189 (0: step 34), remove-unused-module-elements
-162, directize 102.
+steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

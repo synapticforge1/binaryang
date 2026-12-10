@@ -102,6 +102,11 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   repeated while it finds any. It runs first and again after inlining, where upstream places it.
   The corpus's `-Oz` is 890 bytes smaller (`-O1` 1,317, `-O2` 1,131, `-O3` 1,072, `-Os`
   1,136); the six benchmark modules' `-Oz` 121, `-O2` 125; run speed unchanged.
+- **Output change. `--remove-unused-module-elements` removes a table nothing uses**, as upstream
+  binaryen does: a table the module alone can see that no live instruction names, with its
+  element segments and the functions only they held (a one-slot table holding a trapping stub,
+  left by some compilers). Not when a segment could trap at instantiation, nor a table before
+  one kept. The corpus's `-Oz` is 150 bytes smaller; the six benchmark modules unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so
