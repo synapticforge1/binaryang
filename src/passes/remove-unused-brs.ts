@@ -251,7 +251,7 @@ function _expandSwitches<T extends Expression & { children: Expression[] }>(
       continue;
     }
     out ??= list.slice(0, i);
-    out.push(...made);
+    for (const m of made) out.push(m);
   }
   return out === undefined ? e : { ...e, children: out };
 }
