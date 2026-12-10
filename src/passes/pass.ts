@@ -531,6 +531,10 @@ const functionPasses = (opts: PassOptions): string[] => [
   // What both arms of an `if` end with, written once — after the locals
   // settle, as upstream places code-folding (open-work 2, step 6c).
   'CodeFolding',
+  // A block a statement evaluates first gives its leading children to the statement's list —
+  // an inlined callee's wrapper, mostly — where upstream places merge-blocks, before
+  // remove-unused-brs (open-work 31, step 37).
+  'MergeBlocks',
   // And the branches folding leaves: a terminating tail becomes `br
   // $folding-inner`, so `if (c) (then (call $panic …) (unreachable))` is now
   // `if (c) (then (br …))`, a `br_if`. Upstream runs remove-unused-brs after
@@ -539,6 +543,8 @@ const functionPasses = (opts: PassOptions): string[] => [
   // The labels its threading left unnamed, so Vacuum can splice their blocks
   // (upstream: remove-unused-names after this remove-unused-brs).
   'RemoveUnusedNames',
+  // And again, for the blocks remove-unused-brs left, as upstream.
+  'MergeBlocks',
   // What the conditions branched on prove about locals, folded — where upstream places
   // constraint-analysis, after the branches settle (open-work 31, step 31).
   ...(opts.optimizeLevel >= 3 || opts.shrinkLevel >= 1 ? ['ConstraintAnalysis'] : []),

@@ -115,6 +115,12 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   trap it would be (a slot past the end, an empty one, a function of another type). Only in a
   module whose types are all plain function types. The corpus's `-Oz` is 241 bytes smaller
   (`-O3` 360); the six benchmark modules unchanged.
+- **Output change. New pass `--merge-blocks`, run by `-O2` and up**, as upstream binaryen's
+  places it (after code-folding and again after remove-unused-brs): a block a statement evaluates
+  first gives its leading statements to the list the statement stands in, and the copies it
+  forced go (an inlined function's wrapper, mostly). The corpus's `-Oz` is 1,357 bytes smaller
+  (`-O2` 1,208, `-O3` 1,613, `-Os` 1,310); the six benchmark modules' `-Oz` 84, `-O2` 70; run
+  speed unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

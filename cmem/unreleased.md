@@ -109,6 +109,10 @@
 - **Behaviour, output change (step 36):** new pass Directize (`--directize`; before each
   Inlining round, and last at -O1 and up). Corpus -Oz 799,941 → 799,700 (−241), -O3 −360; the six
   unchanged (`directize.test.ts`; `dead_function_removal`'s slot made non-constant).
+- **Behaviour, output change (step 37):** new pass MergeBlocks (`--merge-blocks`, -O2 and up,
+  after CodeFolding and after RemoveUnusedNames). Corpus -Oz 799,700 → 798,343 (−1,357), six -Oz
+  136,730 → 136,646, -O2 138,925 → 138,855; speed unchanged; optimizer +1–4%
+  (`merge_blocks.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

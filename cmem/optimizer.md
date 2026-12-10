@@ -18,7 +18,7 @@ is `git show 058d5ca6e:cmem/open-work.md` (item 2, lines 63–409).
 
 § What landed, in order, with its commit and corpus -Oz bytes: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
 § Open-work 30: the gaps on real compiler output (2026-10-13 → closed 2026-10-15): moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md) (its "What is left" list too)
-§ Open-work 31, steps 1–16 (the step tables and each "After step" ranking except the last), and the 2026-12-07 corpus rankings: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
+§ Open-work 31, steps 1–16 (step tables, rankings but the last), the 12-07 corpus rankings, steps 24–30: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
 
 ## The method
 
@@ -190,18 +190,7 @@ a one-entry `br_table` as a `br_if`. Corpus -Oz → **806,577** (−1,077). Drop
 `optimizeLoop` (+267), a second round (six -O2 +70), splicing an unbranched first block (+49).
 Left: 200 (1_fib-rs 66). Test: `remove_unused_brs_tables.test.ts` (28).
 
-**Steps 24–30 (2026-12-08; corpus -Oz after each, test file):** 24 upstream's
-OptimizeInstructions rules (`optimizeBoolean`/`Select`, comparisons on a constant,
-`combineAnd`/`Or`, powers of two, signed → unsigned; a known result as `(block (drop x) r)` cost
-+26 until the `if` hoist) **804,436** (−2,141), `optimize_instructions_upstream`; 25 Precompute
-behind tees of constants after inlining **803,854** (−582; left: callees taking a multi-value
-call's `pop`s), `precompute_through_writes`; 26 unused imported functions at every level (−666),
-`remove_unused_imports`; 27 LocalCSE into the `then` arm **802,566** (−622),
-`local_cse_if_condition`; 28 CodeFolding of a block's shared value, a first operand hoisted
-(wrapping it cost +116) **802,356** (−210), `code_folding_branch_values`; 29 Vacuum's empty arms
-and dropped pure values (a multi-value block's drop stays) **802,131** (−225),
-`vacuum_upstream_rules`; 30 no slot for a local nothing names **801,560** (−571), six -Oz
-137,204, `coalesce_budget`. Speed unchanged throughout (JSC noise to 2.3% on identical modules).
+**Steps 24–30** (2026-12-08; corpus -Oz 806,577 → 801,560): moved to the archive.
 
 **Step 31 (2026-12-09): constraint-analysis, a full port** (owner: three stages): `constraint.ts`
 (gtest ported), the CFGWalker block for block (`cfg-walker.ts`), WTO (`wto.ts`), the pass after
@@ -220,6 +209,8 @@ hashed first (`deepKey` for all: +10% optimizer time). **800,091**, six -Oz **13
 🔧 Not when that renumbers a segment an instruction names (the gate: spec `table_init.11`).
 **36:** Directize ported (we had none), before each Inlining and last; plain function types only.
 🔧 Equal-but-named ref types made traps (spec `type-equivalence`). **799,700** (−241); left 0.
+**37:** MergeBlocks (we had none): a block evaluated first gives its head to the list; prototyped
+on our output first (1,496). **798,343** (−1,357), six -Oz **136,646**; optimizer +1–4%.
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
 steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102 (340

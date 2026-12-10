@@ -203,3 +203,18 @@ constraint-analysis leads there only through the two debug builds). Owner: simpl
 830, constraint-analysis 582, local-cse 491, code-folding 342, reorder-locals 221, vacuum
 217, duplicate-function-elimination 207, simplify-globals 155, simplify-locals-nostructure 150,
 directize 84; coalesce-locals −192, simplify-locals −1,437.
+
+## Open-work 31, steps 24–30 (moved from optimizer.md, 2026-12-10)
+
+**Steps 24–30 (2026-12-08; corpus -Oz after each, test file):** 24 upstream's
+OptimizeInstructions rules (`optimizeBoolean`/`Select`, comparisons on a constant,
+`combineAnd`/`Or`, powers of two, signed → unsigned; a known result as `(block (drop x) r)` cost
++26 until the `if` hoist) **804,436** (−2,141), `optimize_instructions_upstream`; 25 Precompute
+behind tees of constants after inlining **803,854** (−582; left: callees taking a multi-value
+call's `pop`s), `precompute_through_writes`; 26 unused imported functions at every level (−666),
+`remove_unused_imports`; 27 LocalCSE into the `then` arm **802,566** (−622),
+`local_cse_if_condition`; 28 CodeFolding of a block's shared value, a first operand hoisted
+(wrapping it cost +116) **802,356** (−210), `code_folding_branch_values`; 29 Vacuum's empty arms
+and dropped pure values (a multi-value block's drop stays) **802,131** (−225),
+`vacuum_upstream_rules`; 30 no slot for a local nothing names **801,560** (−571), six -Oz
+137,204, `coalesce_budget`. Speed unchanged throughout (JSC noise to 2.3% on identical modules).

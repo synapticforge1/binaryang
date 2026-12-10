@@ -79,4 +79,5 @@ import './code-folding.ts';
 import './merge-similar-functions.ts';
 import './duplicate-function-elimination.ts';
 import './directize.ts';
+import './merge-blocks.ts';
 import './memory-packing.ts';
