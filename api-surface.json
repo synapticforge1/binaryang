@@ -2507,6 +2507,7 @@
   "ConstraintAnalysis",
   "DCE",
   "DeadArgumentElimination",
+  "DuplicateFunctionElimination",
   "Flatten",
   "Inlining",
   "InliningOptimizing",
