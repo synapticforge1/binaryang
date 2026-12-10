@@ -56,6 +56,8 @@ import {
   makeDrop,
   makeI32Const,
   makeIf,
+  makeLocalGet,
+  makeLocalTee,
   makeNop,
   makeRegion,
   makeSelect,
@@ -67,7 +69,7 @@ import {
   UnaryOp,
 } from '../ir/expressions.ts';
 import type { WasmModule } from '../ir/module.ts';
-import { requireIndex, varName } from '../ir/ir.ts';
+import { requireIndex, varIndex, varName } from '../ir/ir.ts';
 import { None, Unreachable, ValType } from '../ir/types.ts';
 import { slots } from '../ir/derive-types.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
@@ -99,15 +101,19 @@ export class RemoveUnusedBrsPass implements Pass {
       // within: the runner checks it first). Below the limit, nothing changes.
       for (const merge of [true, false]) {
         const labels = _labelsOf(fn.body);
+        // Locals the `br_table` expansion adds; kept only with the attempt that is kept.
+        let added = 0;
+        const newLocal = () => fn.locals.length + added++;
         const body = _tailReturn(
           mapExpression(
             fn.body,
-            (e) => _removeUnusedBrsNode(e, merge, labels, options.shrinkLevel),
+            (e) => _removeUnusedBrsNode(e, merge, labels, options.shrinkLevel, newLocal),
           ),
         );
         const out = _dropFlowingBrs(body, _NONE) as RegionExpr;
         if (nestingDepth(out, MAX_NESTING_DEPTH) <= MAX_NESTING_DEPTH) {
           fn.body = out;
+          for (let i = 0; i < added; i++) fn.locals.push({ type: ValType.I32 });
           break;
         }
       }
@@ -126,13 +132,16 @@ function _removeUnusedBrsNode(
   merge: boolean,
   labels: Set<string>,
   shrink: number,
+  newLocal: () => number,
 ): Expression {
   const brIfs = merge ? _mergeBrIfs : <T>(e: T) => e;
   if (expr.kind === ExpressionKind.If) return _optimizeIf(expr, shrink);
-  if (expr.kind === ExpressionKind.Switch) return _trimSwitch(expr);
-  if (expr.kind === ExpressionKind.Region) return _tablify(brIfs(_threadJumps(expr)), labels);
+  if (expr.kind === ExpressionKind.Switch) return _trimSwitch(expr, shrink);
+  if (expr.kind === ExpressionKind.Region) {
+    return _tablify(brIfs(_threadJumps(_expandSwitches(expr, shrink, newLocal))), labels);
+  }
   if (expr.kind !== ExpressionKind.Block) return expr;
-  const threaded = _tablify(brIfs(_threadJumps(expr)), labels);
+  const threaded = _tablify(brIfs(_threadJumps(_expandSwitches(expr, shrink, newLocal))), labels);
   return threaded.kind === ExpressionKind.Block ? _optimizeBlock(threaded) : threaded;
 }
 
@@ -146,9 +155,11 @@ function _removeUnusedBrsNode(
  *
  * Only tables whose labels are all names, which compare by name.
  */
-function _trimSwitch(s: SwitchExpr): Expression {
+function _trimSwitch(s: SwitchExpr, shrink: number): Expression {
   const all = [...s.targets, s.defaultTarget];
   if (!all.every((t) => t.kind === 'name')) return s;
+  // A table {@link _expandSwitches} makes branches of is left whole: it reads the indices as they are.
+  if (_oddEntries(s, shrink) !== null) return s;
   const d = labelName(s.defaultTarget);
   let end = s.targets.length;
   while (end > 0 && labelName(s.targets[end - 1]!) === d) end--;
@@ -172,6 +183,77 @@ function _trimSwitch(s: SwitchExpr): Expression {
     );
   } else if (lead > 0) condition = makeBinary(BinaryOp.SubI32, c, makeI32Const(lead));
   return { ...s, targets: s.targets.slice(lead, end), condition };
+}
+
+/**
+ * The indices of a `br_table`'s entries that are not its default, when {@link _expandSwitches}
+ * makes it plain branches (upstream's `optimizeSwitch`): none or one of them, or two with only the
+ * default between them in a span of at least 13 entries when shrinking (128 otherwise). Only
+ * tables without values (a value is evaluated before the index) whose labels are all names.
+ */
+function _oddEntries(s: SwitchExpr, shrink: number): number[] | null {
+  if (s.values.length > 0) return null;
+  if (![...s.targets, s.defaultTarget].every((t) => t.kind === 'name')) return null;
+  const d = labelName(s.defaultTarget);
+  const odd = s.targets.flatMap((t, i) => (labelName(t) === d ? [] : [i]));
+  if (odd.length <= 1) return odd;
+  if (odd.length === 2 && odd[1]! - odd[0]! + 1 >= (shrink > 0 ? 13 : 128)) return odd;
+  return null;
+}
+
+/**
+ * A `br_table` statement with few entries apart from its default is plain branches (open-work 31
+ * step 38, upstream's `optimizeSwitch`):
+ *
+ *     (br_table $d (x))                          →  (drop x) (br $d)
+ *     (br_table $d $d $a $d (x))                 →  (br_if $a (i32.eq x (i32.const 2))) (br $d)
+ *     (br_table $a $d … $d $b $d (x))  (13+)     →  (br_if $a (i32.eqz (local.tee $t x)))
+ *                                                   (br_if $b (i32.eq (local.get $t) (i32.const n)))
+ *                                                   (br $d)
+ *
+ * The last adds an `i32` local. A table of one entry that ends a block naming one of its two
+ * labels is left to {@link _optimizeBlock}'s Case 0, which makes it a single `br_if`.
+ */
+function _expandSwitches<T extends Expression & { children: Expression[] }>(
+  e: T,
+  shrink: number,
+  newLocal: () => number,
+): T {
+  const list = e.children;
+  let out: Expression[] | undefined;
+  for (let i = 0; i < list.length; i++) {
+    const s = list[i]!;
+    const odd = s.kind === ExpressionKind.Switch ? _oddEntries(s, shrink) : null;
+    let made: Expression[] | null = null;
+    if (s.kind === ExpressionKind.Switch && odd !== null) {
+      const d = labelName(s.defaultTarget);
+      const is = (x: Expression, k: number) =>
+        k === 0 ? makeUnary(UnaryOp.EqzI32, x) : makeBinary(BinaryOp.EqI32, x, makeI32Const(k));
+      const at = (k: number) => labelName(s.targets[k]!);
+      if (odd.length === 0) made = [makeDrop(s.condition), makeBreak(d)];
+      else if (odd.length === 1) {
+        const k = odd[0]!;
+        const caseZero = e.kind === ExpressionKind.Block && i === list.length - 1 &&
+          (e.label === d || e.label === at(k));
+        if (!caseZero) made = [makeBreak(at(k), is(s.condition, k)), makeBreak(d)];
+      } else {
+        const [a, b] = [odd[0]!, odd[1]!];
+        const t = varIndex(newLocal());
+        made = [
+          makeBreak(at(a), is(makeLocalTee(t, s.condition, ValType.I32), a)),
+          makeBreak(at(b), is(makeLocalGet(t, ValType.I32), b)),
+          makeBreak(d),
+        ];
+      }
+    }
+    if (made === null) {
+      out?.push(s);
+      continue;
+    }
+    out ??= list.slice(0, i);
+    out.push(...made);
+  }
+  return out === undefined ? e : { ...e, children: out };
 }
 
 /** Every label a function declares or names: the fresh `$tablify` labels are clear of them. */

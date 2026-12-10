@@ -372,3 +372,48 @@ describe('step 23: blocks and tables that end in one place', () => {
     await same(before, after);
   });
 });
+
+// Step 38: a `br_table` with few entries besides its default is plain branches.
+describe('a `br_table` of few entries is branches', () => {
+  const A12 = Array.from({ length: 12 }, () => '$a').join(' ');
+
+  it('one of only its default is a `drop` of the index and a `br`', async () => {
+    const { before, after, text } = rub(switchy(`(br_table $b $b (call $side))`, SIDE));
+    expect(count(text, 'br_table')).toBe(0);
+    expect(count(text, 'drop')).toBe(1);
+    await same(before, after);
+  });
+
+  it('one with a single other entry is a `br_if` on that index and a `br`', async () => {
+    const { before, after, text } = rub(switchy(`(br_table $a $a $c $a (local.get 0)) (nop)`));
+    expect(count(text, 'br_table')).toBe(0);
+    expect(count(text, 'br_if')).toBe(1);
+    await same(before, after);
+  });
+
+  it('[b a … a c] of 13 or more is two `br_if`s on a new local when shrinking', async () => {
+    const { before, after, text } = rub(
+      switchy(`(br_table $b ${A12} $c $a (local.get 0)) (nop)`),
+      { shrinkLevel: 1 },
+    );
+    expect(count(text, 'br_table')).toBe(0);
+    expect(count(text, 'br_if')).toBe(2);
+    expect(count(text, 'local.tee')).toBe(1);
+    await same(before, after);
+  });
+
+  it('not without shrinking below 128 entries (control)', async () => {
+    const { before, after, text } = rub(switchy(`(br_table $b ${A12} $c $a (local.get 0)) (nop)`));
+    expect(count(text, 'br_table')).toBe(1);
+    await same(before, after);
+  });
+
+  it('not with three other entries (control)', async () => {
+    const { before, after, text } = rub(
+      switchy(`(br_table $b $c $b $a (local.get 0)) (nop)`),
+      { shrinkLevel: 2 },
+    );
+    expect(count(text, 'br_table')).toBe(1);
+    await same(before, after);
+  });
+});

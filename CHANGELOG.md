@@ -121,6 +121,12 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   forced go (an inlined function's wrapper, mostly). The corpus's `-Oz` is 1,357 bytes smaller
   (`-O2` 1,208, `-O3` 1,613, `-Os` 1,310); the six benchmark modules' `-Oz` 84, `-O2` 70; run
   speed unchanged.
+- **Output change. `--remove-unused-brs` makes a `br_table` with few entries besides its
+  default plain branches**, as upstream binaryen's does: one of only its default is a `drop` of
+  the index and a `br`, one with a single other entry a `br_if` and a `br`, and (when
+  shrinking) one of 13 or more entries whose only others are its first and last two `br_if`s on
+  a new local. The corpus's `-Oz` is 78 bytes smaller (`-O2` and `-O3` 48); the six benchmark
+  modules unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

@@ -113,6 +113,10 @@
   after CodeFolding and after RemoveUnusedNames). Corpus -Oz 799,700 → 798,343 (−1,357), six -Oz
   136,730 → 136,646, -O2 138,925 → 138,855; speed unchanged; optimizer +1–4%
   (`merge_blocks.test.ts`).
+- **Behaviour, output change (step 38):** RemoveUnusedBrs makes a `br_table` statement of
+  none, one, or (shrinking, 13+ entries) first-and-last entries besides its default plain branches
+  (`_expandSwitches`, upstream's `optimizeSwitch`). Corpus -Oz 798,343 → 798,265 (−78); the six
+  unchanged (`remove_unused_brs_tables.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through
