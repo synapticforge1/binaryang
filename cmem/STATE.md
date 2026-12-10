@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-10, on win-x64: item 31 step 39 (RUB several flowing values) landed, baselined; gate 32/32
+Updated: 2026-12-10, on win-x64: item 31 step 40 (SSANoMerge numbering) landed, baselined; gate due
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -34,9 +34,9 @@ Updated: 2026-12-10, on win-x64: item 31 step 39 (RUB several flowing values) la
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Item 31 FIRST (owner, 2026-12-07): steps 17–39 done; corpus 798,248, six -Oz 136,646 (baseline 2026-12-10);
+2. Item 31 FIRST (owner, 2026-12-07): steps 17–40 done; corpus 798,148, six -Oz 136,622 (baseline 2026-12-10);
    gaps vs 134 closed: inlining (488 → 20), DFE, RUME, directize; 37 MergeBlocks (owner: "yes",
-   prototyped first); 38–39 RUB. Next: owner picks (RUB's rest is loops, which need cleanups we lack)
+   prototyped first); 38–39 RUB, 40 SSA numbering. Next (owner): RUB's loop cleanups (upstream's optimizeLoop needs them)
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 4. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)

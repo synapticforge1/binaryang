@@ -120,6 +120,9 @@
 - **Behaviour, output change (step 39):** RemoveUnusedBrs's flowing-value rule (Case 1b) takes a
   `br` with several values too. Corpus -Oz 798,265 → 798,248 (−17); the six unchanged
   (`remove_unused_brs_flowing.test.ts`).
+- **Behaviour, output change (step 40):** SSANoMerge numbers its new locals in the sets'
+  post-order (`_postOrder`), as upstream's `FindAll`. Corpus -Oz 798,248 → 798,148 (−100), six
+  -Oz 136,646 → 136,622; speed and optimizer time unchanged (`ssa_nomerge.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

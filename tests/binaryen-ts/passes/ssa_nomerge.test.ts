@@ -162,3 +162,24 @@ describe('what stays on the old local', () => {
     await same(before, after);
   });
 });
+
+// Open-work 31 step 40: the new locals are numbered in the order the sets end in the body
+// (post-order, an inner `local.tee` first), as upstream's are; grouped by the old local they cost
+// CoalesceLocals 100 corpus bytes.
+describe('SSANoMerge numbering', () => {
+  it('numbers the new locals in the order their sets end', async () => {
+    const { before, after, text, added } = run(`(module
+      (func (export "f") (param i32 i32) (result i32) (local i32 i32)
+        (local.set 2 (i32.add (local.tee 3 (local.get 0)) (i32.const 2)))
+        (drop (local.get 2))
+        (drop (local.get 3))
+        (local.set 3 (local.get 1))
+        (local.set 2 (i32.const 1))
+        (i32.add (local.get 2) (local.get 3))))`);
+    expect(added).toBe(4);
+    const sets = [...text.matchAll(/local\.(?:set|tee) (\d+)/g)].map((m) => Number(m[1]));
+    // Grouped by the old local (local 2 first): [4, 6, 7, 5].
+    expect(sets).toEqual([5, 4, 6, 7]);
+    await same(before, after);
+  });
+});

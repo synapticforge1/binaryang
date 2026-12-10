@@ -126,6 +126,11 @@ export function ssaNoMerge(fn: WasmFunction): boolean {
   // as it is), and every pass after this one pays for them: SimplifyLocals and LocalCSE were
   // quadratic in them (22,000 sets of one local, -O3: more than 100 s).
   if (fn.locals.length + toRename.length > COALESCE_MAX_REFERENCED_LOCALS) return false;
+  // Numbered in the order the sets end in the body (post-order), as upstream's `FindAll` lists
+  // them (open-work 31 step 40): CoalesceLocals' colouring follows the numbers, and grouped by
+  // the old local they left 98 corpus bytes to upstream's order.
+  const rank = _postOrder(fn.body);
+  toRename.sort((a, b) => rank.get(a[0])! - rank.get(b[0])!);
   const renamed = new Map<Expression, Var>(); // set / tee → its fresh local
   for (const [s, local] of toRename) {
     fn.locals.push({ type: fn.locals[local]!.type });
@@ -171,4 +176,23 @@ export function ssaNoMerge(fn: WasmFunction): boolean {
     }
     parent.out.push(done);
   }
+}
+
+/** Each node's place when the tree is walked children first, on an explicit stack. */
+function _postOrder(root: Expression): Map<Expression, number> {
+  const rank = new Map<Expression, number>();
+  const work: [Expression, boolean][] = [[root, false]];
+  const kids: Expression[] = [];
+  while (work.length > 0) {
+    const [e, done] = work.pop()!;
+    if (done) {
+      rank.set(e, rank.size);
+      continue;
+    }
+    work.push([e, true]);
+    kids.length = 0;
+    visitChildren(e, (c) => kids.push(c));
+    for (let k = kids.length - 1; k >= 0; k--) work.push([kids[k]!, false]);
+  }
+  return rank;
 }

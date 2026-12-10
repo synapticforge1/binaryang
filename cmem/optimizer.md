@@ -215,6 +215,8 @@ on our output first (1,496). **798,343** (−1,357), six -Oz **136,646**; optimi
 `optimizeLoop` (161 → 130 left, but corpus +270: our pipeline lacks the cleanups after it; the
 `br_if` swap alone +2). 🔧 The gate: C9 (no `push(...x)` in src/). **39:** Case 1b takes several values:
 **798,248** (−17). Left: loops (need the cleanups upstream runs after `optimizeLoop`).
+**40:** ssa-nomerge's 98 (six 45) was its new locals' numbering (by old local; upstream: post-order),
+which CoalesceLocals follows: **798,148** (−100), six -Oz **136,622**. Note: our -Oz run twice saves 220 on the six.
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
 steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102 (340

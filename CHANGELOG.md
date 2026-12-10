@@ -130,6 +130,10 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **Output change. `--remove-unused-brs` removes a `br` carrying several values that ends
   its own block**, letting the values fall through, as it already did for one value. The corpus
   is 17 bytes smaller at every level from `-O2`; the six benchmark modules unchanged.
+- **Output change. `--ssa-nomerge` numbers the locals it adds in the order their sets end
+  in the function**, as upstream binaryen's does (it numbered them grouped by the local they came
+  from), which lets `--coalesce-locals` pack them tighter. The corpus's `-Oz` is 100 bytes smaller
+  (`-O3` 96, `-Os` 181); the six benchmark modules' `-Oz` 24; run speed unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so
