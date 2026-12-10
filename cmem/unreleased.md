@@ -102,7 +102,8 @@
   (`duplicate_function_elimination.test.ts`).
 - **Behaviour, output change (step 35):** RemoveUnusedModuleElements removes a closed table no
   live instruction names, with its active segments and the functions only they held
-  (`_unusedTables`: segments that cannot trap, tables at the end only). Corpus -Oz 800,091 →
+  (`_unusedTables`: segments that cannot trap, tables at the end only; not when that renumbers
+  a segment an instruction names — spec `table_init.11`, found by the gate). Corpus -Oz 800,091 →
   799,941 (−150); the six unchanged (`rume_closed_tables.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools

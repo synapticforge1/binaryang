@@ -203,3 +203,29 @@ describe('a closed table nothing names goes', () => {
     await same(before, after, [['f', [5]]]);
   });
 });
+
+describe('segments are numbered: an unused table stays when removing its segments would renumber', () => {
+  // The spec's `table_init.11`: an `elem.drop` / `table.init` names a LATER segment by index;
+  // removing an earlier segment of the unused table made it name one past the end ("invalid
+  // element segment index: 2", every level).
+  it('a table.init of a segment after it: kept', async () => {
+    const wat = `(module
+      (type $t1 (func (param i32) (result i32)))
+      (table $used 2 funcref)
+      (table $unused 1 funcref)
+      (elem (table $unused) (i32.const 0) func $one)
+      (elem $p func $one $one)
+      (func $one (type $t1) (i32.add (local.get 0) (i32.const 1)))
+      (func (export "f") (param i32) (result i32)
+        (table.init $used $p (i32.const 0) (i32.const 0) (i32.const 2))
+        (call_indirect $used (type $t1) (local.get 0) (i32.const 1))))`;
+    const { before, after, text } = rume(wat);
+    expect(count(text, '(table (;')).toBe(2);
+    await same(before, after, [['f', [5]]]);
+  });
+
+  it("an elem.drop of the unused table's own segment: kept", () => {
+    const { text } = rume(NAMED('(elem.drop 0)'));
+    expect(count(text, '(table (;')).toBe(1);
+  });
+});

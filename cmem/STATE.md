@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-09, on win-x64: item 31 step 35 (RUME: unused closed tables) landed, baselined
+Updated: 2026-12-10, on win-x64: item 31 step 35 (RUME: unused tables) + its segment fix; gate due
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -12,7 +12,7 @@ Updated: 2026-12-09, on win-x64: item 31 step 35 (RUME: unused closed tables) la
 - Working branch: `fix/defects-gaps`, pushed 2026-12-07 (twice; the second carries open-work
   60's scope and tools and the RemoveUnusedBrs fix), not merged; gate 32 / 32 on win-x64
 - Item 31 branch: `opt/below-upstream` (from `fix/defects-gaps` 3e69684a2; owner 2026-12-07),
-  local only, merged AFTER 4.3.0; steps 17–30 (corpus and six -Oz below upstream, now binaryen 134), `scripts/gap/`
+  local only, merged AFTER 4.3.0; steps 17–35 (corpus and six -Oz below upstream, now binaryen 134), `scripts/gap/`
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
@@ -36,7 +36,7 @@ Updated: 2026-12-09, on win-x64: item 31 step 35 (RUME: unused closed tables) la
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
 2. Item 31 FIRST (owner, 2026-12-07): steps 17–35 done; corpus 799,941, six -Oz 136,730 (baseline 2026-12-09);
-   32–33 inlining gap 488 → 20; 34 DFE (189 → 0); 35 RUME tables (162 → 0). Next (vs 134): remove-unused-brs 219; owner picks
+   32–33 inlining gap 488 → 20; 34 DFE (189 → 0); 35 RUME tables (162 → 0; gate found a segment renumbering, fixed). Next (vs 134): remove-unused-brs 219, directize 102; owner picks
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 4. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)

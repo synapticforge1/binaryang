@@ -329,8 +329,47 @@ function _unusedTables(
       break;
     }
   }
+  if (candidates.size === 0) return candidates;
+  // 🔧 Their segments go too, and segments are numbered: `table.init`, `elem.drop` and
+  // `array.new_elem` / `array.init_elem` name one by index. So the segments removed must all
+  // come after every segment kept, and none may be named by any instruction (an `elem.drop` of
+  // an active segment is valid). Else nothing goes: the spec's `table_init.11` and
+  // `table_init64.14` were invalid at every level ("invalid element segment index: 2").
+  const goes = (i: number): boolean => {
+    const seg = module.elements[i]!;
+    return seg.kind === 'active' && candidates.has(tableName(seg.tableVar));
+  };
+  const named = new Set<number>();
+  const segmentIndex = (v: Var): number =>
+    v.kind === 'index'
+      ? v.value
+      : module.elements.findIndex((s) => s.name === requireName(v, 'element segment'));
+  for (const fn of module.functions) {
+    walkExpression(fn.body, (e) => {
+      const field = SEGMENT_FIELD.get(e.kind);
+      if (field !== undefined) {
+        named.add(segmentIndex((e as unknown as Record<string, Var>)[field]!));
+      }
+    });
+  }
+  let suffix = true;
+  let seenKept = false;
+  for (let i = module.elements.length - 1; i >= 0; i--) {
+    if (goes(i)) {
+      if (seenKept || named.has(i)) suffix = false;
+    } else seenKept = true;
+  }
+  if (!suffix) candidates.clear();
   return candidates;
 }
+
+/** The instructions that name an element segment, and the field they name it in. */
+const SEGMENT_FIELD: ReadonlyMap<string, string> = new Map([
+  [ExpressionKind.TableInit, 'segment'],
+  [ExpressionKind.ElemDrop, 'segment'],
+  [ExpressionKind.ArrayNewElem, 'elemVar'],
+  [ExpressionKind.ArrayInitElem, 'segment'],
+]);
 
 function _collectCallTargets(
   expr: Expression,

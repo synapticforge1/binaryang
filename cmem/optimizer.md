@@ -18,7 +18,7 @@ is `git show 058d5ca6e:cmem/open-work.md` (item 2, lines 63–409).
 
 § What landed, in order, with its commit and corpus -Oz bytes: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
 § Open-work 30: the gaps on real compiler output (2026-10-13 → closed 2026-10-15): moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md) (its "What is left" list too)
-§ Open-work 31, steps 1–16 (the step tables and each "After step" ranking except the last): moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
+§ Open-work 31, steps 1–16 (the step tables and each "After step" ranking except the last), and the 2026-12-07 corpus rankings: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
 
 ## The method
 
@@ -135,10 +135,6 @@ refusing it; with size 3 restored the reuse case fails, the refusal passes), `pa
 C1 case moved. **Next:** constraint-analysis (245), then the simplify-locals shapes, then
 local-cse's remaining 51 at shrink 2 (re-rank first).
 
-**Re-ranked on the CORPUS at -Oz's levels (2026-12-07):** simplify-locals-nostructure 2,357,
-remove-unused-brs 2,251, constraint-analysis 985, simplify-locals 776 (six: 121, 122, 253, 105;
-constraint-analysis leads there only through the two debug builds). Owner: simplify-locals first.
-
 **Step 19 (2026-12-07): SimplifyLocals moves the stack's values (divergence SL1).** The 2,357
 was multi-value calls: our reader keeps one as the node for its LAST value with sibling `pop`s,
 and the walk never moved a `pop`. Now a set of a `pop` sinks into its local's first get (a tee
@@ -151,11 +147,7 @@ only). Tests: `simplify_locals_stack.test.ts`.
 nothing here (gsi, once-reduction, …) each scored exactly 848: upstream `wasm-opt` with ANY
 pass at `--optimize-level=2` also runs its StackIR optimizer before writing, and the control
 (a bare read-and-write) does not. So every corpus figure at -Oz's levels carries those 848, and
-the earlier corpus figures did too. Less the floor: inlining-optimizing 2,325, remove-unused-brs
-1,828, optimize-instructions 1,299, precompute-propagate 853, remove-unused-module-elements
-830, constraint-analysis 582, local-cse 491, code-folding 342, reorder-locals 221, vacuum
-217, duplicate-function-elimination 207, simplify-globals 155, simplify-locals-nostructure 150,
-directize 84; coalesce-locals −192, simplify-locals −1,437. **The floor is a target of its
+the earlier corpus figures did too. (That ranking: archive.) **The floor is a target of its
 own: 848 that upstream's StackIR passes find in our output.**
 
 **Step 20 (2026-12-07): the call goes where its two values are read (SL1 widened).**
@@ -227,6 +219,7 @@ $h (pop) (f64.add (call $pair …)))`: 12 modules invalid at -O3). -Oz **800,993
 two-value result; a re-encoding): closed. 34: DFE ported (we had none), first and after inlining;
 hashed first (`deepKey` for all: +10% optimizer time). **800,091**, six -Oz **136,730**; left 0.
 **35:** RUME drops a closed table nothing live names, its segments and functions: **799,941**; left 0.
+🔧 Not when that renumbers a segment an instruction names (the gate: spec `table_init.11`).
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
 steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102.
@@ -237,6 +230,13 @@ section). Item 2's rule stands: never `-all` against the corpus; `--disable-comp
 The six real-compiler modules are unaffected (no import-section difference).
 
 ## Lessons
+
+- **Removing a numbered element renumbers the ones after it** (step 35): `table.init`,
+  `elem.drop` and `array.new_elem` name a segment by index; dropping an unused table's segment
+  broke the spec's `table_init.11` at every level. The corpus has no such module: only the
+  gate's spec-behaviour step ran it. Before removing any numbered kind, list what numbers it.
+- **A size measured without validating counts invalid output** (step 32): a scratch -O3 figure
+  for five modules included invalid ones; the corpus run validates every output, so measure there.
 
 - **A written estimate that adds two measurements is wrong** — "propagation ~7.7 KB" assumed
   `precompute-propagate` − `precompute`; they do not add (2026-10-07).

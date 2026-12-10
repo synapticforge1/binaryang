@@ -191,3 +191,15 @@ fold).
 | step | what | commits | six modules -Oz | corpus -Oz |
 | --- | --- | --- | ---: | ---: |
 | 16 | ssa-nomerge, attributed per function (zig-debug 161; func 23 94): Zig reuses a local across panic checks, so equal `call 7; unreachable` tails read different locals and CodeFolding cannot fold them (33 sites, 26 once re-assigned) — func 41's "second mechanism" above. **SSANoMerge** (new, `ssa-nomerge.ts`, upstream's SSAify without merges): a set of a local with more than one definition gets a fresh local unless one of its readers may read another definition; a read whose only definition is a renamed set follows it. Left alone: a local in SSA form already, a function with `try` / `try_table`, a local with a read no path reaches, one with a node in two places (a defence; no text input makes one). First in the function passes at -O3 / -Os / -Oz, as upstream. **Measured, not kept:** before the first CoalesceLocals only, −108 / +6; followed at once by CoalesceLocals, +10 / +1,860. **Run speed** (`speed.ts`): V8 0.0%, JavaScriptCore −0.9%, each module within ±2%, the same results. Optimizer time: zig-debug -Oz 1.7 → 2.9 s, PrecomputePropagate over the extra locals until they coalesce (0.65 → 1.68 s). 9 cases, 7 mutants; the first "unreached read" mutant was equivalent (it threw, and the pass's catch kept the function) | `fa30d47cf` | **139,857 (+0.57%)** | **811,071 (+0.13%)** |
+
+## Open-work 31: the corpus rankings of 2026-12-07 (moved from optimizer.md, 2026-12-10)
+
+**Re-ranked on the CORPUS at -Oz's levels (2026-12-07):** simplify-locals-nostructure 2,357,
+remove-unused-brs 2,251, constraint-analysis 985, simplify-locals 776 (six: 121, 122, 253, 105;
+constraint-analysis leads there only through the two debug builds). Owner: simplify-locals first.
+
+**After step 19, less the 848 floor:** inlining-optimizing 2,325, remove-unused-brs
+1,828, optimize-instructions 1,299, precompute-propagate 853, remove-unused-module-elements
+830, constraint-analysis 582, local-cse 491, code-folding 342, reorder-locals 221, vacuum
+217, duplicate-function-elimination 207, simplify-globals 155, simplify-locals-nostructure 150,
+directize 84; coalesce-locals −192, simplify-locals −1,437.
