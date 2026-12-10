@@ -88,6 +88,12 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   a read of a local known to hold a constant becomes the constant, and code no path reaches
   becomes `unreachable` (`if (x == 10) { … x != 0 … }` reads `1`). The corpus's `-Oz` is 444
   bytes smaller; the six benchmark modules' `-Oz` 353; `-O2` unchanged; run speed unchanged.
+- **Output change. Inlining takes a call whose first operands are values a multi-value call left
+  on the stack**, as upstream binaryen does: `(call $f (pop) (pop) (local.get $l))` after
+  `(local.set $l (call $g))` was never inlined, since a `pop` cannot enter the inlined body's
+  block; those values now go to locals just before the statement. The corpus's `-Oz` and `-Os`
+  are 123 bytes smaller, `-O2` 175; `-O3`, which also inlines small helpers at such calls, is
+  786 bytes larger and still 0.96% under upstream's; the six benchmark modules are unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

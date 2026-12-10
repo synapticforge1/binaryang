@@ -211,22 +211,25 @@ and dropped pure values (a multi-value block's drop stays) **802,131** (−225),
 `vacuum_upstream_rules`; 30 no slot for a local nothing names **801,560** (−571), six -Oz
 137,204, `coalesce_budget`. Speed unchanged throughout (JSC noise to 2.3% on identical modules).
 
-**Step 31 (2026-12-09): constraint-analysis, a full port** (owner: three stages). Upstream's
-library (`constraint.ts`, its gtest ported), its CFGWalker block for block (`cfg-walker.ts`: a
-fixed-order flow matches only on the same graph) and WTO worklist (`wto.ts`), the pass
-(`constraint-analysis.ts`) after the last remove-unused-names at -O3/-Os/-Oz. Against 134 on its
-8 lit files, both outputs through `--dce`: 144 / 152 functions equal; the rest are this IR's (the
-reader spills an operand block to a local; the writer's unnamed blocks; a `pop` never wrapped);
-3 files our reader refuses (strings, stack switching, nesting > 256). Found on the way: our labels
-may shadow (the walker keys branches by scope); the reader types `ref.as_non_null` nullable
-(non-null read from the kind); a parent sees its folded children (upstream writes in place).
-Corpus -Oz → **801,116** (−444), six -Oz → **136,851** (−353); speed unchanged (identical pairs
-moved to 4.2%, changed −2.0 to +1.5%); optimizer time rust-debug +4–8%. Tests:
-`constraint`, `wto`, `cfg_walker`, `constraint_analysis`. Baseline ea2508204, gate 32 / 32.
+**Step 31 (2026-12-09): constraint-analysis, a full port** (owner: three stages): `constraint.ts`
+(gtest ported), the CFGWalker block for block (`cfg-walker.ts`: a fixed-order flow matches only
+on the same graph), WTO (`wto.ts`), the pass after the last remove-unused-names at -O3/-Os/-Oz.
+Vs 134's 8 lit files through `--dce`: 144 / 152 functions equal, the rest this IR's (operand
+blocks spilled, unnamed blocks, no wrapped `pop`). Found: our labels may shadow (keyed by scope);
+`ref.as_non_null` typed nullable (kind read); a parent sees folded children. Corpus -Oz
+**801,116** (−444), six -Oz **136,851** (−353); speed unchanged; optimizer rust-debug +4–8%.
 
-**Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488
-(the dropped `pop` inlining), remove-unused-brs 219, duplicate-function-elimination 189,
-remove-unused-module-elements 162, directize 102 (constraint-analysis 325: step 31).
+**Step 32 (2026-12-09): inlining at `pop` operands.** The top five's one-caller mathlib helpers
+(`(f64,f64)->(f64,f64,i32)` and its consumer) are called as `(call $f (pop) (pop) (local.get
+$l))`; `spillLeadingPops` sets the pops to locals before the statement when the call will
+inline. 🔧 Not when a LATER operand pushes the popped value (`(call $h (pop) (f64.add (call
+$pair …)))`): twelve modules invalid at -O3 on the first run. Corpus -Oz **800,993** (−123), -Os
+−123, -O2 −175, -O3 +786 (small helpers now inline there too; −0.96% vs 134); six unchanged;
+`inlining_pop_operands`. Left of 488: upstream's re-optimization after inlining.
+
+**Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (step 32
+−123), remove-unused-brs 219, duplicate-function-elimination 189, remove-unused-module-elements
+162, directize 102.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

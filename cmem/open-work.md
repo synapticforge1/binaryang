@@ -170,19 +170,19 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     (PC1) — corpus 803,854 (−0.757%); the inlining gap 866 → 486, the rest the dropped `pop`-
     argument inlining. **Re-ranked** (2026-12-08, corpus, less the floor):
     remove-unused-module-elements 830, local-cse 491, inlining-optimizing 486, code-folding 332,
-    vacuum 217, remove-unused-brs 205, reorder-locals 203, duplicate-function-elimination 189,
-    simplify-globals-optimizing 155, constraint-analysis 147, directize 102; simplify-locals
-    −571. **Step 26:** unused imported functions removed — corpus 803,188 (−0.839%).
-    **Step 27:** local-cse reuses the condition's values in the `then` arm (228 of its 242
-    modules were the allocator's grow check) — corpus 802,566 (−0.916%), six -Oz 137,272
+    vacuum 217, remove-unused-brs 205, reorder-locals 203 (optimizer.md has the rest).
+    **Step 26:** unused imported functions removed — corpus 803,188 (−0.839%).
+    **Step 27:** local-cse reuses the condition's values in the `then` arm — corpus 802,566 (−0.916%), six -Oz 137,272
     (−0.254%). **Step 28:** code-folding writes a block's shared branch value once — corpus
     802,356 (−0.942%). **Step 29:** vacuum's empty arms and drops — corpus 802,131 (−0.970%), six
     -Oz 137,232 (−0.283%). **Target → binaryen 134** (owner, 2026-12-08; baseline re-recorded:
     corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Step 30:** CoalesceLocals declares no
     local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
     **Step 31:** constraint-analysis, a full port
-    (CFG, WTO): corpus 801,116 (−1.026%), six -Oz 136,851 (−0.363%). **Next** (vs 134):
-    inlining 488 (`pop`), remove-unused-brs 219, DFE 189; owner picks.
+    (CFG, WTO): corpus 801,116 (−1.026%), six -Oz 136,851 (−0.363%). **Step 32:** inlining at a
+    call's leading `pop`s (spilled to locals) — corpus 800,993 (−1.042%), six unchanged, -O3
+    +786 (−0.96% vs 134). **Next** (vs 134): inlining's re-optimization (~365 of 488),
+    remove-unused-brs 219, DFE 189; owner picks.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

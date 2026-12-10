@@ -74,6 +74,7 @@ import type { ExprType, Var } from '../ir/ir.ts';
 import { isRef, None, Unreachable, ValType } from '../ir/types.ts';
 import { isRefType, type ValueType } from '../ir/gc-types.ts';
 import {
+  mapChildrenShallow,
   mapExpression,
   mapWithSequences,
   type Sequence,
@@ -81,6 +82,7 @@ import {
   walkExpression,
 } from '../ir/walk.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
+import { pushAll } from '../core/arrays.ts';
 import { slots } from '../ir/derive-types.ts';
 import { MAX_NESTING_DEPTH, nestingDepth } from '../ir/nesting.ts';
 import { optimizeNode } from './optimize-instructions.ts';
@@ -949,6 +951,107 @@ function takesFromStack(e: Expression): boolean {
     operandsInOrder(e).some(takesFromStack);
 }
 
+/** The kinds a statement's first-evaluated operand is followed through (see `spillLeadingPops`). */
+const FIRST_OPERAND_KINDS: ReadonlySet<string> = new Set<string>([
+  ExpressionKind.LocalSet,
+  ExpressionKind.LocalTee,
+  ExpressionKind.GlobalSet,
+  ExpressionKind.Drop,
+  ExpressionKind.Unary,
+  ExpressionKind.Binary,
+  ExpressionKind.Load,
+  ExpressionKind.Store,
+  ExpressionKind.Select,
+  ExpressionKind.Call,
+  ExpressionKind.CallIndirect,
+  ExpressionKind.Return,
+  ExpressionKind.If,
+  ExpressionKind.Break,
+]);
+
+/** How many of a call's operands, from the first, are bare `pop`s. */
+function leadingPops(call: CallExpr): number {
+  let k = 0;
+  while (k < call.operands.length && call.operands[k]!.kind === ExpressionKind.Pop) k++;
+  return k;
+}
+
+/**
+ * Give the leading `pop`s of a call `wants` locals, set just before its statement, so the call
+ * can be inlined (open-work 31, step 32). A multi-value call's earlier results reach the next
+ * statement's call as `pop`s — `(local.set $l (call $g)) (call $f (pop) (pop) (local.get $l))` —
+ * which binaryen, holding the results in a tuple local, inlines; a `pop` cannot enter the
+ * inliner's wrapper block. Only for a call its statement evaluates FIRST (reached through first
+ * operands alone): nothing has been pushed before it, so its `pop`s take exactly the values the
+ * statements before left, and so do the `local.set`s put there. 🔧 Step 21's spill had no such
+ * rule and wrote invalid -O3 modules.
+ */
+function spillLeadingPops(fn: WasmFunction, wants: (call: CallExpr) => boolean): void {
+  const spill = (s: Expression): Expression[] | undefined => {
+    const path: Expression[] = [];
+    let e = s;
+    for (;;) {
+      if (e.kind === ExpressionKind.Call && leadingPops(e) > 0 && wants(e)) break;
+      if (!FIRST_OPERAND_KINDS.has(e.kind)) return undefined;
+      const first = operandsInOrder(e)[0];
+      if (first === undefined) return undefined;
+      path.push(e);
+      e = first;
+    }
+    const call = e as CallExpr;
+    const k = leadingPops(call);
+    const rest = call.operands.slice(k);
+    // Nor where a later operand PUSHES a value the `pop`s take: `(call $f (pop) (f64.add (call
+    // $g …) …))`, `$g` two-valued, its first value the `pop`'s — set before the statement, the
+    // `local.set` would find the stack empty (-O3, twelve corpus math modules). No node of a
+    // later operand may take from the stack or leave more than one value.
+    let stackBound = false;
+    for (const o of rest) {
+      walkExpression(o, (x) => {
+        if (x.kind === ExpressionKind.Pop || slots(typeOf(x)).length > 1) stackBound = true;
+      });
+      if (stackBound) return undefined;
+    }
+    const out: Expression[] = [];
+    const gets: Expression[] = [];
+    const temps: number[] = [];
+    for (let i = 0; i < k; i++) {
+      temps.push(fn.locals.length);
+      fn.locals.push({ type: call.operands[i]!.type as ValueType });
+    }
+    // The top of the stack is the LAST `pop`'s value: set from the last first.
+    for (let i = k - 1; i >= 0; i--) out.push(makeLocalSet(varIndex(temps[i]!), call.operands[i]!));
+    for (let i = 0; i < k; i++) {
+      gets.push(makeLocalGet(varIndex(temps[i]!), call.operands[i]!.type as ValueType));
+    }
+    let rebuilt: Expression = { ...call, operands: [...gets, ...rest] } as CallExpr;
+    let child: Expression = call;
+    for (let i = path.length - 1; i >= 0; i--) {
+      const parent = path[i]!;
+      const from = child;
+      const to = rebuilt;
+      rebuilt = mapChildrenShallow(parent, (c) => (c === from ? to : c));
+      child = parent;
+    }
+    out.push(rebuilt);
+    return out;
+  };
+  fn.body = mapExpression(fn.body, (e) => {
+    if (e.kind !== ExpressionKind.Block && e.kind !== ExpressionKind.Region) return e;
+    let changed = false;
+    const children: Expression[] = [];
+    for (const s of e.children) {
+      const r = spill(s);
+      if (r === undefined) children.push(s);
+      else {
+        changed = true;
+        pushAll(children, r);
+      }
+    }
+    return changed ? { ...e, children } as Expression : e;
+  });
+}
+
 /**
  * Walks `fn.body` bottom-up and replaces eligible `Call` nodes.
  *
@@ -972,9 +1075,22 @@ function inlineIntoFunction(
   // bottom-up, so which calls are inside a `try` is not known at the call:
   // in a function with any `try`, no `return_call` is inlined.
   let hasTry = false;
+  let hasPop = false;
   walkExpression(fn.body, (x) => {
     if (x.kind === ExpressionKind.Try || x.kind === ExpressionKind.TryTable) hasTry = true;
+    else if (x.kind === ExpressionKind.Pop) hasPop = true;
   });
+
+  // Rebuilds the body's blocks: only where there is a `pop` to spill.
+  if (hasPop) {
+    spillLeadingPops(fn, (call) => {
+      if (call.isReturn) return false;
+      const name = requireName(call.func, 'call target');
+      const callee = inlineable.get(name);
+      return callee !== undefined && name !== fn.name && !inlinedInto.has(name) &&
+        !tailCallUnderTry(callee);
+    });
+  }
 
   fn.body = mapWithSequences(fn.body, (e): Expression | Sequence => {
     if (e.kind !== ExpressionKind.Call) return e;
@@ -1004,6 +1120,7 @@ function inlineIntoFunction(
     // call. Inlined, those land inside the wrapper block — "expected 0 elements
     // on the stack for fallthru, found 2" at -O3 for `(call $f (block (result
     // i32 i32 eqref) …) …)` (`proposals/custom-descriptors`, 2026-09-29).
+    // (`spillLeadingPops` gives leading `pop`s locals first, where it can.)
     if (call.operands.some((o) => takesFromStack(o) || slots(typeOf(o)).length > 1)) return e;
 
     changed = true;

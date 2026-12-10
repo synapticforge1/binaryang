@@ -90,6 +90,10 @@
   -O3 / -Os / -Oz), upstream 134's whole (`constraint.ts`, `cfg-walker.ts`, `wto.ts`). Corpus -Oz
   801,560 → 801,116 (−444), six -Oz 137,204 → 136,851 (−353), -O2 unchanged; speed unchanged
   (`constraint_analysis.test.ts`).
+- **Behaviour, output change (step 32):** Inlining spills a call's leading `pop`s to locals
+  before its statement when the call will be inlined (`spillLeadingPops`; not when a later
+  operand pushes the popped value). Corpus -Oz 801,116 → 800,993 (−123), -Os −123, -O2 −175,
+  -O3 +786 (still −0.96% vs 134); the six unchanged (`inlining_pop_operands.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through
