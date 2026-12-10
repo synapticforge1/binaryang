@@ -2,7 +2,7 @@
   "binaryen": "wasm-opt version 134 (version_134.a)",
   "entries": {
     "corpus -Oz": {
-      "ours": 798265,
+      "ours": 798248,
       "binaryen": 809424,
       "modules": 421,
       "refused": []
