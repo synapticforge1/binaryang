@@ -94,6 +94,8 @@
   before its statement when the call will be inlined (`spillLeadingPops`; not when a later
   operand pushes the popped value). Corpus -Oz 801,116 → 800,993 (−123), -Os −123, -O2 −175,
   -O3 +786 (still −0.96% vs 134); the six unchanged (`inlining_pop_operands.test.ts`).
+  Step 33: a call taking one multi-value call's results whole (`isTupleOperandCall`) inlines
+  too: corpus -Oz 800,981 (−12), -O3 −13; the six unchanged.
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

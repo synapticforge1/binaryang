@@ -67,6 +67,21 @@ const CASES: Record<string, string> = {
       (call $h)
       (i32.const 5)
       (i32.add)))`,
+  // A multi-value call passed whole: `(call $h (pop) (call $g …))` (step 33).
+  'a two-value call as both operands': `(module
+    (func $g (export "g") (param i32) (result i32 i32)
+      (i32.sub (i32.const 100) (local.get 0)) (i32.add (local.get 0) (i32.const 9)))
+    (func $h (param i32 i32) (result i32)
+      (i32.sub (local.get 0) (i32.mul (local.get 1) (i32.const 3))))
+    (func (export "f") (param i32) (result i32)
+      (call $h (call $g (local.get 0)))))`,
+  'a three-value call as all operands, under an add': `(module
+    (func $g (export "g") (param i32) (result i32 i32 i32)
+      (local.get 0) (i32.mul (local.get 0) (i32.const 5)) (i32.const 11))
+    (func $h (param i32 i32 i32) (result i32)
+      (i32.add (i32.sub (local.get 0) (local.get 1)) (i32.rem_s (local.get 1) (local.get 2))))
+    (func (export "f") (param i32) (result i32)
+      (i32.add (i32.const 1) (call $h (call $g (local.get 0))))))`,
 };
 
 for (const [name, wat] of Object.entries(CASES)) {

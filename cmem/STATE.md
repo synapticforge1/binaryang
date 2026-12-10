@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-09, on win-x64: item 31 step 32 (inlining at `pop` operands) landed, baselined
+Updated: 2026-12-09, on win-x64: item 31 steps 32–33 (inlining at `pop` operands; gap 488 → 20) landed, baselined
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -35,8 +35,8 @@ Updated: 2026-12-09, on win-x64: item 31 step 32 (inlining at `pop` operands) la
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Item 31 FIRST (owner, 2026-12-07): steps 17–32 done; corpus 800,993, six -Oz 136,851 (baseline 2026-12-09);
-   step 32 = inlining at leading `pop`s (owner: "inlining"). Next (vs 134): inlining's re-optimization ~365, remove-unused-brs 219; owner picks
+2. Item 31 FIRST (owner, 2026-12-07): steps 17–33 done; corpus 800,981, six -Oz 136,851 (baseline 2026-12-09);
+   steps 32–33 = inlining at `pop`s, gap 488 → 20 (closed). Next (vs 134): remove-unused-brs 219, DFE 189; owner picks
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 4. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)

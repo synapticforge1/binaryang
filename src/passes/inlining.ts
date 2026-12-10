@@ -852,8 +852,16 @@ function inlineCallSite(
         ' operands but the function declares ' + callee.sig.params.length + ' params',
     );
   }
-  for (const [i, operand] of call.operands.entries()) {
-    children.push(makeLocalSet(varIndex(remapSlot(mapping, i)), operand));
+  if (isTupleOperandCall(call)) {
+    // The multi-value operand first, its last value to the last parameter; then each earlier
+    // value, top of the stack first, from a `pop` (see `isTupleOperandCall`).
+    for (let i = call.operands.length - 1; i >= 0; i--) {
+      children.push(makeLocalSet(varIndex(remapSlot(mapping, i)), call.operands[i]!));
+    }
+  } else {
+    for (const [i, operand] of call.operands.entries()) {
+      children.push(makeLocalSet(varIndex(remapSlot(mapping, i)), operand));
+    }
   }
 
   // Zero-initialise non-param locals (needed for correctness in loops).
@@ -949,6 +957,24 @@ function inlineCallSite(
 function takesFromStack(e: Expression): boolean {
   return e.kind === ExpressionKind.Pop || e.kind === ExpressionKind.BrOn ||
     operandsInOrder(e).some(takesFromStack);
+}
+
+/**
+ * Whether a call's operands are ONE multi-value operand's results, whole: `(call $f (pop) (call $g
+ * …))`, `$g` returning two values and `$f` taking them (the reader keeps `$g` as the node for
+ * its LAST value; the `pop`s are its earlier ones). Binaryen inlines such a call, its operand a
+ * tuple. Here the wrapper block evaluates the operand INSIDE it, sets the last parameter from it
+ * and the earlier ones from `pop`s, so every value the operand pushes is on the block's own stack
+ * (open-work 31, step 33: `27_number-parsing`'s one-caller lowercase helper).
+ */
+function isTupleOperandCall(call: CallExpr): boolean {
+  const n = call.operands.length;
+  if (n < 2) return false;
+  for (let i = 0; i < n - 1; i++) {
+    if (call.operands[i]!.kind !== ExpressionKind.Pop) return false;
+  }
+  const last = call.operands[n - 1]!;
+  return slots(typeOf(last)).length === n && !takesFromStack(last);
 }
 
 /** The kinds a statement's first-evaluated operand is followed through (see `spillLeadingPops`). */
@@ -1121,7 +1147,10 @@ function inlineIntoFunction(
     // on the stack for fallthru, found 2" at -O3 for `(call $f (block (result
     // i32 i32 eqref) …) …)` (`proposals/custom-descriptors`, 2026-09-29).
     // (`spillLeadingPops` gives leading `pop`s locals first, where it can.)
-    if (call.operands.some((o) => takesFromStack(o) || slots(typeOf(o)).length > 1)) return e;
+    if (
+      !isTupleOperandCall(call) &&
+      call.operands.some((o) => takesFromStack(o) || slots(typeOf(o)).length > 1)
+    ) return e;
 
     changed = true;
     // One ACTION, counted as it happens — upstream's `inlinedUses[name]++`.

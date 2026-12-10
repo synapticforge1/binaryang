@@ -94,6 +94,8 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   block; those values now go to locals just before the statement. The corpus's `-Oz` and `-Os`
   are 123 bytes smaller, `-O2` 175; `-O3`, which also inlines small helpers at such calls, is
   786 bytes larger and still 0.96% under upstream's; the six benchmark modules are unchanged.
+  So is a call whose operands are one multi-value call's results, `(call $h (call $g …))`: 12
+  bytes more at `-Oz`.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

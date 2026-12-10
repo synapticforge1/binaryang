@@ -219,16 +219,17 @@ blocks spilled, unnamed blocks, no wrapped `pop`). Found: our labels may shadow 
 `ref.as_non_null` typed nullable (kind read); a parent sees folded children. Corpus -Oz
 **801,116** (−444), six -Oz **136,851** (−353); speed unchanged; optimizer rust-debug +4–8%.
 
-**Step 32 (2026-12-09): inlining at `pop` operands.** The top five's one-caller mathlib helpers
-(`(f64,f64)->(f64,f64,i32)` and its consumer) are called as `(call $f (pop) (pop) (local.get
-$l))`; `spillLeadingPops` sets the pops to locals before the statement when the call will
-inline. 🔧 Not when a LATER operand pushes the popped value (`(call $h (pop) (f64.add (call
+**Step 32 (2026-12-09): inlining at `pop` operands.** One-caller mathlib helpers called as
+`(call $f (pop) (pop) (local.get $l))`: `spillLeadingPops` sets the pops to locals first. 🔧 Not when a LATER operand pushes the popped value (`(call $h (pop) (f64.add (call
 $pair …)))`): twelve modules invalid at -O3 on the first run. Corpus -Oz **800,993** (−123), -Os
 −123, -O2 −175, -O3 +786 (small helpers now inline there too; −0.96% vs 134); six unchanged;
-`inlining_pop_operands`. Left of 488: upstream's re-optimization after inlining.
+`inlining_pop_operands`. **Step 33:** `(call $h (call $g …))`, `$g`'s results whole, inlines
+(`isTupleOperandCall`): corpus -Oz **800,981** (−12). Re-ranked after: inlining-optimizing **20**
+in 4 modules (number-parsing 15: a two-value wrapper's result copies; tcp-server 13:
+re-encoding). Closed.
 
-**Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (step 32
-−123), remove-unused-brs 219, duplicate-function-elimination 189, remove-unused-module-elements
+**Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
+steps 32–33), remove-unused-brs 219, duplicate-function-elimination 189, remove-unused-module-elements
 162, directize 102.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
