@@ -96,6 +96,12 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   786 bytes larger and still 0.96% under upstream's; the six benchmark modules are unchanged.
   So is a call whose operands are one multi-value call's results, `(call $h (call $g …))`: 12
   bytes more at `-Oz`.
+- **Output change. New pass `--duplicate-function-elimination`, run at every level**, a port of
+  upstream binaryen 134's: of functions with the same type, locals and body, the first is kept
+  and every call, `ref.func`, table element, export and start function naming another names it;
+  repeated while it finds any. It runs first and again after inlining, where upstream places it.
+  The corpus's `-Oz` is 890 bytes smaller (`-O1` 1,317, `-O2` 1,131, `-O3` 1,072, `-Os`
+  1,136); the six benchmark modules' `-Oz` 121, `-O2` 125; run speed unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

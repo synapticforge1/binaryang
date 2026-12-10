@@ -219,17 +219,16 @@ blocks spilled, unnamed blocks, no wrapped `pop`). Found: our labels may shadow 
 `ref.as_non_null` typed nullable (kind read); a parent sees folded children. Corpus -Oz
 **801,116** (−444), six -Oz **136,851** (−353); speed unchanged; optimizer rust-debug +4–8%.
 
-**Step 32 (2026-12-09): inlining at `pop` operands.** One-caller mathlib helpers called as
-`(call $f (pop) (pop) (local.get $l))`: `spillLeadingPops` sets the pops to locals first. 🔧 Not when a LATER operand pushes the popped value (`(call $h (pop) (f64.add (call
-$pair …)))`): twelve modules invalid at -O3 on the first run. Corpus -Oz **800,993** (−123), -Os
-−123, -O2 −175, -O3 +786 (small helpers now inline there too; −0.96% vs 134); six unchanged;
-`inlining_pop_operands`. **Step 33:** `(call $h (call $g …))`, `$g`'s results whole, inlines
-(`isTupleOperandCall`): corpus -Oz **800,981** (−12). Re-ranked after: inlining-optimizing **20**
-in 4 modules (number-parsing 15: a two-value wrapper's result copies; tcp-server 13:
-re-encoding). Closed.
+**Steps 32–34 (2026-12-09).** 32: `(call $f (pop) (pop) (local.get $l))` inlines, the pops
+spilled first (`spillLeadingPops`); 🔧 not when a LATER operand pushes the popped value (`(call
+$h (pop) (f64.add (call $pair …)))`: 12 modules invalid at -O3). -Oz **800,993**; -O3 +786
+(helpers inline there too; −0.96% vs 134). 33: `(call $h (call $g …))` inlines
+(`isTupleOperandCall`) **800,981**; upstream's inlining-optimizing then finds 20 (copies of a
+two-value result; a re-encoding): closed. 34: DFE ported (we had none), first and after inlining;
+hashed first (`deepKey` for all: +10% optimizer time). **800,091**, six -Oz **136,730**; left 0.
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
-steps 32–33), remove-unused-brs 219, duplicate-function-elimination 189, remove-unused-module-elements
+steps 32–33), remove-unused-brs 219, duplicate-function-elimination 189 (0: step 34), remove-unused-module-elements
 162, directize 102.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's

@@ -77,4 +77,5 @@ import './asyncify.ts';
 import './minify-imports-and-exports.ts';
 import './code-folding.ts';
 import './merge-similar-functions.ts';
+import './duplicate-function-elimination.ts';
 import './memory-packing.ts';

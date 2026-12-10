@@ -178,10 +178,9 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     -Oz 137,232 (−0.283%). **Target → binaryen 134** (owner, 2026-12-08; baseline re-recorded:
     corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Step 30:** CoalesceLocals declares no
     local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
-    **Step 31:** constraint-analysis (full port): corpus 801,116 (−1.026%), six -Oz 136,851 (−0.363%). **Step 32:** inlining at a
-    call's leading `pop`s (spilled to locals) — corpus 800,993 (−1.042%), six unchanged, -O3
-    +786 (−0.96% vs 134). **Step 33:** 800,981; inlining gap 488 → 20, closed.
-    **Next** (vs 134): remove-unused-brs 219, DFE 189; owner picks.
+    **Step 31:** constraint-analysis (full port): corpus 801,116, six -Oz 136,851. **Steps
+    32–33:** inlining at `pop` operands — 800,981, -O3 +786 (−0.96% vs 134); inlining closed.
+    **Step 34:** DFE ported — 800,091 (−1.153%), six -Oz 136,730 (−0.451%). **Next:** RUB 219.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

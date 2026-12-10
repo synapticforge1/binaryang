@@ -548,6 +548,10 @@ const functionPasses = (opts: PassOptions): string[] => [
 function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   const passes: string[] = [];
 
+  // Identical functions merged, first of the global pre-passes as upstream ("fast, and saves
+  // work later"), and again after inlining (open-work 31, step 34).
+  passes.push('DuplicateFunctionElimination');
+
   // RemoveUnusedModuleElements where upstream schedules it: once BEFORE the
   // function passes from -O2 ("a global cleanup before anything heavy",
   // addDefaultGlobalOptimizationPrePasses) and once at the END at every level
@@ -563,7 +567,7 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   if (opts.optimizeLevel >= 2) passes.push('DeadArgumentElimination');
 
   if (opts.optimizeLevel === 1) {
-    passes.push('DCE', 'PickLoadSigns', 'Vacuum');
+    passes.push('DCE', 'PickLoadSigns', 'Vacuum', 'DuplicateFunctionElimination');
   }
   if (opts.optimizeLevel >= 2) {
     pushAll(passes, functionPasses(opts));
@@ -590,6 +594,9 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
     // Functions that differ only in constants, merged — at -Oz, after inlining
     // reduced the functions, as upstream's global post passes place it
     // (open-work 30, step 4).
+    // "Optimizations show more functions as duplicate": upstream's post passes, before
+    // merge-similar-functions.
+    passes.push('DuplicateFunctionElimination');
     if (opts.shrinkLevel >= 2) passes.push('MergeSimilarFunctions');
   }
   if (opts.shrinkLevel >= 1) {
