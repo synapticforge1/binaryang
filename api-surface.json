@@ -2516,6 +2516,7 @@
   "LowerCustomPageSizes",
   "Memory64Lowering",
   "MemoryPacking",
+  "MergeBlocks",
   "MergeLocals",
   "MergeSimilarFunctions",
   "MinifyImports",
