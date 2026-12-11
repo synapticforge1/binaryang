@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-10, on win-x64: item 31 step 42 (ReorderLocals) landed, baselined; gate 32/32
+Updated: 2026-12-10, on win-x64: item 31 step 42 (ReorderLocals, -O1 too) landed; gate due
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);

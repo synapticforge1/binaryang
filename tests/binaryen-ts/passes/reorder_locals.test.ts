@@ -101,3 +101,26 @@ describe('ReorderLocals', () => {
     expect(reorderLocals(m.functions[0]!)).toBe(false);
   });
 });
+
+describe('ReorderLocals in the -O1 pipeline', () => {
+  // As upstream runs it at every level: at -O1 it is the one pass that drops an unused local
+  // and groups the rest by type (corpus -O1 −1,717).
+  it('drops an unused local and groups the rest by type', async () => {
+    const before = wat2wasm(
+      `(module
+      (func (export "f") (param i32) (result i32)
+        (local $x i32) (local $unused i64) (local $d f64) (local $y i32)
+        (local.set $x (i32.add (local.get 0) (i32.const 1)))
+        (local.set $d (f64.convert_i32_s (local.get $x)))
+        (local.set $y (i32.trunc_f64_s (f64.add (local.get $d) (local.get $d))))
+        (i32.add (local.get $x) (local.get $y))))`,
+      { textForm: false, features: allFeatures() },
+    ).binary;
+    const m = readForPasses(before);
+    new PassRunner(m, { optimizeLevel: 1 }).addDefaultOptimizationPasses().run();
+    const types = m.functions[0]!.locals.slice(1).map((l) => l.type);
+    expect(types).not.toContain(ValType.I64);
+    expect(types.indexOf(ValType.F64)).toBe(types.length - 1);
+    await same(before, writeWasm(m));
+  });
+});

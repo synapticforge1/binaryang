@@ -575,7 +575,7 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   if (opts.optimizeLevel >= 2) passes.push('DeadArgumentElimination');
 
   if (opts.optimizeLevel === 1) {
-    passes.push('DCE', 'PickLoadSigns', 'Vacuum', 'DuplicateFunctionElimination');
+    passes.push('DCE', 'PickLoadSigns', 'Vacuum', 'DuplicateFunctionElimination', 'ReorderLocals');
   }
   if (opts.optimizeLevel >= 2) {
     pushAll(passes, functionPasses(opts));

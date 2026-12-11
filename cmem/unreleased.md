@@ -128,7 +128,7 @@
   (`_again`, up to 8). Corpus -Oz 798,148 → 798,112 (−36), six -Oz 136,622 → 136,617, -O2
   138,855 → 138,850; speed and optimizer time unchanged (`remove_unused_brs_tables.test.ts`).
 - **Behaviour, output change (step 42):** new pass ReorderLocals (`--reorder-locals`, after both
-  CoalesceLocals at -O2 and up): use count, first use (post-order), then grouped by type (upstream's
+  CoalesceLocals at -O2 and up; at -O1 once, as upstream: −1,717): use count, first use (post-order), then grouped by type (upstream's
   writer's layout; ours merges only neighbours). Corpus -Oz 798,112 → 797,212 (−900), six -Oz
   136,617 → 136,543, -O2 138,850 → 138,790 (`reorder_locals.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type

@@ -139,11 +139,11 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   branches out of the loop moves into its other arm, so that branch can flow out and go; and the
   pass sweeps a function again while this fires. The corpus's `-Oz` is 36 bytes smaller; the six
   benchmark modules' `-Oz` and `-O2` 5; run speed unchanged.
-- **Output change. New pass `--reorder-locals`, run by `-O2` and up after each
-  `--coalesce-locals`**, a port of upstream binaryen's: a function's locals sorted by how often they
+- **Output change. New pass `--reorder-locals`, run after each `--coalesce-locals`
+  and, at `-O1`, once**, a port of upstream binaryen's: a function's locals sorted by how often they
   are used, the unused dropped, then grouped by type as upstream's binary writer lays them out (so
   each type is one entry of the declaration list). The corpus's `-Oz` is 900 bytes smaller (`-O2`
-  874, `-O3` 902); the six benchmark modules' `-Oz` 74, `-O2` 60.
+  874, `-O3` 902, `-O1` 1,717); the six benchmark modules' `-Oz` 74, `-O2` 60.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so
