@@ -93,6 +93,15 @@ recorded as "both obligations satisfied"; the second upstream had no count at al
   - purpose: Full Apache-2.0 text. JSR ignores it; it is what makes the alternative real.
 - **file:** `NOTICE.md`
   - purpose: Attribution to WebAssembly/wabt plus the dual-licence explanation.
+- **file:** `THIRD-PARTY-NOTICES.md`
+  - purpose: Notices for the compiled TEST modules committed to the repo, never published
+    (2026-12-11, owner: "make sure that the testing portion has the right licensing"). Emscripten
+    (MIT/NCSA; glue `.cjs` + two `.wasm`), musl (MIT), dlmalloc (public domain), wasi-libc, the
+    Rust std (MIT/Apache), Zig (MIT), TinyGo and Go (BSD-3-Clause, whose binary clause is the one
+    that truly requires the notice). Texts read from the installed toolchains (TinyGo's from its
+    v0.45.0 tag: the scoop install has none). Where a choice is offered, MIT is relied on. Update it
+    when `benches/browser-opt/build.ts` or the bundle fixtures change toolchain or module.
+    binaryen.js in `comparison/` is installed, not committed, so it needs no entry.
 - **file:** `deno.json`
   - purpose: `"license": "MIT"` — a single SPDX identifier, matching the `LICENSE` content.
 

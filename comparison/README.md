@@ -19,9 +19,11 @@ bun scripts/v8.ts comparison/scripts/headtohead_bench.ts   # a script, on the sa
 
 No Deno (2026-10-28, open-work 51; it ran on Deno until then). `package.json` here pins upstream
 binaryen.js — `binaryen` 132, and 116 as `binaryen-116` for the scripts — with its own `bun.lock`,
-so the root install never fetches its 50 MB. `tsconfig.json` is the root's strictness with
-`noUncheckedIndexedAccess` off, as this tree always had. The tests are `node:test`, run on the
-referee through `scripts/v8.ts` (`node --test`), as the root suite runs.
+so the root install never fetches its 50 MB. binaryen.js is upstream's Apache-2.0 C++ Binaryen
+compiled to JavaScript with Emscripten; it is installed from npm here, never committed or
+redistributed. `tsconfig.json` is the root's strictness with `noUncheckedIndexedAccess` off, as this
+tree always had. The tests are `node:test`, run on the referee through `scripts/v8.ts`
+(`node --test`), as the root suite runs.
 
 Needs, per test: upstream `wasm-opt` on PATH (v133 measured 2026-10-28: 23 passed, none skipped);
 the network for the first `bun install`.
