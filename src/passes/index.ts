@@ -80,4 +80,5 @@ import './merge-similar-functions.ts';
 import './duplicate-function-elimination.ts';
 import './directize.ts';
 import './merge-blocks.ts';
+import './reorder-locals.ts';
 import './memory-packing.ts';

@@ -517,6 +517,7 @@ const functionPasses = (opts: PassOptions): string[] => [
   // again before the second CoalesceLocals, 0).
   ...(opts.optimizeLevel >= 3 || opts.shrinkLevel >= 2 ? ['MergeLocals'] : []),
   'CoalesceLocals',
+  'ReorderLocals',
   'SimplifyLocals',
   'LocalCSE',
   // Again, as upstream schedules it after simplify-locals: the reads and
@@ -524,6 +525,7 @@ const functionPasses = (opts: PassOptions): string[] => [
   // 2, step 4a: corpus -Oz −2.9 KB; moving it here instead of running it
   // twice keeps only −2.3 KB).
   'CoalesceLocals',
+  'ReorderLocals',
   // And again: SimplifyLocals sank constants into their uses, so a tree of
   // constants, or an `if` on one, is there to fold only now (open-work 31,
   // step 8; the next -Oz run used to find them).

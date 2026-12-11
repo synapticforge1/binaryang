@@ -220,6 +220,8 @@ which CoalesceLocals follows: **798,148** (−100), six -Oz **136,622**. Note: o
 **41:** `optimizeLoop` + re-sweep: **798,112** (−36), six 136,617. Past a trapping arm (Zig panics) +75 on the six,
 and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a result lost its value (a lowered
 `br_table` trampoline): such loops are left alone; sizes unchanged.
+**42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
+**797,212** (−900), six -Oz **136,543**. Speed: noisy machine, no consistent move; recheck.
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
 steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102 (340

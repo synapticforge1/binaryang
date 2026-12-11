@@ -179,7 +179,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Step 30:** CoalesceLocals declares no
     local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
     **Steps 31–37:** constraint-analysis, inlining at `pop`s, DFE, RUME tables, directize,
-    MergeBlocks, RUB, SSA numbering, RUB loops (optimizer.md) — corpus 798,112 (−1.398%), six -Oz 136,617. **Next:** owner.
+    MergeBlocks, RUB, SSA numbering, RUB loops, ReorderLocals (optimizer.md) — corpus 797,212 (−1.509%), six -Oz 136,543. **Next:** small leftovers (owner).
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 
