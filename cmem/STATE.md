@@ -36,7 +36,7 @@ Updated: 2026-12-10, on win-x64: item 31 step 40 (SSANoMerge numbering) landed, 
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
 2. Item 31 FIRST (owner, 2026-12-07): steps 17–40 done; corpus 798,148, six -Oz 136,622 (baseline 2026-12-10);
    gaps vs 134 closed: inlining (488 → 20), DFE, RUME, directize; 37 MergeBlocks (owner: "yes",
-   prototyped first); 38–39 RUB, 40 SSA numbering. Next (owner): RUB's loop cleanups (upstream's optimizeLoop needs them)
+   prototyped first); 38–39 RUB, 40 SSA numbering. Next: step 41 in git stash (RUB loop rule + cycle, −36; 1 test to fix)
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 4. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)
