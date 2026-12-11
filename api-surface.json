@@ -1895,6 +1895,7 @@
   "./passes": {
    "ConvergeOptions": "interface#d54e370c645e",
    "ConvergeOptions.maxRounds": "property#3f47324d42e9",
+   "ConvergeOptions.minRounds": "property#72ca4447ae33",
    "ConvergeOptions.threshold": "property#9a9494aa5c88",
    "ConvergeOptions.window": "property#13af96c41556",
    "ConvergeReport": "interface#d54e370c645e",
@@ -1903,6 +1904,7 @@
    "ConvergeReport.stoppedBy": "property#7ada4cc98b01",
    "ConvergeResult": "interface#d54e370c645e",
    "ConvergeResult.bytes": "property#005431b230d9",
+   "ConvergeResult.module": "property#2a8c768441d2",
    "ConvergeResult.report": "property#781475577757",
    "ConvergeStop": "typeAlias#6a7645d6c913",
    "createPass": "function#e9a5be98df9c",
