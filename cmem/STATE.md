@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-10, on win-x64: item 31 step 44 (RUB dead unreachable) landed, baselined; gate 32/32
+Updated: 2026-12-11, on win-x64: licensing H49 done (c169ae7ce notices, 5d0f14ce7 headers); item 31 at step 44
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -20,8 +20,8 @@ Updated: 2026-12-10, on win-x64: item 31 step 44 (RUB dead unreachable) landed, 
 - Bun runs with memory64 on; the Bun known-differences list is EMPTY; no test skips anywhere
 - H39 is merged and reviewed (`src/host.ts`, its gate, `--self-check`; `-o NUL` on Deno fixed)
 - H38 is done in all seven steps (4–6 on 2026-11-20); `check-cmem`: all limits hold
-- Letter H43 (Tooling rule 15) recorded: working-rules (scratch bounded, "commit" empties it,
-  helper scripts TypeScript), review-process (reviewer folders, links removed first)
+- H49 (2026-12-11): THIRD-PARTY-NOTICES.md for committed test modules; all non-src .ts headed and audited (licensing.md)
+- H43 (Tooling rule 15) recorded: working-rules (scratch bounded, "commit" empties it), review-process
 
 ## Review
 - Last: the 4.2.0 release notes and accept list, 6 rounds (round 6 no findings), COMPLETE at
@@ -34,9 +34,9 @@ Updated: 2026-12-10, on win-x64: item 31 step 44 (RUB dead unreachable) landed, 
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Item 31 FIRST (owner, 2026-12-07): steps 17–42 done; corpus 797,212, six -Oz 136,543 (baseline 2026-12-10);
+2. Item 31 FIRST (owner, 2026-12-07): steps 17–44 done; corpus 797,212, six -Oz 136,519 (baseline 2026-12-10);
    gaps vs 134 closed: inlining (488 → 20), DFE, RUME, directize; 37 MergeBlocks (owner: "yes",
-   prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable. Next (owner 12-11): the practical small leftovers (merge-blocks 26, RUB, …)
+   prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable. Leftovers judged not practical (optimizer.md); recommended: back to 3
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 4. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)
