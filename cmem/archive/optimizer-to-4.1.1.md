@@ -222,3 +222,9 @@ and dropped pure values (a multi-value block's drop stays) **802,131** (−225),
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
 steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102 (340
 by 2026-12-10; 0: step 36).
+
+**Step 31 (2026-12-09): constraint-analysis, a full port** (owner: three stages): `constraint.ts`
+(gtest ported), the CFGWalker block for block (`cfg-walker.ts`), WTO (`wto.ts`), the pass after
+the last remove-unused-names at -O3/-Os/-Oz. Vs 134's lit files: 144 / 152 functions equal, the
+rest this IR's. Found: labels may shadow (keyed by scope). Corpus -Oz
+**801,116** (−444), six -Oz **136,851** (−353); speed unchanged; optimizer rust-debug +4–8%.

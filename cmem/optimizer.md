@@ -192,11 +192,7 @@ Left: 200 (1_fib-rs 66). Test: `remove_unused_brs_tables.test.ts` (28).
 
 **Steps 24–30** (2026-12-08; corpus -Oz 806,577 → 801,560): moved to the archive.
 
-**Step 31 (2026-12-09): constraint-analysis, a full port** (owner: three stages): `constraint.ts`
-(gtest ported), the CFGWalker block for block (`cfg-walker.ts`), WTO (`wto.ts`), the pass after
-the last remove-unused-names at -O3/-Os/-Oz. Vs 134's lit files: 144 / 152 functions equal, the
-rest this IR's. Found: labels may shadow (keyed by scope). Corpus -Oz
-**801,116** (−444), six -Oz **136,851** (−353); speed unchanged; optimizer rust-debug +4–8%.
+**Step 31** (constraint-analysis port, corpus −444): moved to the archive.
 
 **Steps 32–34 (2026-12-09).** 32: `(call $f (pop) (pop) (local.get $l))` inlines, the pops
 spilled first (`spillLeadingPops`); 🔧 not when a LATER operand pushes the popped value (`(call
