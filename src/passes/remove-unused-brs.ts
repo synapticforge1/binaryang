@@ -104,13 +104,18 @@ export class RemoveUnusedBrsPass implements Pass {
         // Locals the `br_table` expansion adds; kept only with the attempt that is kept.
         let added = 0;
         const newLocal = () => fn.locals.length + added++;
-        const body = _tailReturn(
-          mapExpression(
-            fn.body,
-            (e) => _removeUnusedBrsNode(e, merge, labels, options.shrinkLevel, newLocal),
-          ),
-        );
-        const out = _dropFlowingBrs(body, _NONE) as RegionExpr;
+        let out = fn.body;
+        for (let cycle = 0; cycle < _MAX_CYCLES; cycle++) {
+          _again = false;
+          const body = _tailReturn(
+            mapExpression(
+              out,
+              (e) => _removeUnusedBrsNode(e, merge, labels, options.shrinkLevel, newLocal),
+            ),
+          );
+          out = _dropFlowingBrs(body, _NONE) as RegionExpr;
+          if (!_again) break;
+        }
         if (nestingDepth(out, MAX_NESTING_DEPTH) <= MAX_NESTING_DEPTH) {
           fn.body = out;
           for (let i = 0; i < added; i++) fn.locals.push({ type: ValType.I32 });
@@ -137,6 +142,7 @@ function _removeUnusedBrsNode(
   const brIfs = merge ? _mergeBrIfs : <T>(e: T) => e;
   if (expr.kind === ExpressionKind.If) return _optimizeIf(expr, shrink);
   if (expr.kind === ExpressionKind.Switch) return _trimSwitch(expr, shrink);
+  if (expr.kind === ExpressionKind.Loop) return _optimizeLoop(expr);
   if (expr.kind === ExpressionKind.Region) {
     return _tablify(brIfs(_threadJumps(_expandSwitches(expr, shrink, newLocal))), labels);
   }
@@ -144,6 +150,14 @@ function _removeUnusedBrsNode(
   const threaded = _tablify(brIfs(_threadJumps(_expandSwitches(expr, shrink, newLocal))), labels);
   return threaded.kind === ExpressionKind.Block ? _optimizeBlock(threaded) : threaded;
 }
+
+/**
+ * Whether a rule that needs another sweep fired: {@link _optimizeLoop} (upstream's
+ * `anotherCycle`; its `sinkBlocks`, which also sets it, cost the six 30 bytes here). The pass sweeps a function again while one does, up to
+ * {@link _MAX_CYCLES} times.
+ */
+let _again = false;
+const _MAX_CYCLES = 8;
 
 /**
  * A `br_table`'s entries that go to its default at either end are not needed (open-work 31,
@@ -1081,6 +1095,97 @@ function _leadingBrIfToIf(
     ? makeBreak(loop.label, stay)
     : makeIf(stay, makeRegion(rest));
   return { ...loop, body: makeRegion([...body.slice(0, at), next]) };
+}
+
+/**
+ * A loop that ends going round again puts that going round behind a condition, so the code
+ * leaving it can flow out and its `br`s out go (open-work 31 step 38, upstream's
+ * `optimizeLoop`). Scanning back from the closing `(br $in)` over statements that do not
+ * branch, to the first that does:
+ *
+ *     (if c (then X… (br $out))) B… (br $in)     →  (if c (then X… (br $out)) (else B… (br $in)))
+ *     (if c (then T…) (else E… (br $out))) B… (br $in)
+ *                                                →  (if c (then T… B… (br $in)) (else E… (br $out)))
+ *     (br_if $out c) (br $in)                    →  (br_if $in (i32.eqz c)) (br $out)
+ *
+ * An arm that cannot fall through takes nothing from what follows; the moved statements go where
+ * only the other arm reaches. Not an `if` with a label something names (a branch to it would now
+ * skip them) or with parameters, nor a body leaving values on the stack or holding a `pop`.
+ */
+function _optimizeLoop(
+  loop: Extract<Expression, { kind: typeof ExpressionKind.Loop }>,
+): Expression {
+  const r = _optimizeLoopOnce(loop);
+  if (r !== loop) _again = true;
+  return r;
+}
+
+function _optimizeLoopOnce(
+  loop: Extract<Expression, { kind: typeof ExpressionKind.Loop }>,
+): Expression {
+  if (loop.label === '' || blockParamsOf(loop) !== undefined) return loop;
+  const body = loop.body.children;
+  const n = body.length;
+  if (n <= 1) return loop;
+  const last = body[n - 1]!;
+  if (
+    last.kind !== ExpressionKind.Break || last.condition !== undefined ||
+    last.values.length !== 0 || labelName(last.target) !== loop.label
+  ) return loop;
+  if (body.some((c, i) => i < n - 1 && c.type !== None)) return loop;
+  for (let i = n - 2; i >= 0; i--) {
+    const c = body[i]!;
+    if (c.kind === ExpressionKind.If) {
+      if (c.condition.type === Unreachable || blockParamsOf(c) !== undefined) return loop;
+      if (c.label !== '' && branchTargets(c.ifTrue).has(c.label)) return loop;
+      if (c.label !== '' && c.ifFalse !== null && branchTargets(c.ifFalse).has(c.label)) {
+        return loop;
+      }
+      // An arm that is only `(br $l)` makes the `if` upstream's `br_if` before `optimizeLoop` sees
+      // it, which it does not move code past (but to the loop's own block, which ours have not).
+      const loneBr = (r: RegionExpr | null) =>
+        r !== null && r.children.length === 1 && r.children[0]!.kind === ExpressionKind.Break &&
+        r.children[0]!.condition === undefined && r.children[0]!.values.length === 0;
+      if (loneBr(c.ifTrue) || loneBr(c.ifFalse)) return loop;
+      // Only an arm that LEAVES the loop by a branch: one that traps or returns gains nothing
+      // from the move here (Zig's panic paths: +75 bytes on the six), as no branch out can then
+      // flow out.
+      const exits = (r: RegionExpr | null) => {
+        const l = r?.children[r.children.length - 1];
+        return l !== undefined && l.kind === ExpressionKind.Break && l.condition === undefined &&
+          labelName(l.target) !== loop.label;
+      };
+      const moved = body.slice(i + 1);
+      if (moved.some((m) => deepEffects(m).pop)) return loop;
+      const append = (arm: RegionExpr | null) => makeRegion([...(arm?.children ?? []), ...moved]);
+      let made: IfExpr | null = null;
+      if (c.ifTrue.type === Unreachable && exits(c.ifTrue)) {
+        made = { ...c, ifFalse: append(c.ifFalse) };
+      } else if (c.ifFalse !== null && c.ifFalse.type === Unreachable && exits(c.ifFalse)) {
+        made = { ...c, ifTrue: append(c.ifTrue) };
+      }
+      if (made === null) return loop;
+      return { ...loop, body: makeRegion([...body.slice(0, i), made]) };
+    }
+    if (c.kind === ExpressionKind.Break) {
+      if (
+        i === n - 2 && c.condition !== undefined && c.values.length === 0 &&
+        c.target.kind === 'name' && labelName(c.target) !== loop.label
+      ) {
+        return {
+          ...loop,
+          body: makeRegion([
+            ...body.slice(0, i),
+            makeBreak(loop.label, _negate(c.condition)),
+            makeBreak(labelName(c.target)),
+          ]),
+        };
+      }
+      return loop;
+    }
+    if (deepEffects(c).branches) return loop;
+  }
+  return loop;
 }
 
 /** A condition that holds when `c` does not: `c`'s operand when `c` is an `i32.eqz`. */

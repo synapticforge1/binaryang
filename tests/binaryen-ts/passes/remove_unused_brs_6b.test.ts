@@ -90,6 +90,8 @@ describe('a block opening with a br_if to itself becomes an if', () => {
             (br_if $out (i32.ge_s (local.get 1) (local.get 0)))
             (local.set 1 (i32.add (local.get 1) (i32.const 1)))
             (br_if $out (i32.eq (local.get 1) (i32.const 3)))
+            ;; Not straight before br $in: there the loop rule (step 41) swaps the two.
+            (local.set 1 (i32.add (local.get 1) (i32.const 0)))
             (br $in)))
         (local.get 1)))`);
     expect(loop.text).toContain('block');

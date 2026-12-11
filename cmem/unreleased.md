@@ -123,6 +123,10 @@
 - **Behaviour, output change (step 40):** SSANoMerge numbers its new locals in the sets'
   post-order (`_postOrder`), as upstream's `FindAll`. Corpus -Oz 798,248 → 798,148 (−100), six
   -Oz 136,646 → 136,622; speed and optimizer time unchanged (`ssa_nomerge.test.ts`).
+- **Behaviour, output change (step 41):** RemoveUnusedBrs ports `optimizeLoop` (`_optimizeLoop`;
+  only past an arm that ENDS in a branch out, not a lone `br`) and sweeps again while it fires
+  (`_again`, up to 8). Corpus -Oz 798,148 → 798,112 (−36), six -Oz 136,622 → 136,617, -O2
+  138,855 → 138,850; speed and optimizer time unchanged (`remove_unused_brs_tables.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

@@ -417,3 +417,77 @@ describe('a `br_table` of few entries is branches', () => {
     await same(before, after);
   });
 });
+
+// Step 41: a loop ending in `(br $in)` puts it behind the branch before it (upstream's
+// `optimizeLoop`), the pass sweeping again while that rule fires.
+describe('a loop going round again behind a condition', () => {
+  const loopy = (inner: string, tail = '(unreachable)') =>
+    `(module ${G}
+      (func (export "f") (param i32) (result i32) (local i32)
+        (block $out
+          (loop $in
+            (br_if $out (i32.ge_u (local.get 1) (i32.const 5)))
+            ${inner}
+            (local.set 1 (i32.add (local.get 1) (i32.const 1)))
+            (br $in))
+          ${tail})
+        (local.get 1)))`;
+  const exit = '(i32.eq (local.get 1) (local.get 0))';
+
+  it('the code after an `if` that branches out goes into its `else`', async () => {
+    const { before, after, text } = rub(
+      loopy(`(if ${exit} (then (global.set $g (i32.const 7)) (br $out)))`),
+    );
+    expect(count(text, 'else')).toBe(1);
+    await same(before, after);
+  });
+
+  it('and into the arm that falls through of an `if` with both', async () => {
+    const { before, after, text } = rub(loopy(
+      `(if ${exit} (then (global.set $g (i32.const 3))) (else (global.set $g (i32.const 7)) (br $out)))`,
+    ));
+    expect(text.indexOf('local.set 1')).toBeLessThan(text.indexOf('else'));
+    await same(before, after);
+  });
+
+  it('a `br_if` out just before it leaves a conditional back edge (an older rule does too)', async () => {
+    const { before, after, text } = rub(
+      `(module ${G}
+        (func (export "f") (param i32) (result i32) (local i32)
+          (block $out
+            (loop $in
+              (if ${exit} (then (global.set $g (i32.const 7))))
+              (br_if $out (i32.eq (local.get 0) (i32.const 3)))
+              (local.set 1 (i32.add (local.get 1) (i32.const 1)))
+              (br_if $out (i32.ge_u (local.get 1) (i32.const 5)))
+              (br $in)))
+          (local.get 1)))`,
+    );
+    // The loop's last statement is the back edge, now conditional: no unconditional `br` left.
+    expect(count(text, '(br ')).toBe(0);
+    expect(count(text, 'i32.eqz')).toBe(1);
+    await same(before, after);
+  });
+
+  it('not past an arm that traps (control)', async () => {
+    const { before, after, text } = rub(
+      loopy(`(if ${exit} (then (global.set $g (i32.const 7)) (unreachable)))`, ''),
+    );
+    expect(count(text, 'else')).toBe(0);
+    await same(before, after);
+  });
+
+  it('not past an arm that is only a `br` (control)', async () => {
+    const { before, after, text } = rub(loopy(`(if ${exit} (then (br $out)))`));
+    expect(count(text, 'else')).toBe(0);
+    await same(before, after);
+  });
+
+  it('not past an `if` whose label a branch names (control)', async () => {
+    const { before, after, text } = rub(
+      loopy(`(if $l ${exit} (then (br_if $l (local.get 0)) (br $out)))`),
+    );
+    expect(count(text, 'else')).toBe(0);
+    await same(before, after);
+  });
+});

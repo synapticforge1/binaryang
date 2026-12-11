@@ -134,6 +134,11 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   in the function**, as upstream binaryen's does (it numbered them grouped by the local they came
   from), which lets `--coalesce-locals` pack them tighter. The corpus's `-Oz` is 100 bytes smaller
   (`-O3` 96, `-Os` 181); the six benchmark modules' `-Oz` 24; run speed unchanged.
+- **Output change. `--remove-unused-brs` puts a loop's going round again behind the branch
+  out before it**, as upstream binaryen's `optimizeLoop` does: the code after an `if` whose arm
+  branches out of the loop moves into its other arm, so that branch can flow out and go; and the
+  pass sweeps a function again while this fires. The corpus's `-Oz` is 36 bytes smaller; the six
+  benchmark modules' `-Oz` and `-O2` 5; run speed unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so
