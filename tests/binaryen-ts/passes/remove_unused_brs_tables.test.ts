@@ -491,3 +491,21 @@ describe('a loop going round again behind a condition', () => {
     await same(before, after);
   });
 });
+
+describe('a loop with a result is left as it is', () => {
+  // The gate (step 41): a lowered `br_table` trampoline. Swapped, the `br` out ended the loop,
+  // the branch rule let it flow away, and the loop fell through without its value.
+  it('its exit and back edge stay in place (control)', async () => {
+    const { before, after, text } = rub(`(module ${G}
+      (func (export "f") (param i32) (result i32) (local i32)
+        (block $out
+          (drop
+            (loop $in (result i32)
+              (local.set 1 (i32.add (local.get 1) (i32.const 1)))
+              (br_if $out (i32.ge_u (local.get 1) (local.get 0)))
+              (br $in))))
+        (local.get 1)))`);
+    expect(count(text, 'i32.eqz')).toBe(0);
+    await same(before, after);
+  });
+});

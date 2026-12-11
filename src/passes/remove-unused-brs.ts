@@ -1123,7 +1123,9 @@ function _optimizeLoop(
 function _optimizeLoopOnce(
   loop: Extract<Expression, { kind: typeof ExpressionKind.Loop }>,
 ): Expression {
-  if (loop.label === '' || blockParamsOf(loop) !== undefined) return loop;
+  // Not a loop with a result: a `br` out left last may then flow away, and the loop would fall
+  // through with no value (the gate: a lowered br_table trampoline, multivalue.test.ts).
+  if (loop.label === '' || blockParamsOf(loop) !== undefined || loop.type !== None) return loop;
   const body = loop.body.children;
   const n = body.length;
   if (n <= 1) return loop;

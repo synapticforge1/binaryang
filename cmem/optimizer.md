@@ -218,7 +218,8 @@ on our output first (1,496). **798,343** (−1,357), six -Oz **136,646**; optimi
 **40:** ssa-nomerge's 98 (six 45) was its new locals' numbering (by old local; upstream: post-order),
 which CoalesceLocals follows: **798,148** (−100), six -Oz **136,622**. Note: our -Oz run twice saves 220 on the six.
 **41:** `optimizeLoop` + re-sweep: **798,112** (−36), six 136,617. Past a trapping arm (Zig panics) +75 on the six,
-and `sinkBlocks` +30 in every form: both left out.
+and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a result lost its value (a lowered
+`br_table` trampoline): such loops are left alone; sizes unchanged.
 
 **Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
 steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102 (340
