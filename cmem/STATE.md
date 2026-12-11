@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-10, on win-x64: item 31 step 41 (RUB optimizeLoop) landed, baselined; gate due
+Updated: 2026-12-10, on win-x64: item 31 step 41 (RUB optimizeLoop) landed, baselined; gate 32/32 (after a loop-result fix)
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
