@@ -151,8 +151,8 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **Output change. `--remove-unused-brs` removes an `unreachable` after a loop that never
   falls through**, at the end of a block without a result. The six benchmark modules' `-Oz` and
   `-O2` are 22 bytes smaller; the corpus unchanged.
-- **Output change. `-Oz` runs its passes at least three times**, each run after the first on the
-  last one's output read back, and more while a run still saves 0.1% (`wasm-opt -Oz` and
+- **Output change. `-Oz` runs its passes three times**, each run after the first on the last
+  one's output read back, or fewer when a run changes nothing (`wasm-opt -Oz` and
   `wasmOpt`; the `optimize()` methods of the API and the binaryen.js-style module still run once).
   `--converge` reads each round back too. The six benchmark modules' `-Oz` is 173 bytes smaller,
   the corpus's 285 (now 0.73% and 1.54% below upstream binaryen 134's); run speed unchanged;

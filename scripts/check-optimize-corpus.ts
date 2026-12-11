@@ -47,7 +47,7 @@
 import { readForPasses } from '../src/ir/prepare.ts';
 import { writeWasm } from '../src/ir/write-wasm.ts';
 import { optimizeToConvergence, PassRunner } from '../src/passes/index.ts';
-import { OZ_MIN_ROUNDS } from '../src/passes/converge.ts';
+import { OZ_ROUNDS } from '../src/passes/converge.ts';
 import { formatErrors, hasErrors } from '../src/core/error.ts';
 import { wat2wasm } from '../src/tools/wat2wasm.ts';
 import { featuresNeeded } from '../src/tools/target.ts';
@@ -81,7 +81,7 @@ const LEVELS = [
 ] as const;
 
 /**
- * A level as `wasm-opt` runs it: -Oz (shrink level 2) in at least OZ_MIN_ROUNDS rounds, each on
+ * A level as `wasm-opt` runs it: -Oz (shrink level 2) in OZ_ROUNDS rounds, each on
  * the last one's bytes read back (owner, 2026-12-11); the other levels once.
  */
 function optimized(
@@ -91,7 +91,8 @@ function optimized(
   const mod = readForPasses(wasm);
   if (opts.shrinkLevel >= 2) {
     return optimizeToConvergence(mod, opts, (r) => r.addDefaultOptimizationPasses(), {
-      minRounds: OZ_MIN_ROUNDS,
+      minRounds: OZ_ROUNDS,
+      maxRounds: OZ_ROUNDS,
     }).bytes;
   }
   new PassRunner(mod, opts).addDefaultOptimizationPasses().run();

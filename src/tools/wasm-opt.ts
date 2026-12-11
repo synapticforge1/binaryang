@@ -49,7 +49,7 @@ import {
   takeMinifyMap,
 } from '../passes/index.ts';
 import type { PassOptions } from '../passes/pass.ts';
-import { OZ_MIN_ROUNDS } from '../passes/converge.ts';
+import { OZ_ROUNDS } from '../passes/converge.ts';
 import { ModuleBuilder } from '../ir/module.ts';
 import { applyTarget, checkTarget, TargetError } from './target.ts';
 import { memcpyToBulkMemory } from './memcpy-to-bulk-memory.ts';
@@ -440,13 +440,21 @@ function _nativeOptimize(
     }
   };
 
-  // Plain -Oz (the default passes at shrink level 2) runs at least OZ_MIN_ROUNDS rounds, each
-  // after the first on the last one's bytes read back (owner, 2026-12-11: "run 3 times minimum").
-  const minRounds = opts.passes.length === 0 && opts.shrinkLevel >= 2 ? OZ_MIN_ROUNDS : 1;
+  // Plain -Oz (the default passes at shrink level 2) runs OZ_ROUNDS rounds, each after the first
+  // on the last one's bytes read back (owner, 2026-12-11: "run 3 times minimum", then, round 3
+  // being the last to change anything, "the 0.1% run can be eliminated"). `--converge` keeps
+  // its threshold after them.
+  const ozRounds = opts.passes.length === 0 && opts.shrinkLevel >= 2;
+  const minRounds = ozRounds ? OZ_ROUNDS : 1;
   let bytes: Uint8Array;
   let last = module;
   if (opts.converge || minRounds > 1) {
-    const r = optimizeToConvergence(module, passOpts, schedule, { minRounds });
+    const r = optimizeToConvergence(
+      module,
+      passOpts,
+      schedule,
+      opts.converge ? { minRounds } : { minRounds, maxRounds: OZ_ROUNDS },
+    );
     bytes = r.bytes;
     last = r.module;
   } else {

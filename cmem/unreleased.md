@@ -138,7 +138,7 @@
   that never falls through (`_deadUnreachable`). Six -Oz 136,541 → 136,519, -O2 138,788 → 138,766;
   the corpus unchanged (`remove_unused_brs_tables.test.ts`).
 - **Behaviour, output change (-Oz rounds, owner 12-11 "run 3 times minimum"):** `wasm-opt` -Oz
-  (default passes, shrink 2) = `optimizeToConvergence` with `minRounds` 3 (`OZ_MIN_ROUNDS`), each
+  (default passes, shrink 2) = `optimizeToConvergence`, min = max = 3 (`OZ_ROUNDS`; owner: no 0.1% after), each
   round on the last round's bytes read back (`--converge` too; minify map carried). NOT the API's
   `optimize()` nor binaryen-compat's (in place; live handles). `ConvergeOptions.minRounds`,
   `ConvergeResult.module` NEW. Six -Oz 136,519 → 136,346, corpus 797,212 → 796,927; speed same;

@@ -6,8 +6,9 @@
  *
  * Pipeline convergence: run the same pass schedule in ROUNDS on one module
  * until another round stops paying for itself. `wasm-opt --converge` (`-c`,
- * as upstream) asks for it; plain `-Oz` runs it too, with at least
- * {@link OZ_MIN_ROUNDS} rounds (owner, 2026-12-11: "run 3 times minimum").
+ * as upstream) asks for it; plain `-Oz` runs it too, {@link OZ_ROUNDS} rounds
+ * (owner, 2026-12-11: "run 3 times minimum", then, round 3 being the last to
+ * change anything, "the 0.1% run can be eliminated").
  *
  * Each round after the first starts from the previous round's BYTES, read back
  * (owner, 2026-12-11). The read gives every node the reader's form, so the
@@ -69,11 +70,12 @@ export const defaultConvergeOptions: ConvergeOptions = {
 };
 
 /**
- * The rounds plain `-Oz` runs at least (owner, 2026-12-11: "run 3 times minimum"). Measured that
- * day, re-read between rounds: six 136,519 → 136,377 → 136,369 → no change; the corpus
+ * The rounds plain `-Oz` runs: no fewer, and no threshold after them (owner, 2026-12-11). A
+ * round whose bytes repeat the last one's still ends it early, with the same output. Measured
+ * that day, re-read between rounds: six 136,519 → 136,377 → 136,369 → no change; the corpus
  * 797,212 → 796,940 → no change; run speed unchanged on V8 and JavaScriptCore.
  */
-export const OZ_MIN_ROUNDS = 3;
+export const OZ_ROUNDS = 3;
 
 /** Why the rounds stopped. */
 export type ConvergeStop = 'threshold' | 'fixed-point' | 'cycle' | 'max-rounds';

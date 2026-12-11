@@ -13,7 +13,7 @@ import { structuralJson } from '../../../src/ir/structural-json.ts';
 import { readForPasses } from '../../../src/ir/prepare.ts';
 import { writeWasm } from '../../../src/ir/write-wasm.ts';
 import { optimizeToConvergence, PassRunner } from '../../../src/passes/index.ts';
-import { OZ_MIN_ROUNDS } from '../../../src/passes/converge.ts';
+import { OZ_ROUNDS } from '../../../src/passes/converge.ts';
 import { wasmOpt } from '../../../src/tools/wasm-opt.ts';
 import { wat2wasm } from '../../../src/tools/wat2wasm.ts';
 import { formatErrors, hasErrors } from '../../../src/core/error.ts';
@@ -79,11 +79,11 @@ test('converge: minRounds runs that many rounds unless the bytes repeat', () => 
     readForPasses(bytesOf(WAT)),
     OZ,
     (r) => r.addDefaultOptimizationPasses(),
-    { minRounds: OZ_MIN_ROUNDS, threshold: 1 },
+    { minRounds: OZ_ROUNDS, threshold: 1 },
   );
   // A threshold no gain reaches stops it at minRounds, or sooner at a fixed point.
   assert(
-    report.sizes.length >= OZ_MIN_ROUNDS || report.stoppedBy === 'fixed-point',
+    report.sizes.length >= OZ_ROUNDS || report.stoppedBy === 'fixed-point',
     `${report.sizes.length} rounds, ${report.stoppedBy}`,
   );
   assert(WebAssembly.validate(writeWasm(module) as BufferSource));
@@ -100,7 +100,7 @@ test('wasm-opt -Oz: the rounds, never larger than one round, and the same behavi
     readForPasses(input),
     OZ,
     (r) => r.addDefaultOptimizationPasses(),
-    { minRounds: OZ_MIN_ROUNDS },
+    { minRounds: OZ_ROUNDS, maxRounds: OZ_ROUNDS },
   ).bytes;
   assertEquals(oz, rounds);
   assert(oz.length <= oneRound.length, `${oz.length} > ${oneRound.length}`);
