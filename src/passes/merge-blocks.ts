@@ -27,12 +27,19 @@
  * @license MIT
  */
 
-import { blockParamsOf, type Expression, ExpressionKind, typeOf } from '../ir/expressions.ts';
+import {
+  blockParamsOf,
+  type Expression,
+  ExpressionKind,
+  makeRegion,
+  typeOf,
+} from '../ir/expressions.ts';
 import type { WasmModule } from '../ir/module.ts';
-import { Unreachable } from '../ir/types.ts';
+import { None, Unreachable } from '../ir/types.ts';
 import { slots } from '../ir/derive-types.ts';
 import { branchTargets, mapChildrenShallow, mapExpression } from '../ir/walk.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
+import { deepEffects } from '../ir/effects.ts';
 import { pushAll } from '../core/arrays.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 
@@ -49,7 +56,7 @@ export class MergeBlocksPass implements Pass {
         if (e.kind !== ExpressionKind.Block && e.kind !== ExpressionKind.Region) return e;
         let out: Expression[] | undefined;
         e.children.forEach((s, i) => {
-          const lifted = _lift(s);
+          const lifted = s.kind === ExpressionKind.Loop ? _loopTail(s) : _lift(s);
           if (lifted === undefined) {
             out?.push(s);
             return;
@@ -137,4 +144,36 @@ function _liftOnce(s: Expression): { head: Expression[]; statement: Expression }
     child = parent;
   }
   return { head: children.slice(0, -1), statement: rebuilt };
+}
+
+/**
+ * A loop's TAIL — the statements after the last one that branches back to it — runs once, after
+ * the last time round, so it can follow the loop instead (open-work 31 step 43, upstream's
+ * loop-tail merge):
+ *
+ *     (loop $in A… (br_if $in c) T…)   →   (loop $in A… (br_if $in c)) T…
+ *
+ * Out of the loop, a `br` ending T… leaves the code after it dead, which DCE removes. Only a loop
+ * without a result or parameters whose statements all leave nothing on the stack (the last may not
+ * fall through) and hold no `pop`; a statement that cannot fall through before the last one
+ * (dead code after it) leaves the loop as it is, as upstream's does.
+ */
+function _loopTail(
+  loop: Extract<Expression, { kind: typeof ExpressionKind.Loop }>,
+): Expression[] | undefined {
+  if (loop.type !== None || blockParamsOf(loop) !== undefined || loop.label === '') {
+    return undefined;
+  }
+  const body = loop.body.children;
+  const n = body.length;
+  if (n === 0) return undefined;
+  for (let i = 0; i < n - 1; i++) if (body[i]!.type !== None) return undefined;
+  const t = body[n - 1]!.type;
+  if (t !== None && t !== Unreachable) return undefined;
+  let keep = n;
+  while (keep > 0 && !branchTargets(body[keep - 1]!).has(loop.label)) keep--;
+  if (keep === n || keep === 0) return undefined;
+  const tail = body.slice(keep);
+  if (tail.some((c) => deepEffects(c).pop)) return undefined;
+  return [{ ...loop, body: makeRegion(body.slice(0, keep), None) }, ...tail];
 }

@@ -217,7 +217,8 @@ which CoalesceLocals follows: **798,148** (−100), six -Oz **136,622**. Note: o
 and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a result lost its value (a lowered
 `br_table` trampoline): such loops are left alone; sizes unchanged.
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
-**797,212** (−900), six -Oz **136,543**. Speed: noisy machine, no consistent move; recheck.
+**797,212** (−900), six -Oz **136,543**. Speed: noisy machine, no consistent move; recheck. -O1 too: −1,717.
+**43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

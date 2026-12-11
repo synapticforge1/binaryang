@@ -131,6 +131,9 @@
   CoalesceLocals at -O2 and up; at -O1 once, as upstream: −1,717): use count, first use (post-order), then grouped by type (upstream's
   writer's layout; ours merges only neighbours). Corpus -Oz 798,112 → 797,212 (−900), six -Oz
   136,617 → 136,543, -O2 138,850 → 138,790 (`reorder_locals.test.ts`).
+- **Behaviour, output change (step 43):** MergeBlocks merges a loop's tail (`_loopTail`, upstream's
+  loop-tail merge): six -Oz 136,543 → 136,541, -O2 138,790 → 138,788; the corpus unchanged
+  (`merge_blocks.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

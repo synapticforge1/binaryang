@@ -144,6 +144,10 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   are used, the unused dropped, then grouped by type as upstream's binary writer lays them out (so
   each type is one entry of the declaration list). The corpus's `-Oz` is 900 bytes smaller (`-O2`
   874, `-O3` 902, `-O1` 1,717); the six benchmark modules' `-Oz` 74, `-O2` 60.
+- **Output change. `--merge-blocks` moves a loop's tail out of the loop**, as upstream
+  binaryen's does: the statements after the last one that branches back run once, after the loop,
+  so they follow it. The six benchmark modules' `-Oz` and `-O2` are 2 bytes smaller; the corpus
+  unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

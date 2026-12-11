@@ -14,6 +14,7 @@ import { wat2wasm } from '../../../src/tools/wat2wasm.ts';
 import { wasm2wat } from '../../../src/tools/wasm2wat.ts';
 import { readForPasses } from '../../../src/ir/prepare.ts';
 import { writeWasm } from '../../../src/ir/write-wasm.ts';
+import { type Expression, ExpressionKind } from '../../../src/ir/expressions.ts';
 import { PassRunner } from '../../../src/passes/index.ts';
 import { wasmValidate } from '../../../src/tools/wasm-validate.ts';
 import { allFeatures } from '../../../src/core/feature.ts';
@@ -108,5 +109,60 @@ describe('merge-blocks: what stays', () => {
       MODULE(`(local.set 1 (block (result i32) (call $tick) (unreachable))) (local.get 1)`),
     );
     expect(count(text, '(block')).toBe(1);
+  });
+});
+
+// Step 43: a loop's tail, after the last statement that branches back, follows the loop instead.
+describe('merge-blocks: a loop tail', () => {
+  const LOOP = (tail: string, result = '') =>
+    MODULE(`(block $out
+        (loop $in ${result}
+          (call $tick)
+          (local.set 1 (i32.add (local.get 1) (i32.const 1)))
+          (br_if $in (i32.lt_u (local.get 1) (local.get 0)))
+          ${tail}))
+      (local.get 1)`);
+
+  /** Kinds of the loop's statements and of those after it in its block, after MergeBlocks. */
+  const shape = (wat: string) => {
+    const m = readForPasses(wat2wasm(wat, { textForm: false, features: allFeatures() }).binary);
+    new PassRunner(m, {}).add('MergeBlocks').run();
+    const block = m.functions[2]!.body.children[0] as { children: Expression[] };
+    const loop = block.children[0] as { body: { children: Expression[] } };
+    return {
+      inLoop: loop.body.children.map((c) => c.kind),
+      after: block.children.slice(1).map((c) => c.kind),
+    };
+  };
+
+  it('the statements after the last br_if back go after the loop', async () => {
+    const wat = LOOP('(call $tick) (local.set 1 (i32.mul (local.get 1) (i32.const 3)))');
+    expect(shape(wat)).toEqual({
+      inLoop: [ExpressionKind.Call, ExpressionKind.LocalSet, ExpressionKind.Break],
+      after: [ExpressionKind.Call, ExpressionKind.LocalSet],
+    });
+    const { before, after } = merge(wat);
+    await same(before, after, [0, 1, 4]);
+  });
+
+  it('a br out ending the tail goes too', async () => {
+    const wat = LOOP('(call $tick) (br $out)');
+    expect(shape(wat).after).toEqual([ExpressionKind.Call, ExpressionKind.Break]);
+    const { before, after } = merge(wat);
+    await same(before, after, [0, 1, 4]);
+  });
+
+  it('not a loop with a result (control)', () => {
+    const wat = MODULE(`(block $out
+        (drop (loop $in (result i32)
+          (local.set 1 (i32.add (local.get 1) (i32.const 1)))
+          (br_if $in (i32.lt_u (local.get 1) (local.get 0)))
+          (call $tick)
+          (local.get 1))))
+      (local.get 1)`);
+    const m = readForPasses(wat2wasm(wat, { textForm: false, features: allFeatures() }).binary);
+    new PassRunner(m, {}).add('MergeBlocks').run();
+    const block = m.functions[2]!.body.children[0] as { children: Expression[] };
+    expect(block.children.length).toBe(1);
   });
 });
