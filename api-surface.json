@@ -2531,6 +2531,7 @@
   "RemoveUnusedModuleElements",
   "RemoveUnusedNames",
   "RemoveUnusedTypes",
+  "ReorderLocals",
   "SSANoMerge",
   "SimplifyLocals",
   "StripEH",
