@@ -207,7 +207,7 @@ which CoalesceLocals follows: **798,148** (−100), six -Oz **136,622**. Note: o
 and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a result lost its value (a lowered
 `br_table` trampoline): such loops are left alone; sizes unchanged.
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
-**797,212** (−900), six -Oz **136,543**. Speed: noisy machine, no consistent move; recheck. -O1 too: −1,717.
+**797,212** (−900), six -Oz **136,543**. Speed rechecked 12-11 (41 → 44, and step by step): unchanged. -O1 too: −1,717.
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);
