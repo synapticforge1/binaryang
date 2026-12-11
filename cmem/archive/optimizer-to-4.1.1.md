@@ -218,3 +218,7 @@ call's `pop`s), `precompute_through_writes`; 26 unused imported functions at eve
 and dropped pure values (a multi-value block's drop stays) **802,131** (−225),
 `vacuum_upstream_rules`; 30 no slot for a local nothing names **801,560** (−571), six -Oz
 137,204, `coalesce_budget`. Speed unchanged throughout (JSC noise to 2.3% on identical modules).
+
+**Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
+steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102 (340
+by 2026-12-10; 0: step 36).

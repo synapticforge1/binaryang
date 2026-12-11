@@ -223,10 +223,6 @@ and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a 
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
 **797,212** (−900), six -Oz **136,543**. Speed: noisy machine, no consistent move; recheck.
 
-**Re-ranked vs 134 (2026-12-09; corpus, less the 871 floor):** inlining-optimizing 488 (20 after
-steps 32–33), remove-unused-brs 219, DFE 189 (0: step 34), RUME 162 (0: step 35), directize 102 (340
-by 2026-12-10; 0: step 36).
-
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
 section). Item 2's rule stands: never `-all` against the corpus; `--disable-compact-imports` with it.
