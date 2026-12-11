@@ -180,7 +180,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
     **Steps 31–37:** constraint-analysis, inlining at `pop`s, DFE, RUME tables, directize,
     MergeBlocks, RUB, SSA numbering, RUB loops, ReorderLocals, loop tail, dead unreachable (optimizer.md;
-    steps to 44) — corpus 797,212 (−1.509%), six -Oz 136,519. **Next:** rest not practical; owner picks.
+    steps to 44); -Oz in 3+ rounds (12-11) — corpus 796,927 (−1.544%), six -Oz 136,346 (−0.730%).
+    **Next:** LocalCSE structural keys (+42, zig-debug fn 47); owner picks.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

@@ -70,6 +70,7 @@ import { None, Unreachable } from '../ir/types.ts';
 import { mapChildrenShallow, mapExpression, visitChildren, walkExpression } from '../ir/walk.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { pushAll } from '../core/arrays.ts';
+import { structuralJson } from '../ir/structural-json.ts';
 
 // ---------------------------------------------------------------------------
 // Pass class
@@ -268,8 +269,7 @@ function* deepKeySteps(
 }
 
 /** `JSON.stringify` that writes a bigint (an `i64` literal) as `<n>n`. */
-const _json = (v: unknown): string =>
-  JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? `${x}n` : x));
+const _json = (v: unknown): string => structuralJson(v);
 
 const isVar = (v: unknown): v is Var =>
   v !== null && typeof v === 'object' && 'kind' in v &&

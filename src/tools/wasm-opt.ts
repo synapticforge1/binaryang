@@ -49,6 +49,7 @@ import {
   takeMinifyMap,
 } from '../passes/index.ts';
 import type { PassOptions } from '../passes/pass.ts';
+import { OZ_MIN_ROUNDS } from '../passes/converge.ts';
 import { ModuleBuilder } from '../ir/module.ts';
 import { applyTarget, checkTarget, TargetError } from './target.ts';
 import { memcpyToBulkMemory } from './memcpy-to-bulk-memory.ts';
@@ -439,16 +440,22 @@ function _nativeOptimize(
     }
   };
 
+  // Plain -Oz (the default passes at shrink level 2) runs at least OZ_MIN_ROUNDS rounds, each
+  // after the first on the last one's bytes read back (owner, 2026-12-11: "run 3 times minimum").
+  const minRounds = opts.passes.length === 0 && opts.shrinkLevel >= 2 ? OZ_MIN_ROUNDS : 1;
   let bytes: Uint8Array;
-  if (opts.converge) {
-    bytes = optimizeToConvergence(module, passOpts, schedule).bytes;
+  let last = module;
+  if (opts.converge || minRounds > 1) {
+    const r = optimizeToConvergence(module, passOpts, schedule, { minRounds });
+    bytes = r.bytes;
+    last = r.module;
   } else {
     const runner = new PassRunner(module, passOpts);
     schedule(runner);
     runner.run();
     bytes = writeWasm(module);
   }
-  const map = takeMinifyMap(module);
+  const map = takeMinifyMap(last);
   if (map !== undefined) opts.onMinifyMap?.(map);
   // Read back: the check judges the bytes written, not the IR they came from.
   if (opts.target !== undefined) checkTarget(bytes, readForPasses(bytes), opts.target);

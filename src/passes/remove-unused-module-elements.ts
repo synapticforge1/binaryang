@@ -54,6 +54,7 @@ import { deepEffects } from '../ir/effects.ts';
 import { requireName } from '../ir/ir.ts';
 import { ExternalKind } from '../core/binary.ts';
 import { Type } from '../core/types.ts';
+import { structuralJson } from '../ir/structural-json.ts';
 
 // ---------------------------------------------------------------------------
 // Pass class
@@ -436,8 +437,7 @@ function _tableNames(module: WasmModule): (v: Var) => string {
 }
 
 /** A signature as a string: equal strings for structurally equal signatures. */
-const _sigKey = (s: FuncSignature): string =>
-  JSON.stringify(s, (_, v) => (typeof v === 'bigint' ? `${v}n` : v));
+const _sigKey = (s: FuncSignature): string => structuralJson(s);
 
 /**
  * The tables only this module can see and that hold their initial contents:

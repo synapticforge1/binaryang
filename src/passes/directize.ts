@@ -45,6 +45,7 @@ import { slots } from '../ir/derive-types.ts';
 import { isRefType } from '../ir/gc-types.ts';
 import { mapWithSequences, type Sequence, walkExpression } from '../ir/walk.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
+import { structuralJson } from '../ir/structural-json.ts';
 
 /** Turns a `call_indirect` of a known slot into a direct call or its trap. */
 export class DirectizePass implements Pass {
@@ -91,8 +92,7 @@ export class DirectizePass implements Pass {
 
 registerPass(DirectizePass);
 
-const _sigKey = (s: FuncSignature): string =>
-  JSON.stringify(s, (_, v) => (typeof v === 'bigint' ? `${v}n` : v));
+const _sigKey = (s: FuncSignature): string => structuralJson(s);
 
 /** Whether a signature names a declared type (a `(ref $t)`), so its text is not its identity. */
 function _namesType(s: FuncSignature): boolean {

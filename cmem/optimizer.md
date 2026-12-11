@@ -208,6 +208,9 @@ and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a 
 `br_table` trampoline): such loops are left alone; sizes unchanged.
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
 **797,212** (−900), six -Oz **136,543**. Speed rechecked 12-11 (41 → 44, and step by step): unchanged. -O1 too: −1,717.
+**-Oz rounds (12-11; owner "run 3 times minimum"):** fixed point at 3; read back between rounds
+beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not LocalCSE, +42). Six
+-Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);

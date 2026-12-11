@@ -151,6 +151,17 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **Output change. `--remove-unused-brs` removes an `unreachable` after a loop that never
   falls through**, at the end of a block without a result. The six benchmark modules' `-Oz` and
   `-O2` are 22 bytes smaller; the corpus unchanged.
+- **Output change. `-Oz` runs its passes at least three times**, each run after the first on the
+  last one's output read back, and more while a run still saves 0.1% (`wasm-opt -Oz` and
+  `wasmOpt`; the `optimize()` methods of the API and the binaryen.js-style module still run once).
+  `--converge` reads each round back too. The six benchmark modules' `-Oz` is 173 bytes smaller,
+  the corpus's 285 (now 0.73% and 1.54% below upstream binaryen 134's); run speed unchanged;
+  `-Oz` takes about 2.5 times as long.
+- **Output change. The passes that look for equal code find it whatever order a node's fields
+  were made in**: CodeFolding, DuplicateFunctionElimination, MergeSimilarFunctions, Directize,
+  RemoveUnusedModuleElements, SimplifyLocals and DeadArgumentElimination compared nodes by their
+  JSON, so a node one pass built and the same node from the reader could differ. The six benchmark
+  modules' `-O2` is 23 bytes smaller.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

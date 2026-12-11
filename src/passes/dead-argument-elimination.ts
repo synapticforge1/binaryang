@@ -47,6 +47,7 @@ import { deepEffects, hasSideEffects } from '../ir/effects.ts';
 import { requireIndex, type Var, varIndex } from '../ir/ir.ts';
 import { ExternalKind } from '../core/binary.ts';
 import { makeTypeInterner } from '../ir/synthesize-types.ts';
+import { structuralJson } from '../ir/structural-json.ts';
 
 type CallNode = Extract<Expression, { kind: typeof ExpressionKind.Call }>;
 type ConstNode = Extract<Expression, { kind: typeof ExpressionKind.Const }>;
@@ -221,8 +222,7 @@ function _incomingRead(f: WasmFunction): Set<number> {
 /** The same constant, bit for bit (a float by its bits: `-0` is not `0`, NaNs by payload). */
 function _sameConst(a: Expression, b: ConstNode): boolean {
   if (a.kind !== ExpressionKind.Const) return false;
-  const key = (c: ConstNode) =>
-    JSON.stringify(c.value, (_, v) => (typeof v === 'bigint' ? `${v}n` : v));
+  const key = (c: ConstNode) => structuralJson(c.value);
   return key(a) === key(b);
 }
 

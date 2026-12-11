@@ -32,6 +32,7 @@ import { ExternalKind } from '../core/binary.ts';
 import { mapExpression, walkExpression } from '../ir/walk.ts';
 import { deepKey } from './code-folding.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
+import { structuralJson } from '../ir/structural-json.ts';
 
 /** Removes functions identical to an earlier one, pointing their references at it. */
 export class DuplicateFunctionEliminationPass implements Pass {
@@ -53,8 +54,7 @@ export class DuplicateFunctionEliminationPass implements Pass {
 
 registerPass(DuplicateFunctionEliminationPass);
 
-const _json = (v: unknown): string =>
-  JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? `${x}n` : x));
+const _json = (v: unknown): string => structuralJson(v);
 
 /** A kind's small number, for {@link _hash}. */
 const _kindCode = new Map<string, number>();

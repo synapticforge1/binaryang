@@ -177,6 +177,17 @@ export function takeMinifyMap(module: WasmModule): MinifyMap | undefined {
   return m;
 }
 
+/**
+ * Move `from`'s map to `to`, the same module read back from `from`'s bytes, so a later run on
+ * `to` composes onto it (`optimizeToConvergence` reads each round's output back).
+ */
+export function carryMinifyMap(from: WasmModule, to: WasmModule): void {
+  const m = maps.get(from);
+  if (m === undefined) return;
+  maps.delete(from);
+  maps.set(to, m);
+}
+
 function record(module: WasmModule, next: MinifyMap): void {
   const prev = maps.get(module);
   if (prev === undefined) {

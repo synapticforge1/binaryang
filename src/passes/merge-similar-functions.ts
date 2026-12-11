@@ -53,6 +53,7 @@ import { mapExpression, walkExpression } from '../ir/walk.ts';
 import { makeTypeInterner } from '../ir/synthesize-types.ts';
 import { deepKey } from './code-folding.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
+import { structuralJson } from '../ir/structural-json.ts';
 
 /** Upstream's `MaxSyntheticFunctionParams`. */
 const MAX_PARAMS = 255;
@@ -72,8 +73,7 @@ export class MergeSimilarFunctionsPass implements Pass {
 
 registerPass(MergeSimilarFunctionsPass);
 
-const _json = (v: unknown): string =>
-  JSON.stringify(v, (_, x) => (typeof x === 'bigint' ? `${x}n` : x));
+const _json = (v: unknown): string => structuralJson(v);
 
 /** The constants of `body`, in one fixed order (equal shapes give equal positions). */
 function _constsOf(body: Expression): ConstExpr[] {

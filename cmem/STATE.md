@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-11, on win-x64: licensing H49 done (c169ae7ce notices, 5d0f14ce7 headers); item 31 at step 44
+Updated: 2026-12-11, on win-x64: item 31: -Oz in 3+ rounds and structural keys landed
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -34,7 +34,7 @@ Updated: 2026-12-11, on win-x64: licensing H49 done (c169ae7ce notices, 5d0f14ce
 1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
    4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Item 31 FIRST (owner, 2026-12-07): steps 17–44 done; corpus 797,212, six -Oz 136,519 (baseline 2026-12-10);
+2. Item 31 FIRST (owner, 2026-12-07): steps 17–44 + -Oz rounds; corpus 796,927, six -Oz 136,346 (baseline 2026-12-11);
    gaps vs 134 closed: inlining (488 → 20), DFE, RUME, directize; 37 MergeBlocks (owner: "yes",
    prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable. Leftovers judged not practical (optimizer.md); recommended: back to 3
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1

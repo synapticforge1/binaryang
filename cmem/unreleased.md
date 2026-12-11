@@ -137,6 +137,15 @@
 - **Behaviour, output change (step 44):** RemoveUnusedBrs drops a dead `unreachable` after a loop
   that never falls through (`_deadUnreachable`). Six -Oz 136,541 → 136,519, -O2 138,788 → 138,766;
   the corpus unchanged (`remove_unused_brs_tables.test.ts`).
+- **Behaviour, output change (-Oz rounds, owner 12-11 "run 3 times minimum"):** `wasm-opt` -Oz
+  (default passes, shrink 2) = `optimizeToConvergence` with `minRounds` 3 (`OZ_MIN_ROUNDS`), each
+  round on the last round's bytes read back (`--converge` too; minify map carried). NOT the API's
+  `optimize()` nor binaryen-compat's (in place; live handles). `ConvergeOptions.minRounds`,
+  `ConvergeResult.module` NEW. Six -Oz 136,519 → 136,346, corpus 797,212 → 796,927; speed same;
+  -Oz time ×2.45 (`oz_rounds.test.ts`). The size ratchet measures -Oz the same way.
+- **Behaviour, output change (structural keys):** `ir/structural-json.ts` (sorted fields) in 7
+  passes; LocalCSE kept on plain JSON (its fix cost zig-debug fn 47 42 bytes later on; follow-up).
+  Six -O2 138,766 → 138,743.
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

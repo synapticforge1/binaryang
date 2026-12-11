@@ -65,6 +65,7 @@ import {
   mergeEffects,
   shallowEffects,
 } from '../ir/effects.ts';
+import { structuralJson } from '../ir/structural-json.ts';
 
 /** Rounds before giving up on a fixed point; each round is linear. */
 const MAX_ROUNDS = 10;
@@ -578,7 +579,7 @@ function _hasStructure(e: Expression): boolean {
 }
 
 function _sameType(a: unknown, b: unknown): boolean {
-  return a === b || JSON.stringify(a) === JSON.stringify(b);
+  return a === b || structuralJson(a) === structuralJson(b);
 }
 
 /** Holds a node that leaves more than one value (a multi-value call): the rest stay under. */
