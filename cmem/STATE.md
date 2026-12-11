@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-10, on win-x64: item 31 step 43 (MergeBlocks loop tail) landed, baselined; gate 32/32
+Updated: 2026-12-10, on win-x64: item 31 step 44 (RUB dead unreachable) landed, baselined; gate due
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -36,7 +36,7 @@ Updated: 2026-12-10, on win-x64: item 31 step 43 (MergeBlocks loop tail) landed,
    letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
 2. Item 31 FIRST (owner, 2026-12-07): steps 17–42 done; corpus 797,212, six -Oz 136,543 (baseline 2026-12-10);
    gaps vs 134 closed: inlining (488 → 20), DFE, RUME, directize; 37 MergeBlocks (owner: "yes",
-   prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail. Next (owner 12-11): the practical small leftovers (merge-blocks 26, RUB, …)
+   prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable. Next (owner 12-11): the practical small leftovers (merge-blocks 26, RUB, …)
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 4. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)

@@ -1197,9 +1197,32 @@ function _negate(c: Expression): Expression {
     : makeUnary(UnaryOp.EqzI32, c);
 }
 
+/**
+ * An `unreachable` ending a block without a result, after a loop that never falls through (its
+ * last statement does not), is never reached (open-work 31 step 44; upstream's flow leaves none):
+ *
+ *     (block $b (loop $in … (br $out)) (unreachable))   →   (block $b (loop $in … (br $out)))
+ *
+ * The loop yields nothing and the block wants nothing, so the end still validates.
+ */
+function _deadUnreachable(
+  block: Extract<Expression, { kind: typeof ExpressionKind.Block }>,
+): Extract<Expression, { kind: typeof ExpressionKind.Block }> {
+  const n = block.children.length;
+  if (n < 2 || block.type !== None || blockParamsOf(block) !== undefined) return block;
+  if (block.children[n - 1]!.kind !== ExpressionKind.Unreachable) return block;
+  const prev = block.children[n - 2]!;
+  if (prev.kind !== ExpressionKind.Loop || prev.type !== None) return block;
+  const body = prev.body.children;
+  if (body.length === 0 || body[body.length - 1]!.type !== Unreachable) return block;
+  if (block.children.slice(0, -1).some((c) => c.type !== None)) return block;
+  return { ...block, children: block.children.slice(0, -1) };
+}
+
 function _optimizeBlock(
   block: Extract<Expression, { kind: typeof ExpressionKind.Block }>,
 ): Expression {
+  block = _deadUnreachable(block);
   if (!block.label || block.children.length === 0) return block;
   const leading = _leadingBrIfToIf(block);
   if (leading !== null) return leading;

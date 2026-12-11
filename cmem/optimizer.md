@@ -190,17 +190,7 @@ a one-entry `br_table` as a `br_if`. Corpus -Oz → **806,577** (−1,077). Drop
 `optimizeLoop` (+267), a second round (six -O2 +70), splicing an unbranched first block (+49).
 Left: 200 (1_fib-rs 66). Test: `remove_unused_brs_tables.test.ts` (28).
 
-**Steps 24–30** (2026-12-08; corpus -Oz 806,577 → 801,560): moved to the archive.
-
-**Step 31** (constraint-analysis port, corpus −444): moved to the archive.
-
-**Steps 32–34 (2026-12-09).** 32: `(call $f (pop) (pop) (local.get $l))` inlines, the pops
-spilled first (`spillLeadingPops`); 🔧 not when a LATER operand pushes the popped value (`(call
-$h (pop) (f64.add (call $pair …)))`: 12 modules invalid at -O3). -Oz **800,993**; -O3 +786
-(helpers inline there too; −0.96% vs 134). 33: `(call $h (call $g …))` inlines
-(`isTupleOperandCall`) **800,981**; upstream's inlining-optimizing then finds 20 (copies of a
-two-value result; a re-encoding): closed. 34: DFE ported (we had none), first and after inlining;
-hashed first (`deepKey` for all: +10% optimizer time). **800,091**, six -Oz **136,730**; left 0.
+**Steps 24–34** (to 2026-12-09; corpus -Oz 806,577 → 800,091): moved to the archive.
 **35:** RUME drops a closed table nothing live names, its segments and functions: **799,941**; left 0.
 🔧 Not when that renumbers a segment an instruction names (the gate: spec `table_init.11`).
 **36:** Directize ported (we had none), before each Inlining and last; plain function types only.
@@ -219,6 +209,9 @@ and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a 
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
 **797,212** (−900), six -Oz **136,543**. Speed: noisy machine, no consistent move; recheck. -O1 too: −1,717.
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
+**44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
+Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);
+rse 34 (copy value numbering, a 487-line CFG port; corpus 4).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

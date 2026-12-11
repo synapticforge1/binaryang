@@ -228,3 +228,11 @@ by 2026-12-10; 0: step 36).
 the last remove-unused-names at -O3/-Os/-Oz. Vs 134's lit files: 144 / 152 functions equal, the
 rest this IR's. Found: labels may shadow (keyed by scope). Corpus -Oz
 **801,116** (−444), six -Oz **136,851** (−353); speed unchanged; optimizer rust-debug +4–8%.
+
+**Steps 32–34 (2026-12-09).** 32: `(call $f (pop) (pop) (local.get $l))` inlines, the pops
+spilled first (`spillLeadingPops`); 🔧 not when a LATER operand pushes the popped value (`(call
+$h (pop) (f64.add (call $pair …)))`: 12 modules invalid at -O3). -Oz **800,993**; -O3 +786
+(helpers inline there too; −0.96% vs 134). 33: `(call $h (call $g …))` inlines
+(`isTupleOperandCall`) **800,981**; upstream's inlining-optimizing then finds 20 (copies of a
+two-value result; a re-encoding): closed. 34: DFE ported (we had none), first and after inlining;
+hashed first (`deepKey` for all: +10% optimizer time). **800,091**, six -Oz **136,730**; left 0.

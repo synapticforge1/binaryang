@@ -134,6 +134,9 @@
 - **Behaviour, output change (step 43):** MergeBlocks merges a loop's tail (`_loopTail`, upstream's
   loop-tail merge): six -Oz 136,543 → 136,541, -O2 138,790 → 138,788; the corpus unchanged
   (`merge_blocks.test.ts`).
+- **Behaviour, output change (step 44):** RemoveUnusedBrs drops a dead `unreachable` after a loop
+  that never falls through (`_deadUnreachable`). Six -Oz 136,541 → 136,519, -O2 138,788 → 138,766;
+  the corpus unchanged (`remove_unused_brs_tables.test.ts`).
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools
   1.264 fixed the same choice (gate step `wat2wasm`, type-subtyping.wast 15 and 16). Through

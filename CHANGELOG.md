@@ -148,6 +148,9 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   binaryen's does: the statements after the last one that branches back run once, after the loop,
   so they follow it. The six benchmark modules' `-Oz` and `-O2` are 2 bytes smaller; the corpus
   unchanged.
+- **Output change. `--remove-unused-brs` removes an `unreachable` after a loop that never
+  falls through**, at the end of a block without a result. The six benchmark modules' `-Oz` and
+  `-O2` are 22 bytes smaller; the corpus unchanged.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

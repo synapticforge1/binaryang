@@ -509,3 +509,31 @@ describe('a loop with a result is left as it is', () => {
     await same(before, after);
   });
 });
+
+// Step 44: an `unreachable` after a loop that never falls through, ending a block without a
+// result, is never reached and goes.
+describe('a dead unreachable after a loop', () => {
+  const body = `(loop $in
+            (local.set 1 (i32.add (local.get 1) (i32.const 1)))
+            (br_if $in (i32.lt_u (local.get 1) (local.get 0)))
+            (global.set $g (local.get 1))
+            (br $out))`;
+
+  it('goes after a loop ending in a branch out', async () => {
+    const { before, after, text } = rub(`(module ${G}
+      (func (export "f") (param i32) (result i32) (local i32)
+        (block $out (block $b ${body} (unreachable)))
+        (local.get 1)))`);
+    expect(count(text, 'unreachable')).toBe(0);
+    await same(before, after);
+  });
+
+  it('stays where the block has a result (control)', async () => {
+    const { before, after, text } = rub(`(module ${G}
+      (func (export "f") (param i32) (result i32) (local i32)
+        (block $out (drop (block $b (result i32) ${body} (unreachable))))
+        (local.get 1)))`);
+    expect(count(text, 'unreachable')).toBe(1);
+    await same(before, after);
+  });
+});
