@@ -120,7 +120,7 @@ export function attributed(text: string): boolean {
   return PORT.test(body) || OWN.test(body);
 }
 
-describe('C13 — every shipped source file says whose it is', () => {
+describe('C13, H49 — every source file says whose it is', () => {
   it('src/**/*.ts and main.ts each open with an attribution', async () => {
     const base = new URL('../../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
     const offenders: string[] = [];
@@ -132,6 +132,32 @@ describe('C13 — every shipped source file says whose it is', () => {
       if (!attributed(await fsx.readTextFile(path))) offenders.push(path.slice(base.length));
     }
     assert(scanned > 100, `only scanned ${scanned} files — the walk is broken, not the tree clean`);
+    assert(offenders.length === 0, `no attribution header:\n  ${offenders.join('\n  ')}`);
+  });
+
+  // Workspace letter H49 (owner, 2026-12-11): a clone redistributes everything committed, so the
+  // tests, scripts, benches and comparison tree say whose they are too, not only what ships. A
+  // test whose cases or fixture bytes come from an upstream test takes the upstream form, naming
+  // that file and version. Compiled test modules carry their notices in THIRD-PARTY-NOTICES.md.
+  it('tests, scripts, benches, comparison and examples each open with an attribution', async () => {
+    const base = new URL('../../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+    const offenders: string[] = [];
+    let scanned = 0;
+    async function* tsFiles(dir: string): AsyncGenerator<string> {
+      for await (const e of fsx.readDir(dir)) {
+        if (e.name === 'node_modules' || e.name === 'dist') continue;
+        const p = `${dir}/${e.name}`;
+        if (e.isDirectory) yield* tsFiles(p);
+        else if (e.isFile && p.endsWith('.ts')) yield p;
+      }
+    }
+    for (const root of ['tests', 'scripts', 'benches', 'comparison', 'examples']) {
+      for await (const path of tsFiles(`${base}${root}`)) {
+        scanned++;
+        if (!attributed(await fsx.readTextFile(path))) offenders.push(path.slice(base.length));
+      }
+    }
+    assert(scanned > 500, `only scanned ${scanned} files — the walk is broken, not the tree clean`);
     assert(offenders.length === 0, `no attribution header:\n  ${offenders.join('\n  ')}`);
   });
 

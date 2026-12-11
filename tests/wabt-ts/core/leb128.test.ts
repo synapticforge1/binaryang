@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 import { describe, it } from 'node:test';
 import { assertEquals, assertThrows } from '@std/assert';
 import {

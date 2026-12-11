@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 /**
  * The compatibility gate's behaviour check (workspace letter H6, rule 3;
  * `scripts/release/previous-tests.ts`): reading node:test's JUnit report, and judging its failures

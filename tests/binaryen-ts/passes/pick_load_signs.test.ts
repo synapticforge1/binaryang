@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 /**
  * @module binaryen-ts/tests/passes/pick_load_signs_test
  *

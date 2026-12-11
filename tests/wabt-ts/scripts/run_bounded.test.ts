@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 /**
  * `scripts/run-bounded.ts`: a time limit that ends the whole process tree. `spawnSync`'s own
  * `timeout` kills the direct child alone; the previous-tests harness runs `fnm exec … node --test`,

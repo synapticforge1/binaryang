@@ -1,3 +1,8 @@
+// Based on WebAssembly/binaryen (https://github.com/WebAssembly/binaryen)
+// Original source: test/unit/input/gc_target_feature.wasm (version_132; its bytes, as a fixture)
+// Copyright 2026 WebAssembly Community Group participants
+// Licensed under the Apache License, Version 2.0
+
 /**
  * @module binaryen-ts/tests/binary/ref_null_heap_test
  *
@@ -26,7 +31,7 @@
  *    `nop`s of WT-2h / WT-2i. It also round-tripped unstably, growing an
  *    expression on every trip.
  *
- * @license MIT
+ * @license Apache-2.0 (the embedded fixture is upstream's test file; see the header)
  */
 
 import { assert, assertEquals, assertThrows } from '@std/assert';

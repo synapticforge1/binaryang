@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 /**
  * Custom descriptors (wasmtk's item 5a): exact types, exact function imports,
  * `describes` / `descriptor` clauses, and the four instructions

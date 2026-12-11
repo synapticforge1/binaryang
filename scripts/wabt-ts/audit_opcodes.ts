@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 /**
  * Audit wabt-ts EXTENDED_OPCODE_NAMES against upstream wabt's opcode.def.
  *

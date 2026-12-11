@@ -102,6 +102,12 @@ recorded as "both obligations satisfied"; the second upstream had no count at al
     v0.45.0 tag: the scoop install has none). Where a choice is offered, MIT is relied on. Update it
     when `benches/browser-opt/build.ts` or the bundle fixtures change toolchain or module.
     binaryen.js in `comparison/` is installed, not committed, so it needs no entry.
+- **Headers beyond `src/` (H49, 2026-12-11):** 94 of 621 committed `.ts` in `tests/`, `scripts/`,
+  `benches/`, `comparison/`, `examples/` had no header; 93 took the MIT form, and
+  `ref_null_heap.test.ts` the upstream form (it embeds the bytes of Binaryen's
+  `test/unit/input/gc_target_feature.wasm`, version_132; its `@license` now says Apache-2.0).
+  Tests that READ the gitignored `upstream/` clone at run time copy nothing and stay MIT.
+  `source_hygiene.test.ts` now scans those five trees too (shown failing on an unheaded probe).
 - **file:** `deno.json`
   - purpose: `"license": "MIT"` — a single SPDX identifier, matching the `LICENSE` content.
 
