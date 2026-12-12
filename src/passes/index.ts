@@ -33,6 +33,7 @@ export {
   listPasses,
   PassRunner,
   registerPass,
+  resolvePassName,
   shrinkPassOptions,
 } from './pass.ts';
 export type { Pass, PassCtor, PassOptions } from './pass.ts';

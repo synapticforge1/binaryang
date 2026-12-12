@@ -162,6 +162,23 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   RemoveUnusedModuleElements, SimplifyLocals and DeadArgumentElimination compared nodes by their
   JSON, so a node one pass built and the same node from the reader could differ. The six benchmark
   modules' `-O2` is 23 bytes smaller.
+- **Behaviour change. `wasm-opt` reads its command line as upstream's does.**
+  - **Order:** each `-O` flag runs its level's passes where it stands among the passes named, at
+    its own levels: `--vacuum -O2` runs vacuum, then `-O2` (it ran vacuum only), and `-O2 -O2`
+    runs `-O2` twice. `-O` is `-Os`, as upstream.
+  - **Levels:** `-ol N` / `--optimize-level N` and `-s N` / `--shrink-level N` set the levels the
+    named passes and later `-O` flags take, and run nothing alone (they read `N` as the input).
+  - **New options:** `--skip-pass` / `-sp`; upstream's feature flags (`--enable-simd`,
+    `--disable-exception-handling`, `-all`, `--mvp-features`, …), which set the features the
+    input may use; `--name=value` for any option; upstream's spellings `-n` /
+    `--no-validation`, `-cw`, `-pa`, `--debuginfo`, `-q` / `--quiet`; `--dae`.
+  - **`--pass-arg KEY@VALUE`**, upstream's form, works (it set nothing); `KEY=VALUE` still does.
+  - **Refused, where they were skipped:** an unknown short option (`unknown option -x`), an
+    upstream option binaryang does not implement (`-tnh`, `--fast-math`, source maps, …), and a
+    second input file.
+  - **Library:** `WasmOptOptions.passes` takes `-O1` … `-Oz` entries;
+    `PassOptions.passesToSkip`, `WasmOptOptions.features`, `resolvePassName`, and a levels
+    argument to `PassRunner.addDefaultOptimizationPasses` are new.
 - **Output change. `-O4` runs upstream's -O4 passes**: before, it ran `-O3`'s and nothing more.
   Each run of the function passes now starts with `--flatten`, then
   `--simplify-locals-notee-nostructure` (new pass: a set moves only into its one read, never as a

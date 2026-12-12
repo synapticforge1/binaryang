@@ -150,6 +150,11 @@
   nostructure) + LocalCSE, as upstream 134. -O4 was -O3. Corpus -O4 804,167 (-O3 797,805), six
   +1,292 over -O3; speed same; time ×1.3; valid (`o4.test.ts`; optimize-corpus checks -O4 now).
   -O4's Flatten skips a function with try_table / br_on / catch_ref (`canFlatten`); upstream crashes.
+- **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
+  at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
+  feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only
+  options refused (`wasm_opt_upstream_flags.test.ts`). API additive: passesToSkip, features,
+  resolvePassName, addDefaultOptimizationPasses(levels), ParsedArgs.quiet.
   Six -O2 138,766 → 138,743.
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools

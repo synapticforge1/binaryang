@@ -173,6 +173,13 @@ export interface PassOptions {
    * cold code.
    */
   partialInliningIfs: number;
+
+  /**
+   * Passes not to run, by name (any spelling {@link createPass} takes): skipped wherever they are
+   * queued, in a level's pipeline or by name. Upstream's `passesToSkip` (`wasm-opt --skip-pass`).
+   * Default: none.
+   */
+  passesToSkip?: readonly string[];
 }
 
 /** Default pass options matching Binaryen's `-O2` preset. */
@@ -260,28 +267,40 @@ export function createPass(name: string): Pass {
 /** Modules a {@link PassRunner} is running now: their passes were checked at the runner's entry. */
 const underRunner = new WeakSet<WasmModule>();
 
+/**
+ * Upstream's names for passes registered here under another: `dae` is upstream's name for
+ * dead-argument-elimination (`wasm-opt --dae`). Keys are compared as {@link resolvePassName}
+ * normalises.
+ */
+const PASS_ALIASES: Readonly<Record<string, string>> = { dae: 'DeadArgumentElimination' };
+
+/**
+ * The registered name `name` stands for: itself, its kebab-case or other spelling
+ * (`coalesce-locals` for `CoalesceLocals`), or one of upstream's other names (`dae`).
+ *
+ * @throws Error naming the registered passes, when `name` is none of them.
+ */
+export function resolvePassName(name: string): string {
+  if (registry.has(name)) return name;
+  const norm = (n: string): string => n.toLowerCase().replace(/[-_]/g, '');
+  const want = norm(name);
+  const alias = PASS_ALIASES[want];
+  if (alias !== undefined) return alias;
+  for (const key of registry.keys()) if (norm(key) === want) return key;
+  throw new Error(`Unknown pass: "${name}". Registered passes: ${listPasses().join(', ')}.`);
+}
+
 function createRegisteredPass(name: string): Pass {
   let ctor = registry.get(name);
+  if (!ctor) ctor = registry.get(resolvePassName(name));
   if (!ctor) {
     // Registry names are PascalCase (`CoalesceLocals`); upstream binaryen — which
     // `compat/binaryen` emulates — names the same passes in kebab-case
     // (`coalesce-locals`). A caller following binaryen's own documentation writes
-    // the kebab form, so normalise separators as well as case. Reported by wasmtk
-    // 2026-08-27, who could not bisect a miscompile because every pass name they
-    // tried was rejected.
-    const norm = (n: string): string => n.toLowerCase().replace(/[-_]/g, '');
-    const want = norm(name);
-    for (const [key, value] of registry) {
-      if (norm(key) === want) {
-        ctor = value;
-        break;
-      }
-    }
-  }
-  if (!ctor) {
-    throw new Error(
-      `Unknown pass: "${name}". Registered passes: ${listPasses().join(', ')}.`,
-    );
+    // the kebab form, so `resolvePassName` normalises separators as well as case.
+    // Reported by wasmtk 2026-08-27, who could not bisect a miscompile because
+    // every pass name they tried was rejected.
+    throw new Error(`Unknown pass: "${name}".`);
   }
   return new ctor();
 }
@@ -311,6 +330,8 @@ export class PassRunner {
   private readonly _module: WasmModule;
   private readonly _options: PassOptions;
   private readonly _queue: Pass[] = [];
+  /** A queued pass's own options, when they are not the runner's (a pipeline's levels). */
+  private readonly _levels = new Map<Pass, PassOptions>();
 
   /**
    * Creates a runner bound to a specific module.
@@ -349,12 +370,19 @@ export class PassRunner {
    * Adds the standard optimization passes for the configured {@link PassOptions.optimizeLevel}.
    * Mirrors `PassRunner::addDefaultOptimizationPasses` in Binaryen.
    *
+   * @param levels - The levels to run these passes at, when not the runner's own.
    * @returns `this` for chaining.
    */
-  addDefaultOptimizationPasses(): this {
-    const passes = getDefaultOptimizationPasses(this._options);
+  addDefaultOptimizationPasses(
+    levels?: Pick<PassOptions, 'optimizeLevel' | 'shrinkLevel'>,
+  ): this {
+    // Levels of their own: upstream's `wasm-opt -O3 --vacuum -Oz` runs each level's pipeline at
+    // that level (`optimization-options.h`), whatever the runner's levels are.
+    const opts = levels === undefined ? this._options : { ...this._options, ...levels };
+    const passes = getDefaultOptimizationPasses(opts);
     for (const name of passes) {
       const pass = createPass(name);
+      if (levels !== undefined) this._levels.set(pass, opts);
       // -O4's Flatten leaves a function it cannot flatten unflattened (`flatten.ts`), where
       // upstream's crashes. Set by property: importing FlattenPass here would be an import cycle.
       if (name === 'Flatten') (pass as { skipUnsupported?: boolean }).skipUnsupported = true;
@@ -421,8 +449,11 @@ export class PassRunner {
         fn.body = stripCodeMetadata(fn.body);
       }
     }
+    // `--skip-pass`: by registered name, so any spelling of it skips the pass.
+    const skip = new Set((this._options.passesToSkip ?? []).map(resolvePassName));
     for (const pass of this._queue) {
-      pass.run(this._module, this._options);
+      if (skip.has(pass.name)) continue;
+      pass.run(this._module, this._levels.get(pass) ?? this._options);
       if (pass.requiresNonNullableLocalFixups) {
         for (const fn of this._module.functions) handleNonDefaultableLocals(fn);
       }
@@ -436,6 +467,7 @@ export class PassRunner {
       if (grown !== undefined) throw new NestingLimitError(`optimizer (after ${pass.name})`, grown);
     }
     this._queue.length = 0;
+    this._levels.clear();
     // Names follow `-g` once a pass has run, as upstream: there is no original
     // left to be faithful to (N1, cmem/names.md). With no pass run this is still
     // a plain read-and-write, which keeps them — the owner's rule, over

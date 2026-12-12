@@ -35,7 +35,8 @@ import { readForPasses } from '../ir/prepare.ts';
 import { writeWasm, writeWat } from '../ir/write-wasm.ts';
 import { WatInputError } from './read-wat.ts';
 import { ErrorFormat, formatErrors, hasErrors } from '../core/error.ts';
-import { allFeatures } from '../core/feature.ts';
+import { allFeatures, type Features } from '../core/feature.ts';
+import { FEATURE_DEFINITIONS } from '../definitions/mod.ts';
 import { wat2wasm } from './wat2wasm.ts';
 import { wasmValidate } from './wasm-validate.ts';
 import {
@@ -45,6 +46,7 @@ import {
   type MinifyMap,
   optimizeToConvergence,
   PassRunner,
+  resolvePassName,
   shrinkPassOptions,
   takeMinifyMap,
 } from '../passes/index.ts';
@@ -95,10 +97,22 @@ export interface WasmOptOptions {
    */
   validate: boolean;
   /**
-   * Specific passes to run (overrides the default pass sequence for the level).
-   * Equivalent to listing pass names on the `wasm-opt` command line.
+   * What to run, in order (overrides the default pass sequence for the level): pass names, and
+   * `-O1` … `-O4`, `-Os`, `-Oz` for that level's default passes at that level, as upstream's
+   * command line orders them (`--vacuum -O2` runs both). The named passes run at
+   * `optimizeLevel` / `shrinkLevel`.
    */
   passes: string[];
+  /**
+   * Passes not to run, wherever they are queued: `--skip-pass` / `-sp`. Default: none.
+   * See {@link PassOptions.passesToSkip}.
+   */
+  passesToSkip?: string[];
+  /**
+   * The features the INPUT may use: `--enable-*`, `--disable-*`, `--mvp-features`,
+   * `--all-features`. Default: every feature. The output is checked with every feature on.
+   */
+  features?: Features;
   /** Whether to preserve debug names in the output. Default: `false`. */
   debugInfo: boolean;
   /** Whether to enable closed-world optimizations. Default: `false`. */
@@ -236,19 +250,30 @@ const HELP: ToolHelp = {
   ],
   options: [
     ['-o, --output <file>', 'Output file (default: output.wasm; - for stdout)'],
-    ['-O0 .. -O4', 'Optimization level'],
-    ['-Os, -Oz', 'Optimize for size (shrink level 1, 2)'],
+    ['-O0 .. -O4', 'Run the default passes at that level, where the flag stands'],
+    ['-O, -Os, -Oz', 'The same, optimizing for size (shrink level 1, 2; -O is -Os)'],
+    ['-ol, --optimize-level N', 'The level the named passes and later -O flags take (0-4)'],
+    ['-s, --shrink-level N', 'The shrink level the named passes and later -O flags take (0-2)'],
+    ['-sp, --skip-pass <name>', 'Do not run that pass, wherever it is queued (repeatable)'],
     ['-c, --converge', 'Repeat the passes until a round saves under 0.1%'],
     ['-S, --emit-text', 'Emit WAT text'],
-    ['-g, --debug-info', 'Keep debug names'],
-    ['--no-validate', 'Do not validate the input or the output (--validate: do, the default)'],
-    ['--closed-world', 'Let passes assume every caller of an internal function is visible'],
+    ['-g, --debuginfo, --debug-info', 'Keep debug names'],
+    [
+      '-n, --no-validation, --no-validate',
+      'Do not validate the input or the output (--validate: do, the default)',
+    ],
+    ['-cw, --closed-world', 'Let passes assume every caller of an internal function is visible'],
+    [
+      '--enable-<f>, --disable-<f>',
+      "The features the input may use (upstream's names); -all, --mvp-features",
+    ],
+    ['-q, --quiet', 'No "Wrote ..." line'],
     ['--target <name>', 'Make the output fit a portability profile (portable), or refuse it'],
     [
       '--memcpy-to-bulk-memory',
       "A libc memcpy / memmove that is exactly TinyGo's becomes memory.copy (also under --target with -O)",
     ],
-    ['--pass-arg key=val', 'A per-pass argument (passname@key=val)'],
+    ['-pa, --pass-arg KEY@VALUE', 'A per-pass argument (KEY alone: KEY@1)'],
     [
       '-pii, --partial-inlining-ifs N',
       'Partial inlining: split out up to N if arms of one function (0 = off)',
@@ -259,7 +284,7 @@ const HELP: ToolHelp = {
 };
 
 export async function main(args: string[] = cliProcess().argv.slice(2)): Promise<void> {
-  if (wantsHelp(args)) {
+  if (wantsHelp(args) || args.includes('-h')) {
     console.log(helpText(HELP));
     return;
   }
@@ -282,12 +307,12 @@ export async function main(args: string[] = cliProcess().argv.slice(2)): Promise
   if (!parsed.input) {
     cliError('Usage: wasm-opt <input.wasm> [options]');
     cliError('  -o <file>            Output file (default: output.wasm)');
-    cliError('  -O0 .. -O4           Optimization level');
-    cliError('  -Os, -Oz             Size optimization (shrink level 1, 2)');
+    cliError('  -O0 .. -O4           Run the default passes at that level');
+    cliError('  -O, -Os, -Oz         The same, for size (shrink level 1, 2; -O is -Os)');
     cliError('  -c, --converge       Repeat the passes until a round saves < 0.1%');
     cliError('  -S                   Emit WAT text');
     cliError('  --<pass-name>        Run a specific pass by name');
-    cliError('  --pass-arg key=val   Per-pass argument (passname@key=val)');
+    cliError('  --pass-arg KEY@VALUE Per-pass argument');
     cliError('  --partial-inlining-ifs N  Enable split inlining (Pattern A/B); -pii N');
     cliError(
       '  --target portable    Make the output run on every widely used engine, or refuse',
@@ -321,7 +346,9 @@ export async function main(args: string[] = cliProcess().argv.slice(2)): Promise
   const outPath = parsed.options.output ?? 'output.wasm';
   // The report goes to stderr when the module goes to stdout (`-o /dev/stdout`), so stdout holds
   // the module alone.
-  const say = writesToStdout(outPath)
+  const say = parsed.quiet === true
+    ? (_line: string) => {}
+    : writesToStdout(outPath)
     ? (line: string) => cliError(line)
     : (line: string) => cliInfo(line);
   // In place is upstream's `wasm-opt a.wasm -o a.wasm`, and stays allowed: the input's own
@@ -366,8 +393,8 @@ export async function main(args: string[] = cliProcess().argv.slice(2)): Promise
  * since 2026-09-29; before, it was checked here as the bytes it was assembled
  * to and shown at the filename alone, having no position the user could use.
  */
-function validateInput(bytes: Uint8Array, filename: string): void {
-  const { errors } = wasmValidate(bytes, { filename, features: allFeatures() });
+function validateInput(bytes: Uint8Array, filename: string, features: Features): void {
+  const { errors } = wasmValidate(bytes, { filename, features });
   if (!hasErrors(errors)) return;
   throw new WatInputError(`input module is not valid:\n${formatErrors(errors)}`);
 }
@@ -397,7 +424,11 @@ function _nativeOptimize(
     const text = new TextDecoder().decode(inputBytes);
     // Validated as TEXT, so an invalid module is reported at its `line:col`
     // with the source line — as upstream, which validates its input.
-    const r = wat2wasm(inputBytes, { filename, validate: opts.validate });
+    const r = wat2wasm(inputBytes, {
+      filename,
+      validate: opts.validate,
+      features: opts.features ?? allFeatures(),
+    });
     if (hasErrors(r.errors)) {
       throw new WatInputError(formatErrors(r.errors, ErrorFormat.Long, text));
     }
@@ -408,7 +439,7 @@ function _nativeOptimize(
   // module that decodes is then judged valid or not.
   const module = readForPasses(input, filename);
   // A WAT input was validated as text above.
-  if (opts.validate && !isWat) validateInput(input, filename);
+  if (opts.validate && !isWat) validateInput(input, filename, opts.features ?? allFeatures());
   // On the input's own bytes, before anything changes the tree: the match is exact code.
   const optimizing = opts.optimizeLevel > 0 || opts.shrinkLevel > 0;
   if (opts.memcpyToBulkMemory === true || (opts.target !== undefined && optimizing)) {
@@ -428,15 +459,17 @@ function _nativeOptimize(
     closedWorld: opts.closedWorld,
     passArgs: opts.passArgs,
     partialInliningIfs: opts.partialInliningIfs,
+    // Checked here, before anything runs: a misspelt name is an error, not a pass never skipped.
+    ...(opts.passesToSkip === undefined
+      ? {}
+      : { passesToSkip: opts.passesToSkip.map(resolvePassName) }),
   };
 
+  const steps = stepsOf(opts);
   const schedule = (runner: PassRunner): void => {
-    if (opts.passes.length > 0) {
-      for (const name of opts.passes) {
-        runner.add(name);
-      }
-    } else if (opts.optimizeLevel > 0 || opts.shrinkLevel > 0) {
-      runner.addDefaultOptimizationPasses();
+    for (const step of steps) {
+      if ('pass' in step) runner.add(step.pass);
+      else runner.addDefaultOptimizationPasses(step);
     }
   };
 
@@ -444,7 +477,8 @@ function _nativeOptimize(
   // on the last one's bytes read back (owner, 2026-12-11: "run 3 times minimum", then, round 3
   // being the last to change anything, "the 0.1% run can be eliminated"). `--converge` keeps
   // its threshold after them.
-  const ozRounds = opts.passes.length === 0 && opts.shrinkLevel >= 2;
+  const only = steps.length === 1 ? steps[0]! : undefined;
+  const ozRounds = only !== undefined && !('pass' in only) && only.shrinkLevel >= 2;
   const minRounds = ozRounds ? OZ_ROUNDS : 1;
   let bytes: Uint8Array;
   let last = module;
@@ -482,31 +516,155 @@ export interface ParsedArgs {
   options: Partial<WasmOptOptions>;
   /** Whether `--print-all-passes` was supplied. */
   printAllPasses: boolean;
+  /** `-q` / `--quiet`: no "Wrote …" line. */
+  quiet?: boolean;
 }
 
 /**
- * Recognized long-option names that are NOT pass names.
- * Everything else that starts with `--` is treated as an explicit pass name.
+ * The levels each `-O` flag sets, as upstream's (`optimization-options.h`, version 134): `-O` is
+ * `-Os`. Every one but `-O0` also runs the default passes, at these levels, where it stands.
  */
-const RECOGNIZED_LONG_FLAGS = new Set([
-  '--output',
-  '--emit-text',
-  '--debug-info',
-  '--validate',
-  '--no-validate',
-  '--closed-world',
-  '--converge',
-  '--pass-arg',
-  '--partial-inlining-ifs',
-  '--print-all-passes',
-  '--target',
-  '--memcpy-to-bulk-memory',
-  '--help',
+const O_FLAGS: Readonly<Record<string, readonly [0 | 1 | 2 | 3 | 4, 0 | 1 | 2]>> = {
+  '-O': [2, 1],
+  '-O0': [0, 0],
+  '-O1': [1, 0],
+  '-O2': [2, 0],
+  '-O3': [3, 0],
+  '-O4': [4, 0],
+  '-Os': [2, 1],
+  '-Oz': [2, 2],
+};
+
+/** One step of a run: a pass by name, or a level's default passes at that level. */
+type Step = { readonly pass: string } | {
+  readonly optimizeLevel: 0 | 1 | 2 | 3 | 4;
+  readonly shrinkLevel: 0 | 1 | 2;
+};
+
+/**
+ * What `opts` runs, in order: each entry of `passes` (a pass name, or `-O1` … `-Oz` for that
+ * level's default passes), or, with none, the default passes at `optimizeLevel` / `shrinkLevel`
+ * when either is above 0.
+ */
+function stepsOf(opts: WasmOptOptions): Step[] {
+  if (opts.passes.length === 0) {
+    return opts.optimizeLevel > 0 || opts.shrinkLevel > 0
+      ? [{ optimizeLevel: opts.optimizeLevel, shrinkLevel: opts.shrinkLevel }]
+      : [];
+  }
+  const steps: Step[] = [];
+  for (const p of opts.passes) {
+    if (!p.startsWith('-')) {
+      steps.push({ pass: p });
+      continue;
+    }
+    const levels = O_FLAGS[p];
+    if (levels === undefined) throw new Error(`passes: "${p}" is neither a pass nor -O0 … -Oz`);
+    if (p !== '-O0') steps.push({ optimizeLevel: levels[0], shrinkLevel: levels[1] });
+  }
+  return steps;
+}
+
+/**
+ * Upstream `wasm-opt`'s feature flags (binaryen's spellings, version 134), and the features of
+ * ours each stands for. Empty: a feature binaryang does not model, accepted and ignored, so a
+ * script written for upstream keeps working (a module that USES one is refused as before).
+ */
+const BINARYEN_FEATURES: Readonly<Record<string, readonly (keyof Features)[]>> = {
+  'sign-ext': ['signExtension'],
+  threads: ['threads'],
+  'mutable-globals': ['mutableGlobals'],
+  'nontrapping-float-to-int': ['satFloatToInt'],
+  simd: ['simd'],
+  'bulk-memory': ['bulkMemory'],
+  'bulk-memory-opt': ['bulkMemory'],
+  'call-indirect-overlong': [],
+  'exception-handling': ['exceptions'],
+  'tail-call': ['tailCall'],
+  'reference-types': ['referenceTypes'],
+  multivalue: ['multiValue'],
+  gc: ['gc', 'functionReferences'],
+  memory64: ['memory64'],
+  'relaxed-simd': ['relaxedSimd'],
+  'extended-const': ['extendedConst'],
+  strings: [],
+  multimemory: ['multiMemory'],
+  'stack-switching': [],
+  'shared-everything': [],
+  fp16: [],
+  'custom-descriptors': ['customDescriptors'],
+  multibyte: [],
+  'acquire-release-atomics': [],
+  'custom-page-sizes': ['customPageSizes'],
+  'wide-arithmetic': ['wideArithmetic'],
+  'compact-imports': ['compactImports'],
+  'relaxed-atomics': [],
+  // Deprecated upstream: part of gc now.
+  'typed-function-references': ['functionReferences'],
+};
+
+/** Our own (wabt's) spellings, `--enable-exceptions` and the rest, which this tool took too. */
+const WABT_FEATURES = new Map<string, keyof Features>(
+  FEATURE_DEFINITIONS.entries.map((f) => [f.cli, f.name as keyof Features]),
+);
+
+/**
+ * Upstream `wasm-opt` options binaryang does not implement (version 134's `--help`, less its
+ * passes), refused by name: a script written for upstream learns it here, not from "Unknown pass"
+ * nor from an option silently skipped (every unknown short option was, until 2026-12-11).
+ */
+const UNSUPPORTED = new Set([
+  ...['--fuzz-exec-before', '-feh', '--fuzz-exec', '-fe', '--fuzz-exec-second'],
+  ...['--extra-fuzz-command', '-efc', '--translate-to-fuzz', '-ttf', '--initial-fuzz', '-if'],
+  ...['--fuzz-passes', '-fp', '--no-fuzz-memory', '--no-fuzz-oob'],
+  ...['--fuzz-preserve-imports-exports', '--fuzz-against-js', '--fuzz-no-invokes'],
+  ...['--fuzz-hang-limit', '--fuzz-import', '--emit-spec-wrapper', '-esw'],
+  ...['--emit-wasm2c-wrapper', '--input-source-map', '-ism', '--output-source-map', '-osm'],
+  ...['--output-source-map-url', '-osu', '--experimental-new-eh', '--emit-exnref'],
+  ...['--always-inline-max-function-size', '-aimfs', '--flexible-inline-max-function-size'],
+  ...['-fimfs', '--one-caller-inline-max-function-size', '-ocimfs'],
+  ...['--inline-max-combined-binary-size', '-imcbs', '--inline-functions-with-loops', '-ifwl'],
+  ...['--ignore-implicit-traps', '-iit', '--traps-never-happen', '-tnh'],
+  ...['--low-memory-unused', '-lmu', '--fast-math', '-ffm', '--zero-filled-memory', '-uim'],
+  ...['--expect-later-toolchain-opts', '--emit-module-names', '--preserve-type-order'],
+  ...['--generate-stack-ir', '--optimize-stack-ir', '--print-stack-ir', '--no-stack-ir'],
+  ...['--debug', '-d'],
 ]);
+
+/**
+ * `--pass-arg`'s value as a key and a value. Upstream's form is `KEY@VALUE`, and a bare `KEY` is
+ * `KEY@1`; ours was `KEY=VALUE` and `PASS@KEY=VALUE` (PASS a pass's name), kept.
+ * 🔧 Only ours was read, so upstream's `--pass-arg one-caller-inline-max-size@20`, the form this
+ * project's own docs give, set a key of that whole text and changed nothing (2026-12-11).
+ */
+function passArg(kv: string): [string, string] {
+  const at = kv.indexOf('@');
+  const eq = kv.indexOf('=');
+  const isPass = (name: string): boolean => {
+    try {
+      resolvePassName(name);
+      return true;
+    } catch {
+      return false;
+    }
+  };
+  if (eq > 0 && (at < 0 || (eq > at && isPass(kv.slice(0, at))))) {
+    return [kv.slice(0, eq), kv.slice(eq + 1)];
+  }
+  if (at > 0) return [kv.slice(0, at), kv.slice(at + 1)];
+  return [kv, '1'];
+}
 
 /**
  * Parses `wasm-opt` CLI argv into a {@link ParsedArgs} structure. Exposed so
  * embedders (and tests) can drive the same parser used by the CLI entry point.
+ *
+ * Upstream's rules (version 134, `optimization-options.h`, `command-line.cpp`): each `-O` flag
+ * runs the default passes where it stands, among the passes named, at its own levels
+ * (`--vacuum -O2` runs both; `-O2 -O2`, the pipeline twice); `-ol N` / `-s N` set the levels the
+ * named passes and later `-O` flags take; `--name=value` is `--name value`; an unknown option is
+ * an error. 🔧 Before 2026-12-11 a named pass dropped the `-O` level, `-ol` / `-s` read their
+ * number as the input file, and an unknown short option was skipped.
  */
 export function parseArgs(args: string[]): ParsedArgs {
   const result: ParsedArgs = {
@@ -516,38 +674,59 @@ export function parseArgs(args: string[]): ParsedArgs {
   };
   const passes: string[] = [];
   const passArgs: Record<string, string> = {};
+  const skip: string[] = [];
+  let optimizeLevel: 0 | 1 | 2 | 3 | 4 = 0;
+  let shrinkLevel: 0 | 1 | 2 = 0;
+  /** The features a flag turned off; `undefined` while no feature flag was given. */
+  let disabled: Set<keyof Features> | undefined;
+  const everyFeature = Object.keys(allFeatures()) as (keyof Features)[];
 
   for (let i = 0; i < args.length; i++) {
-    const a = args[i];
-    if (a === '-o' || a === '--output') {
-      const v = args[++i];
-      if (v === undefined || (v.startsWith('-') && v !== '-')) {
-        // Without this guard a trailing `-o` (or `-o -O2`) silently fell back
-        // to the default `output.wasm` instead of reporting the missing path.
-        // `-` alone is STDOUT, which `main` handles: the guard refused it, so
-        // `-o -` — `-S -o -` above all — could not be written (2026-09-29).
-        throw new Error(`${a} requires an output path argument`);
+    const arg = args[i]!;
+    // `--name=value` (and `-n=value`), as upstream: the value is the text after the first `=`.
+    const eq = arg.startsWith('-') ? arg.indexOf('=') : -1;
+    const a = eq > 0 ? arg.slice(0, eq) : arg;
+    const inline = eq > 0 ? arg.slice(eq + 1) : undefined;
+    /** The option's value: after its `=`, or the next argument, which may not be an option. */
+    const value = (what: string, dash = false): string => {
+      if (inline !== undefined) return inline;
+      const v = args[i + 1];
+      if (v === undefined || (v.startsWith('-') && !(dash && v === '-'))) {
+        throw new Error(`${a} requires ${what}`);
       }
-      result.options.output = v;
-    } else if (a === '-O0') {
-      result.options.optimizeLevel = 0;
-    } else if (a === '-O1') {
-      result.options.optimizeLevel = 1;
-    } else if (a === '-O2') {
-      result.options.optimizeLevel = 2;
-    } else if (a === '-O3') {
-      result.options.optimizeLevel = 3;
-    } else if (a === '-O4') {
-      result.options.optimizeLevel = 4;
-    } else if (a === '-Os') {
-      result.options.optimizeLevel = 2;
-      result.options.shrinkLevel = 1;
-    } else if (a === '-Oz') {
-      result.options.optimizeLevel = 2;
-      result.options.shrinkLevel = 2;
+      i++;
+      return v;
+    };
+    /** A flag takes no value: `-S=1` is an error, as upstream's "Unexpected argument". */
+    const flag = (): void => {
+      if (inline !== undefined) throw new Error(`${a} takes no value (got "${inline}")`);
+    };
+    const levels = O_FLAGS[a];
+    if (levels !== undefined) {
+      flag();
+      [optimizeLevel, shrinkLevel] = levels;
+      if (a !== '-O0') passes.push(a === '-O' ? '-Os' : a);
+    } else if (a === '-o' || a === '--output') {
+      // Without the guard a trailing `-o` (or `-o -O2`) silently fell back to the default
+      // `output.wasm` instead of reporting the missing path. `-` alone is STDOUT, which `main`
+      // handles: the guard refused it, so `-o -` — `-S -o -` above all — could not be written
+      // (2026-09-29).
+      result.options.output = value('an output path argument', true);
+    } else if (a === '--optimize-level' || a === '-ol') {
+      const v = value('a level, 0 to 4');
+      if (!/^[0-4]$/.test(v)) throw new Error(`${a}: "${v}" is not a level, 0 to 4`);
+      optimizeLevel = Number(v) as 0 | 1 | 2 | 3 | 4;
+    } else if (a === '--shrink-level' || a === '-s') {
+      const v = value('a level, 0 to 2');
+      if (!/^[0-2]$/.test(v)) throw new Error(`${a}: "${v}" is not a level, 0 to 2`);
+      shrinkLevel = Number(v) as 0 | 1 | 2;
+    } else if (a === '--skip-pass' || a === '-sp') {
+      skip.push(value('a pass name'));
     } else if (a === '-S' || a === '--emit-text') {
+      flag();
       result.options.emitText = true;
-    } else if (a === '-g' || a === '--debug-info') {
+    } else if (a === '-g' || a === '--debug-info' || a === '--debuginfo') {
+      flag();
       result.options.debugInfo = true;
     } else if (a === '--hybrid') {
       // Removed at 1.7.0. Refused by name: left to the pass-name fallback it
@@ -557,45 +736,81 @@ export function parseArgs(args: string[]): ParsedArgs {
           'Run upstream wasm-opt directly to compare.',
       );
     } else if (a === '--validate') {
+      flag();
       result.options.validate = true;
-    } else if (a === '--no-validate') {
+    } else if (a === '--no-validate' || a === '--no-validation' || a === '-n') {
+      flag();
       result.options.validate = false;
-    } else if (a === '--closed-world') {
+    } else if (a === '--closed-world' || a === '-cw') {
+      flag();
       result.options.closedWorld = true;
     } else if (a === '--converge' || a === '-c') {
+      flag();
       result.options.converge = true;
-    } else if (a === '--pass-arg') {
-      const kv = args[++i];
-      if (kv) {
-        const eq = kv.indexOf('=');
-        if (eq > 0) {
-          passArgs[kv.slice(0, eq)] = kv.slice(eq + 1);
-        } else {
-          passArgs[kv] = '';
-        }
-      }
+    } else if (a === '--quiet' || a === '-q') {
+      flag();
+      result.quiet = true;
+    } else if (a === '--pass-arg' || a === '-pa') {
+      const [k, v] = passArg(value('KEY@VALUE'));
+      passArgs[k] = v;
     } else if (a === '--partial-inlining-ifs' || a === '-pii') {
-      const n = Number.parseInt(args[++i] ?? '', 10);
+      // A missing or negative count leaves partial inlining off, as before.
+      const n = Number.parseInt(inline ?? args[++i] ?? '', 10);
       if (Number.isFinite(n) && n >= 0) result.options.partialInliningIfs = n;
     } else if (a === '--print-all-passes') {
+      flag();
       result.printAllPasses = true;
     } else if (a === '--memcpy-to-bulk-memory') {
+      flag();
       result.options.memcpyToBulkMemory = true;
     } else if (a === '--target') {
-      const v = args[++i];
-      if (v === undefined || v.startsWith('-')) {
-        throw new Error('--target requires a profile name (portable)');
-      }
-      result.options.target = v;
-    } else if (a !== undefined && a.startsWith('--') && !RECOGNIZED_LONG_FLAGS.has(a)) {
-      // Treat unknown --flags as pass names (e.g. --vacuum, --dce)
-      passes.push(a.slice(2));
-    } else if (a !== undefined && !a.startsWith('-')) {
+      result.options.target = value('a profile name (portable)');
+    } else if (a === '--all-features' || a === '-all' || a === '--enable-all') {
+      flag();
+      disabled = new Set();
+    } else if (a === '--mvp-features' || a === '-mvp') {
+      flag();
+      disabled = new Set(everyFeature);
+    } else if (a === '--detect-features') {
+      // Deprecated upstream, and a no-op there: features are always detected.
+      flag();
+    } else if (/^--(enable|disable)-./.test(a)) {
+      flag();
+      const on = a.startsWith('--enable-');
+      const name = a.slice(on ? 9 : 10);
+      const ours = WABT_FEATURES.get(name);
+      const keys = BINARYEN_FEATURES[name] ?? (ours === undefined ? undefined : [ours]);
+      if (keys === undefined) throw new Error(`unknown feature flag ${a}`);
+      disabled ??= new Set();
+      for (const k of keys) on ? disabled.delete(k) : disabled.add(k);
+    } else if (UNSUPPORTED.has(a)) {
+      throw new Error(`${a} is an upstream wasm-opt option binaryang does not implement`);
+    } else if (a.startsWith('--')) {
+      // Any other --name is a pass (e.g. --vacuum, --dce); `--name=ARG` gives it an argument.
+      const name = a.slice(2);
+      passes.push(name);
+      if (inline !== undefined) passArgs[name] = inline;
+    } else if (a.startsWith('-') && a !== '-') {
+      throw new Error(`unknown option ${a}`);
+    } else if (result.input !== null) {
+      throw new Error(`a second input file, ${a} (the first: ${result.input})`);
+    } else {
       result.input = a;
     }
   }
 
-  if (passes.length > 0) result.options.passes = passes;
+  // The levels matter only to something that runs: `-s 2` alone runs nothing, as upstream.
+  if (passes.length > 0) {
+    result.options.passes = passes;
+    result.options.optimizeLevel = optimizeLevel;
+    result.options.shrinkLevel = shrinkLevel;
+  }
+  if (skip.length > 0) result.options.passesToSkip = skip;
+  if (disabled !== undefined) {
+    const features = allFeatures();
+    for (const k of disabled) features[k] = false;
+    result.options.features = features;
+  }
   if (Object.keys(passArgs).length > 0) result.options.passArgs = passArgs;
   return result;
 }

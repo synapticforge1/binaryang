@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-11, on win-x64: item 31: -Oz exactly 3 rounds (owner), structural keys; -O4 as upstream; gate 32/32
+Updated: 2026-12-11, on win-x64: item 31: -Oz exactly 3 rounds (owner), structural keys; -O4 as upstream (gated); wasm-opt CLI as upstream; gate 32/32
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
