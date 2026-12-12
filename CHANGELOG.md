@@ -162,6 +162,14 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   RemoveUnusedModuleElements, SimplifyLocals and DeadArgumentElimination compared nodes by their
   JSON, so a node one pass built and the same node from the reader could differ. The six benchmark
   modules' `-O2` is 23 bytes smaller.
+- **Output change. `-O4` runs upstream's -O4 passes**: before, it ran `-O3`'s and nothing more.
+  Each run of the function passes now starts with `--flatten`, then
+  `--simplify-locals-notee-nostructure` (new pass: a set moves only into its one read, never as a
+  `local.tee`, and no block gets a result), then `--local-cse`, as upstream binaryen 134 does at
+  `-O4`. A function `--flatten` cannot flatten (one with `try_table` or `br_on_*`) is optimized
+  unflattened, where upstream's `-O4` crashes. Output is valid and computes the same; `-O4` code is a little larger than `-O3`'s (the
+  corpus 0.8%, the six benchmark modules 0.07%), with run speed the same, and `-O4` takes about
+  a third longer than `-O3`.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so

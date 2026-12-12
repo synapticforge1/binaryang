@@ -354,7 +354,11 @@ export class PassRunner {
   addDefaultOptimizationPasses(): this {
     const passes = getDefaultOptimizationPasses(this._options);
     for (const name of passes) {
-      this._queue.push(createPass(name));
+      const pass = createPass(name);
+      // -O4's Flatten leaves a function it cannot flatten unflattened (`flatten.ts`), where
+      // upstream's crashes. Set by property: importing FlattenPass here would be an import cycle.
+      if (name === 'Flatten') (pass as { skipUnsupported?: boolean }).skipUnsupported = true;
+      this._queue.push(pass);
     }
     return this;
   }
@@ -499,6 +503,10 @@ const functionPasses = (opts: PassOptions): string[] => [
   // time — PrecomputePropagate works over the extra locals until they coalesce —
   // and the owner's targets are output size and run speed (unchanged, measured).
   ...(opts.optimizeLevel >= 3 || opts.shrinkLevel >= 1 ? ['SSANoMerge'] : []),
+  // -O4 only, where upstream places it: "if we are willing to work very very hard, flatten the IR
+  // and do opts that depend on flat IR" — LocalCSE after Flatten, once SimplifyLocals (no tees, no
+  // block results) has dropped the redundant locals Flatten adds. Upstream's own -O4 extra.
+  ...(opts.optimizeLevel >= 4 ? ['Flatten', 'SimplifyLocalsNoTeeNoStructure', 'LocalCSE'] : []),
   'DCE',
   'PickLoadSigns',
   'Vacuum',

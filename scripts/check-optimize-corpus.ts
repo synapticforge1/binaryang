@@ -4,7 +4,7 @@
 /**
  * @module scripts/check-optimize-corpus
  *
- * Optimizes every corpus module at -O1, -O2, -O3, -Os and -Oz and VALIDATES the
+ * Optimizes every corpus module at -O1, -O2, -O3, -O4, -Os and -Oz and VALIDATES the
  * result.
  *
  * ## Why this exists
@@ -76,6 +76,7 @@ const LEVELS = [
   ['-O1', { optimizeLevel: 1, shrinkLevel: 0 }],
   ['-O2', { optimizeLevel: 2, shrinkLevel: 0 }],
   ['-O3', { optimizeLevel: 3, shrinkLevel: 0 }],
+  ['-O4', { optimizeLevel: 4, shrinkLevel: 0 }],
   ['-Os', { optimizeLevel: 2, shrinkLevel: 1 }],
   ['-Oz', { optimizeLevel: 2, shrinkLevel: 2 }],
 ] as const;
@@ -208,7 +209,7 @@ function sizeRatchet(): void {
     } catch (e) {
       sixProblem = (e as Error).message;
     }
-    const sixLevels = [['-O2', LEVELS[1][1]], ['-Oz', LEVELS[4][1]]] as const;
+    const sixLevels = [['-O2', LEVELS[1][1]], ['-Oz', LEVELS[5][1]]] as const;
     for (const [tag, opts] of sixProblem === undefined ? sixLevels : []) {
       entries[`six ${tag}`] = measure(
         sixInputs.map((i) => ({ ...i, ours: codeBytes(optimized(i.wasm, opts)) })),

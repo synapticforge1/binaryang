@@ -32,6 +32,7 @@ export const LEVELS: Record<string, { optimizeLevel: number; shrinkLevel: number
   O1: { optimizeLevel: 1, shrinkLevel: 0 },
   O2: { optimizeLevel: 2, shrinkLevel: 0 },
   O3: { optimizeLevel: 3, shrinkLevel: 0 },
+  O4: { optimizeLevel: 4, shrinkLevel: 0 },
   Os: { optimizeLevel: 2, shrinkLevel: 1 },
   Oz: { optimizeLevel: 2, shrinkLevel: 2 },
 };

@@ -145,6 +145,11 @@
   -Oz time ×2.45 (`oz_rounds.test.ts`). The size ratchet measures -Oz the same way.
 - **Behaviour, output change (structural keys):** `ir/structural-json.ts` (sorted fields) in 7
   passes; LocalCSE kept on plain JSON (its fix cost zig-debug fn 47 42 bytes later on; follow-up).
+- **Behaviour, output change (-O4, owner 12-11 "add the -O4 cli option to match upstream"):**
+  after each SSANoMerge, Flatten + SimplifyLocalsNoTeeNoStructure (NEW pass, upstream's notee-
+  nostructure) + LocalCSE, as upstream 134. -O4 was -O3. Corpus -O4 804,167 (-O3 797,805), six
+  +1,292 over -O3; speed same; time ×1.3; valid (`o4.test.ts`; optimize-corpus checks -O4 now).
+  -O4's Flatten skips a function with try_table / br_on / catch_ref (`canFlatten`); upstream crashes.
   Six -O2 138,766 → 138,743.
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type
   with no supertype (`makeTypeInterner`); it reused an open `(sub (func))`. Found when wasm-tools

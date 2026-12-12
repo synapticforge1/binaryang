@@ -72,22 +72,41 @@ const MAX_ROUNDS = 10;
 
 /** Sinks each `local.set` into the first `local.get` that reads it. */
 export class SimplifyLocalsPass implements Pass {
-  readonly name = 'SimplifyLocals';
-  readonly description =
+  readonly name: string = 'SimplifyLocals';
+  readonly description: string =
     'Sinks a local.set into the local.get that reads it, along straight-line code.';
   readonly requiresNonNullableLocalFixups = true;
+  /** Whether a sink into one of several reads may leave a `local.tee`. */
+  protected readonly allowTee: boolean = true;
+  /** Whether a block may get a set's value as its result ({@link _structureRound}). */
+  protected readonly allowStructure: boolean = true;
 
   run(module: WasmModule, _options: PassOptions): void {
     for (const fn of module.functions) {
       // Block results only once sinking stops: a fold can expose a sink, but each costs a walk.
       for (let round = 0; round < MAX_ROUNDS; round++) {
-        if (!_sinkRound(fn) && !_structureRound(fn)) break;
+        if (!_sinkRound(fn, this.allowTee) && !(this.allowStructure && _structureRound(fn))) break;
       }
     }
   }
 }
 
 registerPass(SimplifyLocalsPass);
+
+/**
+ * SimplifyLocals with no tees and no block results: a set sinks only into the one read of its
+ * local, as the value itself. Upstream's `simplify-locals-notee-nostructure`, which -O4 runs after
+ * Flatten and before LocalCSE ("flatten adds many new and redundant [locals]").
+ */
+export class SimplifyLocalsNoTeeNoStructurePass extends SimplifyLocalsPass {
+  override readonly name: string = 'SimplifyLocalsNoTeeNoStructure';
+  override readonly description: string =
+    'SimplifyLocals with no local.tee and no block results: a set sinks only into its one read.';
+  protected override readonly allowTee: boolean = false;
+  protected override readonly allowStructure: boolean = false;
+}
+
+registerPass(SimplifyLocalsNoTeeNoStructurePass);
 
 /** Whether `e` is nothing but reads and writes of locals. */
 function _onlyLocals(e: Effects): boolean {
@@ -113,7 +132,7 @@ interface OpenValue {
 }
 
 /** One pass over `fn`: find every sink, then apply them. True if any. */
-function _sinkRound(fn: WasmFunction): boolean {
+function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
   const gets = new Map<number, number>();
   walkExpression(fn.body, (e) => {
     if (e.kind === ExpressionKind.LocalGet) {
@@ -245,7 +264,10 @@ function _sinkRound(fn: WasmFunction): boolean {
       const tee = s !== undefined &&
         !(gets.get(i) === 1 && _sameType(typeOf(s.set.value), typeOf(e)));
       const add = s === undefined ? 0 : s.height + (tee ? 1 : 0);
-      if (s !== undefined && level + add - 1 > MAX_NESTING_DEPTH) {
+      if (s !== undefined && tee && !allowTee) {
+        // Only into the one read, as the value itself: the set stays.
+        drop(i);
+      } else if (s !== undefined && level + add - 1 > MAX_NESTING_DEPTH) {
         // It would nest past the limit: the set stays, and this get reads it as it stands.
         drop(i);
       } else if (s !== undefined) {
@@ -384,7 +406,10 @@ function _sinkRound(fn: WasmFunction): boolean {
       const tee = s !== undefined &&
         !(gets.get(i) === 1 && _sameType(typeOf(s.set.value), typeOf(e)));
       const add = s === undefined ? 0 : s.height + (tee ? 1 : 0);
-      if (s !== undefined && level + add - 1 > MAX_NESTING_DEPTH) {
+      if (s !== undefined && tee && !allowTee) {
+        // Only into the one read, as the value itself: the set stays.
+        drop(i);
+      } else if (s !== undefined && level + add - 1 > MAX_NESTING_DEPTH) {
         // It would nest past the limit: the set stays, and this get reads it as it stands.
         drop(i);
       } else if (s !== undefined) {
@@ -450,7 +475,7 @@ function _sinkRound(fn: WasmFunction): boolean {
   // The stack's values, only in a round with no other sink: each is checked against the tree as
   // it stands, and a sink above may move what it was checked against.
   const direct = new Set<LocalSetExpr>();
-  if (sinks.size === 0) _stackSinks(fn, gets, sinks, sunk, direct);
+  if (sinks.size === 0) _stackSinks(fn, gets, sinks, sunk, direct, allowTee);
   if (sinks.size === 0) return false;
 
   // Apply, in evaluation order: a set is rebuilt (its value may hold sinks of
@@ -622,6 +647,7 @@ function _stackSinks(
   sinks: Map<LocalGetExpr, LocalSetExpr>,
   sunk: Set<LocalSetExpr>,
   direct: Set<LocalSetExpr>,
+  allowTee = true,
 ): void {
   const lists: Expression[][] = [];
   const seen = new Set<Expression>();
@@ -671,6 +697,7 @@ function _stackSinks(
       // A `pop` goes into the first get, as a tee when others read it; a multi-value call
       // cannot be a tee's value, so only into its one reader.
       if (multi && read.count !== 1) continue;
+      if (!allowTee && read.count !== 1) continue;
       if (hasTry && !read.exact && read.count !== 1) continue;
       if (multi) {
         const landed = _pairSink(list, at, reads, sinks, sunk, direct);
