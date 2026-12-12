@@ -12,6 +12,12 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   repeated `(i32.load offset=N (local.get $sp))`, through a local, as `-O2` already did. Upstream
   binaryen's `-Os` / `-Oz` do not (a deliberate difference): the six benchmark modules' `-Oz` is
   320 bytes smaller, the corpus 145, with run speed unchanged.
+- **Output change. `--local-cse` sees equal code that a pass built as equal, and
+  `--constraint-analysis` knows what an `if` or `br_if` on `local.tee $c (comparison)`
+  proves:** the comparison, and `$c` is 1 where it holds and 0 where it does not (upstream
+  keeps only `$c != 0`). LocalCSE can now reuse an `if`'s condition inside its arm without
+  losing the folds that followed from it. `optimize()`'s `-Oz` is 6 bytes smaller on the six
+  benchmark modules and 108 on the corpus; `-O2` on the six 7.
 - **Output change. `--simplify-locals` (and `-O2` and up) passes a multi-value call's results
   straight to their consumers**: `call $f; local.set; local.set; local.get; local.get; f64.add`
   becomes `call $f; f64.add` where nothing else is emitted between, and a call whose two

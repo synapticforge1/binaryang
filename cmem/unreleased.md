@@ -154,6 +154,9 @@
 - **Behaviour, output change (step 45):** SimplifyLocals' equivalent locals (upstream's late
   EquivalentOptimizer); six -Oz −42, -O2 −52, corpus −168, -O4 −1,633
   (`simplify_locals_equivalent.test.ts`).
+- **Behaviour, output change (step 46):** LocalCSE keys by structure; ConstraintAnalysis's tee
+  fact (`if (local.tee L cmp)`: cmp, and L==1 / L==0); in place -Oz six −6, corpus −108, six
+  -O2 −7 (`local_cse_tee_condition.test.ts`).
 - **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
   at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
   feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only

@@ -180,8 +180,9 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
     **Steps 31–37:** constraint-analysis, inlining at `pop`s, DFE, RUME tables, directize,
     MergeBlocks, RUB, SSA numbering, RUB loops, ReorderLocals, loop tail, dead unreachable (optimizer.md;
-    steps to 44); -Oz in 3+ rounds (12-11). **Step 45:** SimplifyLocals' equivalent locals — corpus 796,759
-    (−1.565%), six -Oz 136,304 (−0.761%). **Next:** LocalCSE keys + tee fact (owner, 12-11).
+    steps to 44); -Oz in 3+ rounds (12-11). **45:** equivalent locals — corpus 796,759 (−1.565%),
+    six -Oz 136,304 (−0.761%). **46:** LocalCSE keys + tee fact (in place: corpus −108, six −6).
+    **Next:** owner picks.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

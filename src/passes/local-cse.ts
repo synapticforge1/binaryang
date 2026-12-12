@@ -52,6 +52,7 @@ import { isValType, type ValType } from '../ir/types.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { mapChildrenShallow, visitChildren, walkExpression } from '../ir/walk.ts';
 import { varIndex } from '../ir/ir.ts';
+import { structuralJson } from '../ir/structural-json.ts';
 import {
   type Effects,
   hasSideEffects,
@@ -98,7 +99,7 @@ function shallowKey(e: Expression): string {
     if (isExpr(v) || (Array.isArray(v) && v.some(isExpr))) continue;
     own[k] = v;
   }
-  return JSON.stringify(own, (_, v) => (typeof v === 'bigint' ? `${v}n` : v));
+  return structuralJson(own);
 }
 
 /** One straight-line walk of `fn`, then the rewrite. */

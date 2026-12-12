@@ -58,6 +58,7 @@ import {
   BasicBlockConstraintMap,
   cons,
   type ConstraintContext,
+  intLit,
   type Lit,
   type LocalConstraint,
   nullLit,
@@ -444,10 +445,14 @@ class FunctionAnalysis {
     const physical = succ === pred.out[0];
     let parsed: ParsedAndedConstraints | undefined;
     if (brancher.kind === ExpressionKind.If) {
+      const tee = this.teeOfComparison(brancher.condition, physical);
+      if (tee !== undefined) return tee;
       parsed = ParsedAndedConstraints.parseCondition(brancher.condition, this.ctx);
       if (!physical) parsed.negate();
     } else if (brancher.kind === ExpressionKind.Break) {
       if (brancher.condition === undefined) return [];
+      const tee = this.teeOfComparison(brancher.condition, !physical);
+      if (tee !== undefined) return tee;
       parsed = ParsedAndedConstraints.parseCondition(brancher.condition, this.ctx);
       if (physical) parsed.negate();
     } else if (brancher.kind === ExpressionKind.BrOn) {
@@ -458,6 +463,24 @@ class FunctionAnalysis {
     }
     if (parsed === undefined) return [];
     return parsed.items.filter((c) => this.relevantLocals[c.local]);
+  }
+
+  /**
+   * A condition `local.tee L (comparison)`: what the comparison proves, and L is 1 where it holds
+   * and 0 where it does not (beyond upstream, which keeps only L != 0). The comparison's facts
+   * about L itself are about L's old value, so they are dropped.
+   */
+  private teeOfComparison(cond: Expression, holds: boolean): LocalConstraint[] | undefined {
+    if (cond.kind !== ExpressionKind.LocalTee || cond.type === Unreachable) return undefined;
+    const v = cond.value;
+    if (v.kind !== ExpressionKind.Unary && v.kind !== ExpressionKind.Binary) return undefined;
+    if (v.opcode < Opcode.I32Eqz || v.opcode > Opcode.F64Ge) return undefined;
+    const local = requireIndex(cond.var, 'constraint-analysis');
+    const parsed = ParsedAndedConstraints.parseCondition(v, this.ctx);
+    if (!holds) parsed.negate();
+    const items = parsed.items.filter((c) => c.local !== local);
+    items.push({ local, constraint: cons(Op.Eq, intLit('i32', holds ? 1 : 0)) });
+    return items.filter((c) => this.relevantLocals[c.local]);
   }
 
   /** Apply what a branch proves (upstream `applyBranchConstraints`). */
