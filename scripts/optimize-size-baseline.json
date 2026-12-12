@@ -8,7 +8,7 @@
       "refused": []
     },
     "six -O2": {
-      "ours": 138691,
+      "ours": 138684,
       "binaryen": 142855,
       "modules": 6,
       "refused": []
