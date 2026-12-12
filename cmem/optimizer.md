@@ -213,6 +213,8 @@ beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not L
 -Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
 **-O4 (12-11, owner):** upstream's Flatten + SimplifyLocalsNoTeeNoStructure + LocalCSE after each
 SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
+**Step 45:** SimplifyLocals' equivalent locals: six -Oz 136,304, corpus 796,759. Caveat:
+upstream's read-write grows our stack code (an upstream pass on our output: −1,675 was −21).
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);

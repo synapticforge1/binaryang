@@ -44,6 +44,7 @@ import {
   type LocalSetExpr,
   makeBlock,
   makeBreak,
+  makeLocalGet,
   makeLocalSet,
   makeLocalTee,
   makeNop,
@@ -55,7 +56,7 @@ import { None, Unreachable } from '../ir/types.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { expressionHeight, MAX_NESTING_DEPTH } from '../ir/nesting.ts';
 import { mapChildrenShallow, visitChildren, walkExpression } from '../ir/walk.ts';
-import { requireIndex, type ValueType } from '../ir/ir.ts';
+import { requireIndex, type ValueType, varIndex } from '../ir/ir.ts';
 import { slots } from '../ir/derive-types.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
 import {
@@ -85,7 +86,10 @@ export class SimplifyLocalsPass implements Pass {
     for (const fn of module.functions) {
       // Block results only once sinking stops: a fold can expose a sink, but each costs a walk.
       for (let round = 0; round < MAX_ROUNDS; round++) {
-        if (!_sinkRound(fn, this.allowTee) && !(this.allowStructure && _structureRound(fn))) break;
+        if (
+          !_sinkRound(fn, this.allowTee) && !(this.allowStructure && _structureRound(fn)) &&
+          !_equivalentRound(fn)
+        ) break;
       }
     }
   }
@@ -614,6 +618,186 @@ function _leavesValues(e: Expression): boolean {
     if (slots(typeOf(x)).length > 1) found = true;
   });
   return found;
+}
+
+/**
+ * Locals known to hold one value, along straight-line code (upstream's EquivalentSets): after
+ * `local.set $x (local.get $y)`, until either is written or the code merges, a read of either
+ * reads the same value.
+ */
+class EquivalentLocals {
+  private readonly classes = new Map<number, Set<number>>();
+
+  /** `x` holds a value of its own now. */
+  reset(x: number): void {
+    const s = this.classes.get(x);
+    if (s === undefined) return;
+    s.delete(x);
+    this.classes.delete(x);
+  }
+
+  /** `x` now holds what `y` holds. */
+  add(x: number, y: number): void {
+    this.reset(x);
+    let s = this.classes.get(y);
+    if (s === undefined) this.classes.set(y, s = new Set([y]));
+    s.add(x);
+    this.classes.set(x, s);
+  }
+
+  /** Whether `x` and `y` hold one value. */
+  check(x: number, y: number): boolean {
+    return x === y || this.classes.get(x)?.has(y) === true;
+  }
+
+  /** The locals holding what `x` holds, itself included; `undefined` when none but it. */
+  of(x: number): ReadonlySet<number> | undefined {
+    return this.classes.get(x);
+  }
+
+  clear(): void {
+    this.classes.clear();
+  }
+}
+
+/**
+ * Upstream SimplifyLocals' late EquivalentOptimizer (open-work 31, step 45): along straight-line
+ * code, a read of a local that holds the same value as another (a copy, `local.set $x
+ * (local.get $y)`, and neither written since) reads whichever of them has more reads in the
+ * function, so the other may lose its last; and a copy into a local that already holds the value
+ * goes (a tee, for its value). The sinking then makes the copy a `local.tee` at its first read:
+ *
+ * ```
+ * (local.set $4 (local.get $7)) … (local.get $7) … (local.get $7)
+ *   → … (local.tee $4 (local.get $7)) … (local.get $4)
+ * ```
+ *
+ * The code merges, and what is known is cleared, where upstream's LinearExecutionWalker clears
+ * it: entering a loop, around an `if`'s arms and a `try`'s parts, at the end of a block a branch
+ * may target, and after a branch. True if anything changed.
+ */
+function _equivalentRound(fn: WasmFunction): boolean {
+  const count: number[] = fn.locals.map(() => 0);
+  walkExpression(fn.body, (e) => {
+    if (e.kind === ExpressionKind.LocalGet) count[requireIndex(e.var, 'local index')]!++;
+  });
+  const typeKey = fn.locals.map((l) => structuralJson(l.type));
+  const known = new EquivalentLocals();
+  /** A read → the local it reads instead. */
+  const canon = new Map<Expression, number>();
+  /** Copies into a local that already holds the value: a set goes, a tee becomes its value. */
+  const removed = new Set<Expression>();
+  const indexOf = (get: Expression): number =>
+    canon.get(get) ?? requireIndex((get as LocalGetExpr).var, 'local index');
+
+  type Task = { enter: Expression } | { exit: Expression } | { clear: true };
+  const tasks: Task[] = [{ enter: fn.body }];
+  const CLEAR: Task = { clear: true };
+  while (tasks.length > 0) {
+    const t = tasks.pop()!;
+    if ('clear' in t) {
+      known.clear();
+      continue;
+    }
+    if ('enter' in t) {
+      const e = t.enter;
+      const later: Task[] = [];
+      switch (e.kind) {
+        case ExpressionKind.If:
+          later.push({ enter: e.condition }, CLEAR, { enter: e.ifTrue }, CLEAR);
+          if (e.ifFalse !== null) later.push({ enter: e.ifFalse }, CLEAR);
+          break;
+        case ExpressionKind.Loop:
+          later.push(CLEAR, { enter: e.body }, CLEAR);
+          break;
+        case ExpressionKind.Block:
+          for (const c of e.children) later.push({ enter: c });
+          if (e.label !== '') later.push(CLEAR);
+          break;
+        case ExpressionKind.Region:
+          for (const c of e.children) later.push({ enter: c });
+          break;
+        case ExpressionKind.Try:
+        case ExpressionKind.TryTable:
+          later.push(CLEAR);
+          for (const c of childrenOf(e)) later.push({ enter: c }, CLEAR);
+          break;
+        default:
+          for (const c of childrenOf(e)) later.push({ enter: c });
+          later.push({ exit: e });
+      }
+      for (let i = later.length - 1; i >= 0; i--) tasks.push(later[i]!);
+      continue;
+    }
+    const e = t.exit;
+    if (e.kind === ExpressionKind.LocalGet) {
+      const i = requireIndex(e.var, 'local index');
+      const same = known.of(i);
+      if (same !== undefined) {
+        // Upstream's rule: the most read, not counting this read, and only when it is more read.
+        const reads = (k: number) => count[k]! - (k === i ? 1 : 0);
+        let best = i;
+        for (const k of same) {
+          if (k !== best && reads(k) > reads(best) && typeKey[k] === typeKey[i]) best = k;
+        }
+        if (best !== i) {
+          canon.set(e, best);
+          count[best]!++;
+          count[i]!--;
+        }
+      }
+    } else if (e.kind === ExpressionKind.LocalSet || e.kind === ExpressionKind.LocalTee) {
+      const x = requireIndex(e.var, 'local index');
+      let v: Expression = e.value;
+      while (v.kind === ExpressionKind.LocalTee) v = v.value;
+      if (v.kind === ExpressionKind.LocalGet) {
+        const y = indexOf(v);
+        if (known.check(x, y)) {
+          // Already there: a plain copy of a read goes, and its read with it; a tee is its value.
+          if (e.kind === ExpressionKind.LocalTee) removed.add(e);
+          else if (e.value === v) {
+            removed.add(e);
+            count[y]!--;
+          }
+        } else {
+          known.add(x, y);
+        }
+      } else {
+        known.reset(x);
+      }
+    }
+    if (shallowEffects(e).branches) known.clear();
+  }
+  if (canon.size === 0 && removed.size === 0) return false;
+
+  // Rebuilt bottom-up, each node looked up as it WAS, on an explicit stack (nesting option 2).
+  type Frame = { e: Expression; kids: Expression[]; out: Expression[] };
+  const frame = (e: Expression): Frame => ({ e, kids: childrenOf(e, true), out: [] });
+  const stack: Frame[] = [frame(fn.body)];
+  let body: Expression | undefined;
+  while (body === undefined) {
+    const top = stack[stack.length - 1]!;
+    if (top.out.length < top.kids.length) {
+      const c = top.kids[top.out.length]!;
+      if (removed.has(c) && c.kind === ExpressionKind.LocalSet) top.out.push(makeNop());
+      else stack.push(frame(c));
+      continue;
+    }
+    stack.pop();
+    const to = canon.get(top.e);
+    let r: Expression;
+    if (to !== undefined) r = makeLocalGet(varIndex(to), fn.locals[to]!.type as ValueType);
+    else if (removed.has(top.e)) r = top.out[0]!;
+    else {
+      let j = 0;
+      r = mapChildrenShallow(top.e, () => top.out[j++]!);
+    }
+    const parent = stack[stack.length - 1];
+    if (parent === undefined) body = r;
+    else parent.out.push(r);
+  }
+  fn.body = body as typeof fn.body;
+  return true;
 }
 
 /** How many statements past its set a stack sink looks for the get. */

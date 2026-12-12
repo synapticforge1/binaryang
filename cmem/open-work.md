@@ -136,7 +136,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     wrong-output defect (a tee copy removed), fixed before merging. Step 8's own six figure
     (141,857) does not reproduce: 141,905 (optimizer.md 🔧). **Next: the ranked passes** (scratch
     `gap/passrank17.log`): ssa-nomerge 249, simplify-locals-nostructure 142, remove-unused-brs
-    125, simplify-locals 119. Pushed and released with 1.13.0 (2026-10-20). A new session copies
+    125, simplify-locals 119. A new session copies
     the scratch scripts first (cmem/local/environment.md, "Optimizer measurement scripts"; add
     `six-run.ts`, `commit-bisect.ts`, `timeit.ts`'s `LEVEL=`) and re-derives the six / corpus
     baseline before quoting it. **Every step now also runs** `real_compiler_behaviour.test.ts`
@@ -180,8 +180,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
     **Steps 31–37:** constraint-analysis, inlining at `pop`s, DFE, RUME tables, directize,
     MergeBlocks, RUB, SSA numbering, RUB loops, ReorderLocals, loop tail, dead unreachable (optimizer.md;
-    steps to 44); -Oz in 3+ rounds (12-11) — corpus 796,927 (−1.544%), six -Oz 136,346 (−0.730%).
-    **Next:** LocalCSE structural keys (+42, zig-debug fn 47); owner picks.
+    steps to 44); -Oz in 3+ rounds (12-11). **Step 45:** SimplifyLocals' equivalent locals — corpus 796,759
+    (−1.565%), six -Oz 136,304 (−0.761%). **Next:** LocalCSE keys + tee fact (owner, 12-11).
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

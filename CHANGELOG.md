@@ -164,6 +164,12 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   RemoveUnusedModuleElements, SimplifyLocals and DeadArgumentElimination compared nodes by their
   JSON, so a node one pass built and the same node from the reader could differ. The six benchmark
   modules' `-O2` is 23 bytes smaller.
+- **Output change. `--simplify-locals` (and every `-O` level from `-O2`) reads a copy's
+  value from whichever local is read more**, as upstream's does: after `local.set $x (local.get
+  $y)`, along straight-line code, reads of `$y` read `$x` when `$x` has more reads (or the
+  other way), and the copy becomes a `local.tee` at its first read; a copy into a local that
+  already holds the value goes. The six benchmark modules' `-Oz` is 42 bytes smaller (`-O2`
+  52), the corpus's 168 (`-O4` 1,633); run speed unchanged.
 - **Behaviour change. `wasm-opt` reads its command line as upstream's does.**
   - **Order:** each `-O` flag runs its level's passes where it stands among the passes named, at
     its own levels: `--vacuum -O2` runs vacuum, then `-O2` (it ran vacuum only), and `-O2 -O2`
