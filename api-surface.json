@@ -2536,6 +2536,7 @@
   "ReorderLocals",
   "SSANoMerge",
   "SimplifyLocals",
+  "SimplifyLocalsNoTeeNoStructure",
   "StripEH",
   "Table64Lowering",
   "TranslateToExnref",
