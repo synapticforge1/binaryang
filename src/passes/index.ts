@@ -37,7 +37,12 @@ export {
   shrinkPassOptions,
 } from './pass.ts';
 export type { Pass, PassCtor, PassOptions } from './pass.ts';
-export { defaultConvergeOptions, optimizeToConvergence } from './converge.ts';
+export {
+  defaultConvergeOptions,
+  optimizeRoundsInPlace,
+  optimizeToConvergence,
+  OZ_ROUNDS,
+} from './converge.ts';
 export type { ConvergeOptions, ConvergeReport, ConvergeResult, ConvergeStop } from './converge.ts';
 export {
   formatMinifyMap,

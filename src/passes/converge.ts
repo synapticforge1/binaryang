@@ -170,6 +170,33 @@ export function optimizeToConvergence(
   return { bytes: best!, module: current, report: { sizes, bestRound, stoppedBy } };
 }
 
+/**
+ * Run `schedule`'s passes on `module` IN PLACE, in up to `rounds` rounds, stopping early when a
+ * round's bytes repeat the round before (a fixed point). For the callers whose module others hold
+ * by reference — the API's `Module.optimize` and the binaryen.js-style `Module.optimize()` —
+ * which {@link optimizeToConvergence}'s read-back between rounds would replace (owner,
+ * 2026-12-11: "yes, 3 rounds" for them too). Unlike it, no round is undone: the module is the
+ * last round's.
+ */
+export function optimizeRoundsInPlace(
+  module: WasmModule,
+  options: Partial<PassOptions>,
+  schedule: (runner: PassRunner) => void,
+  rounds: number,
+): void {
+  if (!(rounds >= 1)) throw new Error(`converge: rounds (${rounds}) must be at least 1`);
+  let previous: string | undefined;
+  for (let round = 1; round <= rounds; round++) {
+    const runner = new PassRunner(module, options);
+    schedule(runner);
+    runner.run();
+    if (round === rounds) break;
+    const key = hashBytes(writeWasm(module));
+    if (key === previous) break;
+    previous = key;
+  }
+}
+
 /** The bytes' length and a 53-bit FNV-1a — collisions only cost an early stop. */
 function hashBytes(b: Uint8Array): string {
   let h1 = 0x811c9dc5, h2 = 0x01000193;

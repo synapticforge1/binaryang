@@ -65,7 +65,7 @@ import {
 import { ModuleBuilder, type WasmModule } from '../ir/module.ts';
 import { None, Unreachable, ValType } from '../ir/types.ts';
 import { writeWasm, writeWat } from '../ir/write-wasm.ts';
-import { PassRunner } from '../passes/index.ts';
+import { optimizeRoundsInPlace, OZ_ROUNDS } from '../passes/index.ts';
 import { type BlockResult, varIndex } from '../ir/ir.ts';
 import type { ExprType } from '../ir/ir.ts';
 
@@ -191,11 +191,16 @@ export class Module {
       ? (Number(tok) as 0 | 1 | 2 | 3 | 4)
       : 2;
     const shrinkLevel: 0 | 1 | 2 = tok === 'z' ? 2 : tok === 's' ? 1 : 0;
-    const runner = new PassRunner(this._inner, { optimizeLevel, shrinkLevel });
-    if (optimizeLevel > 0 || shrinkLevel > 0) {
-      runner.addDefaultOptimizationPasses();
-    }
-    runner.run();
+    // -Oz in OZ_ROUNDS rounds, as `wasm-opt -Oz` (owner, 2026-12-11), in place: `ir` is this
+    // module's, and a caller may hold it.
+    optimizeRoundsInPlace(
+      this._inner,
+      { optimizeLevel, shrinkLevel },
+      (runner) => {
+        if (optimizeLevel > 0 || shrinkLevel > 0) runner.addDefaultOptimizationPasses();
+      },
+      shrinkLevel >= 2 ? OZ_ROUNDS : 1,
+    );
     return Promise.resolve(this.toBinary());
   }
 

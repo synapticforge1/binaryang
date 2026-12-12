@@ -12,7 +12,14 @@ import { test } from 'node:test';
 import { structuralJson } from '../../../src/ir/structural-json.ts';
 import { readForPasses } from '../../../src/ir/prepare.ts';
 import { writeWasm } from '../../../src/ir/write-wasm.ts';
-import { optimizeToConvergence, PassRunner } from '../../../src/passes/index.ts';
+import {
+  optimizeRoundsInPlace,
+  optimizeToConvergence,
+  PassRunner,
+} from '../../../src/passes/index.ts';
+import { Module } from '../../../src/api/index.ts';
+import * as binaryen from '../../../src/compat/binaryen-compat.ts';
+import { readFileSync } from 'node:fs';
 import { OZ_ROUNDS } from '../../../src/passes/converge.ts';
 import { wasmOpt } from '../../../src/tools/wasm-opt.ts';
 import { wat2wasm } from '../../../src/tools/wat2wasm.ts';
@@ -109,4 +116,40 @@ test('wasm-opt -Oz: the rounds, never larger than one round, and the same behavi
     return (mem['f'] as (x: number) => number)(16);
   };
   assertEquals(run(oz), run(input));
+});
+
+// The in-place `optimize()` methods run -Oz in rounds too (owner, 2026-12-11: "yes, 3 rounds"),
+// on the module itself: a caller holds `ir`, or expression handles into it. On a module where
+// the second round still finds code to remove (a corpus module: zig-debug took 30 s).
+test('Module.optimize / binaryen.js-style optimize(): -Oz in OZ_ROUNDS rounds, in place', async () => {
+  const zig = bytesOf(
+    readFileSync(
+      new URL('../../wabt-ts/wasmtk/15_IdiomaticCatch_Stress.wat', import.meta.url),
+      'utf8',
+    ),
+  );
+  const rounds = (n: number) => {
+    const m = readForPasses(zig);
+    optimizeRoundsInPlace(m, OZ, (r) => r.addDefaultOptimizationPasses(), n);
+    return writeWasm(m);
+  };
+  const three = rounds(OZ_ROUNDS);
+  assert(three.length < rounds(1).length, 'the module no longer gains from a second round');
+
+  const ir = readForPasses(zig);
+  const api = await new Module(ir).optimize('-Oz');
+  assertEquals(api, three);
+  assertEquals(writeWasm(ir), three); // in place: the caller's `ir` is the optimized module
+
+  const before = [binaryen.getShrinkLevel(), binaryen.getOptimizeLevel()] as const;
+  try {
+    binaryen.setShrinkLevel(2);
+    binaryen.setOptimizeLevel(2);
+    const mod = binaryen.readBinary(zig);
+    mod.optimize();
+    assertEquals(mod.emitBinary(), three);
+  } finally {
+    binaryen.setShrinkLevel(before[0]);
+    binaryen.setOptimizeLevel(before[1]);
+  }
 });

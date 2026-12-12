@@ -139,8 +139,9 @@
   the corpus unchanged (`remove_unused_brs_tables.test.ts`).
 - **Behaviour, output change (-Oz rounds, owner 12-11 "run 3 times minimum"):** `wasm-opt` -Oz
   (default passes, shrink 2) = `optimizeToConvergence`, min = max = 3 (`OZ_ROUNDS`; owner: no 0.1% after), each
-  round on the last round's bytes read back (`--converge` too; minify map carried). NOT the API's
-  `optimize()` nor binaryen-compat's (in place; live handles). `ConvergeOptions.minRounds`,
+  round on the last round's bytes read back (`--converge` too; minify map carried). The API's
+  `optimize()` and binaryen-compat's: 3 rounds IN PLACE (`optimizeRoundsInPlace`, owner 12-11;
+  six 136,378, corpus 797,038: read-back's last 32 / 111 bytes not reached). `ConvergeOptions.minRounds`,
   `ConvergeResult.module` NEW. Six -Oz 136,519 → 136,346, corpus 797,212 → 796,927; speed same;
   -Oz time ×2.45 (`oz_rounds.test.ts`). The size ratchet measures -Oz the same way.
 - **Behaviour, output change (structural keys):** `ir/structural-json.ts` (sorted fields) in 7

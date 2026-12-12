@@ -152,8 +152,10 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   falls through**, at the end of a block without a result. The six benchmark modules' `-Oz` and
   `-O2` are 22 bytes smaller; the corpus unchanged.
 - **Output change. `-Oz` runs its passes three times**, each run after the first on the last
-  one's output read back, or fewer when a run changes nothing (`wasm-opt -Oz` and
-  `wasmOpt`; the `optimize()` methods of the API and the binaryen.js-style module still run once).
+  one's output read back, or fewer when a run changes nothing (`wasm-opt -Oz` and `wasmOpt`).
+  The `optimize()` methods of the API and of the binaryen.js-style module run `-Oz` three times
+  too, on the module itself, since a caller may hold it (new: `optimizeRoundsInPlace`): the six
+  benchmark modules 118 bytes smaller than one run, 32 more than read back.
   `--converge` reads each round back too. The six benchmark modules' `-Oz` is 173 bytes smaller,
   the corpus's 285 (now 0.73% and 1.54% below upstream binaryen 134's); run speed unchanged;
   `-Oz` takes about 2.5 times as long.
