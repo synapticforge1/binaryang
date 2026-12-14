@@ -12,6 +12,10 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   repeated `(i32.load offset=N (local.get $sp))`, through a local, as `-O2` already did. Upstream
   binaryen's `-Os` / `-Oz` do not (a deliberate difference): the six benchmark modules' `-Oz` is
   320 bytes smaller, the corpus 145, with run speed unchanged.
+- **Output change. `--remove-unused-brs` treats a loop whose body is one named block as
+  upstream does:** the loop rules apply to that block's statements, and a `br_if` out of the block
+  with statements after it, its only branch, becomes an `if` holding them. No change in size on
+  the six benchmark modules or the corpus.
 - **Output change. `--local-cse` sees equal code that a pass built as equal, and
   `--constraint-analysis` knows what an `if` or `br_if` on `local.tee $c (comparison)`
   proves:** the comparison, and `$c` is 1 where it holds and 0 where it does not (upstream

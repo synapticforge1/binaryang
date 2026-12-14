@@ -157,6 +157,9 @@
 - **Behaviour, output change (step 46):** LocalCSE keys by structure; ConstraintAnalysis's tee
   fact (`if (local.tee L cmp)`: cmp, and L==1 / L==0); in place -Oz six −6, corpus −108, six
   -O2 −7 (`local_cse_tee_condition.test.ts`).
+- **Behaviour, output change (step 47):** RemoveUnusedBrs' `optimizeLoop` on a loop whose body is one
+  named block, and its `br_if` out of that block made an `if`; 0 bytes on the six and corpus
+  (`remove_unused_brs_loop_block.test.ts`).
 - **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
   at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
   feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only

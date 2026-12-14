@@ -18,7 +18,7 @@ is `git show 058d5ca6e:cmem/open-work.md` (item 2, lines 63–409).
 
 § What landed, in order, with its commit and corpus -Oz bytes: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
 § Open-work 30: the gaps on real compiler output (2026-10-13 → closed 2026-10-15): moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md) (its "What is left" list too)
-§ Open-work 31, steps 1–16 (step tables, rankings but the last), the 12-07 corpus rankings, steps 24–30: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
+§ Open-work 31, steps 1–16 (step tables, rankings but the last), the 12-07 corpus rankings, steps 17–30: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
 
 ## The method
 
@@ -113,83 +113,7 @@ duplicate-function-elimination 20 · reorder-locals 16 · merge-locals 4; optimi
 block value not sunk into a store operand (tinygo-optz), loop-head copies sunk to a tee at the
 first use (zig-releasefast).
 
-**Step 17 (2026-12-07): Vacuum, a drop of a tee is a set** (upstream `Vacuum::visitDrop`). Nine
-`(drop (local.tee …))` survived our -Oz of the six (in the IR, not the stack writer: the same
-nine with `optimizeStack` off). Six -Oz 138,410 → **138,383** (−27), corpus -Oz 810,806 →
-**810,790** (−16), -O2 unchanged (139,865). Run speed (`speed.ts`, `run(300)`, V8 and JSC):
-unchanged — the three modules with byte-identical output moved up to 3.3% between runs, the
-changed ones at most 2.0%; every checksum the original's. Test `vacuum_drop_tee.test.ts` (each
-case RUN before and after; with the rule removed, the two drop cases fail and the kept tee
-passes). The size baseline is recorded in its own commit, after this one (precedent 41b90441c).
-
-**Step 18 (2026-12-07): LocalCSE reuses size 2 when shrinking (divergence CS1).** local-cse's 435
-was upstream's SPEED rule: `passrank.ts` runs a pass at wasm-opt's default levels (shrink 0),
-where upstream's `isRelevant` takes size ≥ 2; at `--shrink-level=2` the same pass finds 51. The
-shape: a debug build's frame reads, `(i32.load offset=N (local.get $sp))`, repeated with no write
-between (zig-debug #5, #42). Our rule is now size ≥ 2 at every level: six -Oz 138,383 →
-**138,063** (−320; +0.321% over upstream), corpus -Oz 810,790 → **810,645** (−145; +0.081%),
--Os −145 / −259, -O2 unchanged; the four release builds unchanged, all of it in the two debug
-builds. Run speed unchanged (identical pairs moved up to 3.1%, the changed ones −3.6% to
-+1.5%); every checksum the original's. Tests: `local_cse_size2.test.ts` (reuse and a store
-refusing it; with size 3 restored the reuse case fails, the refusal passes), `passes.test.ts`'s
-C1 case moved. **Next:** constraint-analysis (245), then the simplify-locals shapes, then
-local-cse's remaining 51 at shrink 2 (re-rank first).
-
-**Step 19 (2026-12-07): SimplifyLocals moves the stack's values (divergence SL1).** The 2,357
-was multi-value calls: our reader keeps one as the node for its LAST value with sibling `pop`s,
-and the walk never moved a `pop`. Now a set of a `pop` sinks into its local's first get (a tee
-when read again), the call's set into its one get, when only `pop`s run before (`_stackSinks`);
-a bare `pop` stops nothing. Corpus -Oz 810,645 → **809,312** (-O3 −1,943); six unchanged.
-Found: the walk sank a multi-value call over an operand pushed before (hand-written stack code
-only). Tests: `simplify_locals_stack.test.ts`.
-
-**Re-ranked on the corpus after step 19 (2026-12-07), and a FLOOR found.** 23 passes that do
-nothing here (gsi, once-reduction, …) each scored exactly 848: upstream `wasm-opt` with ANY
-pass at `--optimize-level=2` also runs its StackIR optimizer before writing, and the control
-(a bare read-and-write) does not. So every corpus figure at -Oz's levels carries those 848, and
-the earlier corpus figures did too. (That ranking: archive.) **The floor is a target of its
-own: 848 that upstream's StackIR passes find in our output.**
-
-**Step 20 (2026-12-07): the call goes where its two values are read (SL1 widened).**
-`_pairSink`: `(local.set $l (call)) (local.set $f (pop))` and a later consumer reading
-`$f $l` become `(… (pop) (call) …)` when the call may pass what lies between. Reused locals
-(coalescing) count readers in a WINDOW, up to the next top-level set, where every get lies in
-one. Corpus -Oz → **809,018** (−294). 🔧 First committed at 808,945: direct-behaviour caught
-38_MathHyperbolic writing other memory (a `pop` sunk as a tee while a pair sink moved its call
-in the same round); now one sink per stretch per round (`fence`). Windows only for locals a
-stack value is set to (30,000 sets took 7.7 s). Open: `(block (pop) (local.set 0 (call))
-(local.get 0))` in a consumer.
-
-**Step 21 (2026-12-07): upstream 133's trivial-instruction inlining.** inlining-optimizing's
-2,240 led with four tiny `core_*Comparison` modules: `(f64.gt (local.get 0) (local.get 1))`
-called with constants. 133's `worthFullInlining` inlines at every level a body that is ONE
-non-construct instruction on `local.get 0, 1, …` in order; ported as is. Corpus -Oz →
-**807,938** (−1,080; -O3 unchanged), six -Oz → 138,057. Test: `inlining_trivial.test.ts`.
-
-**Tried and dropped (2026-12-07): inlining a call whose first arguments are `pop`s.** The other
-937 was one-caller functions called as `(call $f (pop) (local.get 1))` — a multi-value call's
-first value — which our inliner refuses (a `pop` cannot enter the wrapper block). Spilling the
-leading `pop`s to locals before the statement let them inline: the gap went 937 → 27, but corpus
--Oz only −73 (-O2 −137), -O3 +837, and a first cut wrote invalid -O3 modules (a `pop` standing
-for a later operand's multi-value node). **The bytes were never the inlining:**
-`inlining-optimizing` re-optimizes every function it inlined into, and on 22_ConstEnumFolding…
-that took 216 where our pipeline after our own inlining takes 9; single upstream passes then
-find ~100 of it (precompute-propagate 81). The lever is what runs after inlining, not inlining.
-
-**Step 22 (2026-12-08): five of upstream's RemoveUnusedBrs rules** (gap 1,850): `tablify`,
-`optimizeSwitch`'s end trims (RB1), `visitIf`'s `if`→`br_if`, and `if`→`select` over a
-condition with its own `pop`s (`_sealed`; it exposed a wrong `select`). Corpus -Oz →
-**807,654** (−284), six -Oz → 137,988. Test: `remove_unused_brs_tables.test.ts`.
-
-**Step 23 (2026-12-08): remove-unused-brs finished (RB1).** Most of the 1,591 left was 8
-bytes in dozens of modules: `(block $out (loop $in A (br_if $out c) B (br $in)))` → `(loop $in A
-(if !c (then B (br $in))))`, one rule in `_leadingBrIfToIf` (−910; upstream gets there in rounds).
-With it: `selectify` on effect-free arms and `if (if)` joined, below -Oz within a slice of
-upstream's `CostAnalyzer` (`_tooCostly`; a height limit lost six -O2 11 bytes); `(br $self v)`;
-a one-entry `br_table` as a `br_if`. Corpus -Oz → **806,577** (−1,077). Dropped: porting
-`optimizeLoop` (+267), a second round (six -O2 +70), splicing an unbranched first block (+49).
-Left: 200 (1_fib-rs 66). Test: `remove_unused_brs_tables.test.ts` (28).
-
+**Steps 17–23** (2026-12-07/08; corpus -Oz 810,790 → 806,577), with the corpus FLOOR (848, upstream's StackIR): archive.
 **Steps 24–34** (to 2026-12-09; corpus -Oz 806,577 → 800,091): moved to the archive.
 **35:** RUME drops a closed table nothing live names, its segments and functions: **799,941**; left 0.
 🔧 Not when that renumbers a segment an instruction names (the gate: spec `table_init.11`).
@@ -215,6 +139,7 @@ beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not L
 SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
 **45:** SimplifyLocals' equivalent locals. Upstream's read-write grows our stack code (−1,675 was −21).
 **46:** LocalCSE structural keys need ConstraintAnalysis's tee fact (else zig-debug +36).
+**47–51** (owner: faithful ports of "Not built"; upstream finds ~12 on our six). **47:** optimizeLoop's named body block: 0.
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);

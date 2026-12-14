@@ -1111,6 +1111,12 @@ function _leadingBrIfToIf(
  * An arm that cannot fall through takes nothing from what follows; the moved statements go where
  * only the other arm reaches. Not an `if` with a label something names (a branch to it would now
  * skip them) or with parameters, nor a body leaving values on the stack or holding a `pop`.
+ *
+ * Upstream's loop body is a block that may carry a name (open-work 31 step 47): a body that is one
+ * named block is read as that block's statements, and a `br_if` out of that block with statements
+ * after it, the block's only branch, becomes an `if` holding them, so the branch out flows out:
+ *
+ *     (block $b … (br_if $b c) B… (br $in))      →  (block $b … (if c (then (br $b)) (else B… (br $in))))
  */
 function _optimizeLoop(
   loop: Extract<Expression, { kind: typeof ExpressionKind.Loop }>,
@@ -1126,39 +1132,60 @@ function _optimizeLoopOnce(
   // Not a loop with a result: a `br` out left last may then flow away, and the loop would fall
   // through with no value (the gate: a lowered br_table trampoline, multivalue.test.ts).
   if (loop.label === '' || blockParamsOf(loop) !== undefined || loop.type !== None) return loop;
-  const body = loop.body.children;
+  const kids = loop.body.children;
+  const only = kids.length === 1 ? kids[0]! : undefined;
+  if (
+    only !== undefined && only.kind === ExpressionKind.Block && only.label !== '' &&
+    only.type === None && blockParamsOf(only) === undefined
+  ) {
+    const list = _loopStatements(loop.label, only.children, only.label);
+    return list === null ? loop : { ...loop, body: makeRegion([{ ...only, children: list }]) };
+  }
+  const list = _loopStatements(loop.label, kids, null);
+  return list === null ? loop : { ...loop, body: makeRegion(list) };
+}
+
+/**
+ * {@link _optimizeLoopOnce} on the statements of a loop's body: the new statements, or `null`.
+ * `block` is the label of the named block holding them, if they are one.
+ */
+function _loopStatements(
+  loopLabel: string,
+  body: readonly Expression[],
+  block: string | null,
+): Expression[] | null {
   const n = body.length;
-  if (n <= 1) return loop;
+  if (n <= 1) return null;
   const last = body[n - 1]!;
   if (
     last.kind !== ExpressionKind.Break || last.condition !== undefined ||
-    last.values.length !== 0 || labelName(last.target) !== loop.label
-  ) return loop;
-  if (body.some((c, i) => i < n - 1 && c.type !== None)) return loop;
+    last.values.length !== 0 || labelName(last.target) !== loopLabel
+  ) return null;
+  if (body.some((c, i) => i < n - 1 && c.type !== None)) return null;
   for (let i = n - 2; i >= 0; i--) {
     const c = body[i]!;
     if (c.kind === ExpressionKind.If) {
-      if (c.condition.type === Unreachable || blockParamsOf(c) !== undefined) return loop;
-      if (c.label !== '' && branchTargets(c.ifTrue).has(c.label)) return loop;
+      if (c.condition.type === Unreachable || blockParamsOf(c) !== undefined) return null;
+      if (c.label !== '' && branchTargets(c.ifTrue).has(c.label)) return null;
       if (c.label !== '' && c.ifFalse !== null && branchTargets(c.ifFalse).has(c.label)) {
-        return loop;
+        return null;
       }
       // An arm that is only `(br $l)` makes the `if` upstream's `br_if` before `optimizeLoop` sees
       // it, which it does not move code past (but to the loop's own block, which ours have not).
       const loneBr = (r: RegionExpr | null) =>
         r !== null && r.children.length === 1 && r.children[0]!.kind === ExpressionKind.Break &&
         r.children[0]!.condition === undefined && r.children[0]!.values.length === 0;
-      if (loneBr(c.ifTrue) || loneBr(c.ifFalse)) return loop;
+      if (loneBr(c.ifTrue) || loneBr(c.ifFalse)) return null;
       // Only an arm that LEAVES the loop by a branch: one that traps or returns gains nothing
       // from the move here (Zig's panic paths: +75 bytes on the six), as no branch out can then
       // flow out.
       const exits = (r: RegionExpr | null) => {
         const l = r?.children[r.children.length - 1];
         return l !== undefined && l.kind === ExpressionKind.Break && l.condition === undefined &&
-          labelName(l.target) !== loop.label;
+          labelName(l.target) !== loopLabel;
       };
       const moved = body.slice(i + 1);
-      if (moved.some((m) => deepEffects(m).pop)) return loop;
+      if (moved.some((m) => deepEffects(m).pop)) return null;
       const append = (arm: RegionExpr | null) => makeRegion([...(arm?.children ?? []), ...moved]);
       let made: IfExpr | null = null;
       if (c.ifTrue.type === Unreachable && exits(c.ifTrue)) {
@@ -1166,28 +1193,35 @@ function _optimizeLoopOnce(
       } else if (c.ifFalse !== null && c.ifFalse.type === Unreachable && exits(c.ifFalse)) {
         made = { ...c, ifTrue: append(c.ifTrue) };
       }
-      if (made === null) return loop;
-      return { ...loop, body: makeRegion([...body.slice(0, i), made]) };
+      if (made === null) return null;
+      return [...body.slice(0, i), made];
     }
     if (c.kind === ExpressionKind.Break) {
       if (
         i === n - 2 && c.condition !== undefined && c.values.length === 0 &&
-        c.target.kind === 'name' && labelName(c.target) !== loop.label
+        c.target.kind === 'name' && labelName(c.target) !== loopLabel
       ) {
-        return {
-          ...loop,
-          body: makeRegion([
-            ...body.slice(0, i),
-            makeBreak(loop.label, _negate(c.condition)),
-            makeBreak(labelName(c.target)),
-          ]),
-        };
+        return [
+          ...body.slice(0, i),
+          makeBreak(loopLabel, _negate(c.condition)),
+          makeBreak(labelName(c.target)),
+        ];
       }
-      return loop;
+      if (
+        block !== null && c.condition !== undefined && c.values.length === 0 &&
+        c.target.kind === 'name' && labelName(c.target) === block &&
+        !branchTargets(c.condition).has(block) &&
+        body.every((o, j) => j === i || !branchTargets(o).has(block))
+      ) {
+        const moved = body.slice(i + 1);
+        if (moved.some((m) => deepEffects(m).pop)) return null;
+        return [...body.slice(0, i), makeIf(c.condition, [makeBreak(block)], moved)];
+      }
+      return null;
     }
-    if (deepEffects(c).branches) return loop;
+    if (deepEffects(c).branches) return null;
   }
-  return loop;
+  return null;
 }
 
 /** A condition that holds when `c` does not: `c`'s operand when `c` is an `i32.eqz`. */

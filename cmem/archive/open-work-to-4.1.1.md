@@ -903,3 +903,34 @@ already runs `deno doc` with no installed Deno, and Deno cannot leave in any cas
 binaryang is on JSR — `deno publish` (type check and provenance) and the runtimes matrix's Deno
 leg (the README's Deno instructions) stay until the owner retires Deno as a consumer runtime or
 JSR offers a publish path without it.
+
+## Item 31, steps 9–16 (moved from open-work.md 2026-12-14)
+
+**State 2026-10-20, after step 15 — RELEASED in 1.13.0:** six 140,032 (+0.69% over
+upstream's 139,068; 140,028 before the Local2Stack fix, `065f8dd54`), corpus 811,099
+(+0.14%); -O2 2.1% BELOW upstream. Step 9: the control diff (step 8's "next")
+found upstream's WRITER dropping code after terminators that our DCE never visited (blocks in
+operands) or never judged dead (constructs that never reach their `end`); fixed in DCE. Step
+10: Vacuum moves a named block's head out (upstream merge-blocks; 161 → 16). Step 11:
+CodeFolding folds the tails before a block's branches (code-folding 285 → 0). Step 12:
+SimplifyLocals gives a block its result from sets (simplify-locals 268 → 87; its `if` form
+measured worse, not kept). Step 13: RemoveUnusedBrs drops branches that flow to their target
+(remove-unused-brs 310 → 224; the first gate caught an `unwind.wast` regression, fixed before
+merging). Step 14: RemoveUnusedBrs sends a block's branches to the parent it ends, and merges
+adjacent `br_if`s on `i32.or` (remove-unused-brs 224 → 125). Step 15 (resumed 2026-10-20,
+owner: "lets pickup where we left off", then "yes" to the plan): the new MergeLocals pass —
+ssa-nomerge's top shape was a reused local hiding a copy (merge-locals 72 → 2, ssa-nomerge
+325 → 249); `localGraph` on bitsets, so -Oz time is unchanged; the first gate caught a
+wrong-output defect (a tee copy removed), fixed before merging. Step 8's own six figure
+(141,857) does not reproduce: 141,905 (optimizer.md 🔧). **Next: the ranked passes** (scratch
+`gap/passrank17.log`): ssa-nomerge 249, simplify-locals-nostructure 142, remove-unused-brs
+125, simplify-locals 119. A new session copies
+the scratch scripts first (cmem/local/environment.md, "Optimizer measurement scripts"; add
+`six-run.ts`, `commit-bisect.ts`, `timeit.ts`'s `LEVEL=`) and re-derives the six / corpus
+baseline before quoting it. **Every step now also runs** `real_compiler_behaviour.test.ts`
+(in `bun run test`): a step that only measures the six never runs them.
+**State 2026-10-22, after step 16 (RELEASED in 1.15.0):** owner, "proceed with item 31";
+the targets are now **output size and output run speed** ("The goal is smaller file and
+faster run"; optimizer time is not one). Step 16, the new SSANoMerge: six 139,857 (+0.57%),
+corpus 811,071 (+0.13%), run speed unchanged (scratch `gap/speed.ts`, V8 and
+JavaScriptCore). 
