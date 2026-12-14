@@ -57,6 +57,7 @@ import {
   makeI32Const,
   makeIf,
   makeLocalGet,
+  makeLocalSet,
   makeLocalTee,
   makeNop,
   makeRegion,
@@ -69,7 +70,7 @@ import {
   UnaryOp,
 } from '../ir/expressions.ts';
 import type { WasmModule } from '../ir/module.ts';
-import { requireIndex, varIndex, varName } from '../ir/ir.ts';
+import { type BlockResult, requireIndex, type ValueType, varIndex, varName } from '../ir/ir.ts';
 import { None, Unreachable, ValType } from '../ir/types.ts';
 import { slots } from '../ir/derive-types.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
@@ -113,7 +114,7 @@ export class RemoveUnusedBrsPass implements Pass {
               (e) => _removeUnusedBrsNode(e, merge, labels, options.shrinkLevel, newLocal),
             ),
           );
-          out = _dropFlowingBrs(body, _NONE) as RegionExpr;
+          out = _dropFlowingBrs(_setIfs(body), _NONE) as RegionExpr;
           if (!_again) break;
         }
         if (nestingDepth(out, MAX_NESTING_DEPTH) <= MAX_NESTING_DEPTH) {
@@ -1343,4 +1344,125 @@ function _optimizeBlock(
   }
 
   return block;
+}
+
+// ---------------------------------------------------------------------------
+// optimizeSetIf (open-work 31 step 52): upstream's `optimizeSetIfWithBrArm` and
+// `optimizeSetIfWithCopyArm`, which complete SimplifyLocals' `if` results.
+// ---------------------------------------------------------------------------
+
+type SetOrTee = Extract<
+  Expression,
+  { kind: typeof ExpressionKind.LocalSet | typeof ExpressionKind.LocalTee }
+>;
+
+/** Every set and tee of an `if` with a `br` arm or a copy arm, rewritten. */
+function _setIfs(body: Expression): Expression {
+  return mapExpression(body, (e) => {
+    if (e.kind === ExpressionKind.LocalTee) {
+      const r = _setIf(e);
+      if (r === undefined) return e;
+      _again = true;
+      return makeBlock(r, null, typeOf(e) as BlockResult);
+    }
+    if (e.kind !== ExpressionKind.Block && e.kind !== ExpressionKind.Region) return e;
+    let out: Expression[] | undefined;
+    e.children.forEach((s, i) => {
+      const r = s.kind === ExpressionKind.LocalSet ? _setIf(s) : undefined;
+      if (r === undefined) {
+        out?.push(s);
+        return;
+      }
+      out ??= e.children.slice(0, i);
+      for (const x of r) out.push(x);
+      _again = true;
+    });
+    return out === undefined ? e : { ...e, children: out } as Expression;
+  });
+}
+
+/** An arm as one value: its last child, after children that push nothing. */
+function _armValue(
+  region: { children: Expression[] },
+): { prefix: Expression[]; value: Expression } | undefined {
+  const c = region.children;
+  if (c.length === 0) return undefined;
+  const prefix = c.slice(0, -1);
+  if (prefix.some((x) => typeOf(x) !== None)) return undefined;
+  return { prefix, value: c[c.length - 1]! };
+}
+
+/** An arm that is a `br` and nothing else: no value, no condition (upstream's `isSimple`). */
+function _simpleBr(region: { children: Expression[] }): BreakExpr | undefined {
+  const only = region.children.length === 1 ? region.children[0]! : undefined;
+  return only?.kind === ExpressionKind.Break && only.condition == null &&
+      only.values.length === 0
+    ? only
+    : undefined;
+}
+
+/**
+ * A set (or tee) of an `if` with a `br` arm, or with an arm reading the local back, as the
+ * statements it becomes — a tee's last one its value:
+ *
+ *     (local.set $x (if c (then (br $l)) (else R)))         →  (br_if $l c) (local.set $x R)
+ *     (local.set $x (if c (then R) (else (local.get $x))))  →  (if c (then (local.set $x R)))
+ *     (local.tee $x (if c (then R) (else (local.get $x))))  →  (if c (then (local.set $x R))) (local.get $x)
+ *
+ * A `br` or a copy in the `then` arm flips the condition with an `eqz`. Each result's set is
+ * tried again.
+ */
+function _setIf(s: SetOrTee): Expression[] | undefined {
+  const iff = s.value;
+  if (
+    iff.kind !== ExpressionKind.If || iff.ifFalse === null || iff.type === None ||
+    typeOf(iff.condition) === Unreachable ||
+    blockParamsOf(iff) !== undefined || branchTargets(iff.ifTrue).has(iff.label) ||
+    branchTargets(iff.ifFalse).has(iff.label)
+  ) return undefined;
+  const again = (value: Expression): Expression[] => {
+    const set = { ...s, value } as SetOrTee;
+    return _setIf(set) ?? [set];
+  };
+  // WithBrArm.
+  for (
+    const [one, two, flip] of [[iff.ifTrue, iff.ifFalse, false], [
+      iff.ifFalse,
+      iff.ifTrue,
+      true,
+    ]] as const
+  ) {
+    const br = _simpleBr(one);
+    if (br === undefined || typeOf(two) === Unreachable) continue;
+    const v = _armValue(two);
+    if (v === undefined) continue;
+    const cond = flip ? makeUnary(UnaryOp.EqzI32, iff.condition) : iff.condition;
+    return [makeBreak(labelName(br.target), cond), ...v.prefix, ...again(v.value)];
+  }
+  // WithCopyArm.
+  const x = requireIndex(s.var, 'local index');
+  const copy = (r: { children: Expression[] }) => {
+    const only = r.children.length === 1 ? r.children[0]! : undefined;
+    return only?.kind === ExpressionKind.LocalGet && requireIndex(only.var, 'local index') === x;
+  };
+  let cond = iff.condition;
+  let arm = iff.ifTrue;
+  if (copy(iff.ifTrue)) {
+    cond = makeUnary(UnaryOp.EqzI32, cond);
+    arm = iff.ifFalse;
+  } else if (!copy(iff.ifFalse)) return undefined;
+  const v = _armValue(arm);
+  if (v === undefined) return undefined;
+  const set = makeLocalSet(s.var, v.value);
+  const inner = _setIf(set) ?? [set];
+  const one = {
+    ...iff,
+    type: None,
+    condition: cond,
+    ifTrue: { ...arm, type: None, children: [...v.prefix, ...inner] },
+    ifFalse: null,
+  } as Expression;
+  return s.kind === ExpressionKind.LocalTee
+    ? [one, makeLocalGet(s.var, typeOf(s) as ValueType)]
+    : [one];
 }

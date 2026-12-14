@@ -161,8 +161,11 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     we have a faithful port"). **47:** loop flip (0 bytes). **48:** CodeFolding's
     return_call tails, try item by item (corpus −2). **49:** MemoryPacking's
     segment splitting, our trap rules (MP1; 0 bytes). **50:** SimplifyGlobals (corpus −220).
-    **51:** merge-blocks' rest (six -Oz −24, corpus −135). **Next:** with the owner, re-evaluate
-    the other candidates (in-place vs read-back, -O4 > -O3, ssa-nomerge, rse).
+    **51:** merge-blocks' rest (six -Oz −24, corpus −135). **Re-evaluated 12-14** (after 51): in place
+    +18 six / +3 corpus (was 32 / 111); -O4 > -O3 six +288, corpus +4,931 (upstream's -O4 −57);
+    ssa-nomerge 43; rse 30. **52** (owner: -O4 first): SimplifyLocals' if forms (one-armed too,
+    owner: faithful, all levels) + RUB optimizeSetIf: corpus -O4 −2,787, six -Oz −11, corpus -Oz +3.
+    **Next:** -O4's rest (Flatten's locals stop zig-debug's panic folds), with the owner.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

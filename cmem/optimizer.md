@@ -146,6 +146,10 @@ function passes on a view module (unchanged functions cloned); a ref.func moved 
 **51:** MergeBlocks' rest (later operands past what may change places; block in a list; dropped block
 losing its br values; throw): six -Oz −24, -O2 −46, corpus −135. A labelled block's head moves only
 if it pushes nothing: a stack value stays for the branch to discard (spec `unwind.wast`).
+**52:** -O4 (six +288, corpus +4,931 over -O3) is Flatten's output not rebuilt: SimplifyLocals' `if`
+forms (step 12 measured +1,106 without) + RUB `optimizeSetIf` (br arm, copy arm): six -Oz −11, -O2 −11,
+corpus -Oz +3 (the one-armed form; owner: faithful), corpus -O4 799,292 (−2,787). Left at -O4:
+Flatten's extra locals stop CodeFolding's panic tails (zig-debug #39: `if … call $6 … unreachable`).
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);

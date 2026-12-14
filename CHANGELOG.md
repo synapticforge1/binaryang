@@ -4,6 +4,13 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--simplify-locals` gives an `if` a result, and `--remove-unused-brs`
+  simplifies a set of one, as upstream's do:** an `if` whose arms end by setting one local is
+  set once, with the values as its results; one without an `else` gets an `else` that reads
+  the local back; and a set of an `if` with a `br` arm becomes a `br_if` and a set, one with
+  an arm that reads the local back an `if` without an `else`. `-O4` output on the corpus is
+  2,787 bytes smaller (it was 4,931 above `-O3`, now 1,710); `-Oz` on the six benchmark
+  modules −11 bytes, on the corpus +3.
 - **Output change. `--merge-blocks` does the rest of what upstream's does:** a block at a later
   operand gives its leading children to the list when they may run before the operands evaluated
   before it; a block in a list merges into it (a labelled one up to its first branch to it); a

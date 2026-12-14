@@ -29,7 +29,9 @@
  *
  * A block whose every way out sets one local gets that value as its RESULT,
  * set once ({@link _structureRound}, upstream's `optimizeBlockReturn`; open-work
- * 31). Upstream's `if` form is not done: measured, it cost bytes here.
+ * 31), and so does an `if` ({@link _ifRound}, upstream's `optimizeIfElseReturn`
+ * and `optimizeIfReturn`; open-work 31 step 52, which RemoveUnusedBrs'
+ * `optimizeSetIf` completes).
  *
  * @license MIT
  */
@@ -48,6 +50,7 @@ import {
   makeLocalSet,
   makeLocalTee,
   makeNop,
+  makeRegion,
   neverFallsThrough,
   typeOf,
 } from '../ir/expressions.ts';
@@ -55,7 +58,13 @@ import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { expressionHeight, MAX_NESTING_DEPTH } from '../ir/nesting.ts';
-import { mapChildrenShallow, visitChildren, walkExpression } from '../ir/walk.ts';
+import {
+  branchTargets,
+  mapChildrenShallow,
+  mapExpression,
+  visitChildren,
+  walkExpression,
+} from '../ir/walk.ts';
 import { requireIndex, type ValueType, varIndex } from '../ir/ir.ts';
 import { slots } from '../ir/derive-types.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
@@ -88,7 +97,7 @@ export class SimplifyLocalsPass implements Pass {
       for (let round = 0; round < MAX_ROUNDS; round++) {
         if (
           !_sinkRound(fn, this.allowTee) && !(this.allowStructure && _structureRound(fn)) &&
-          !_equivalentRound(fn)
+          !(this.allowStructure && _ifRound(fn)) && !_equivalentRound(fn)
         ) break;
       }
     }
@@ -1293,4 +1302,112 @@ function childrenOf(e: Expression, mapped = false): Expression[] {
     });
   } else visitChildren(e, (c) => kids.push(c));
   return kids;
+}
+
+/**
+ * Sets of one local ending an `if`'s arms become the `if`'s RESULT, set once (open-work 31 step
+ * 52, upstream's `optimizeIfElseReturn`):
+ *
+ *     (if c (then …(local.set $x a)) (else …(local.set $x b)))  →  (local.set $x (if c (then … a) (else … b)))
+ *
+ * An arm that never falls through gives nothing and needs nothing: the other's set alone moves.
+ * An `if` without an `else` gets one that reads the local (`optimizeIfReturn`, which upstream calls
+ * speculative: RemoveUnusedBrs' `optimizeSetIf` undoes it when nothing comes of it), only for a
+ * local a read before any write may hold (a defaultable type).
+ *
+ * A set need not end its arm: one whose value may move to the end does, past statements that push
+ * nothing, neither read nor write the local, and may change places with it (upstream's sinkables).
+ * Of several, the lowest local index, as upstream's ordered map gives.
+ */
+function _ifRound(fn: WasmFunction): boolean {
+  let changed = false;
+  fn.body = mapExpression(fn.body, (e) => {
+    if (e.kind !== ExpressionKind.If || e.type !== None || blockParamsOf(e) !== undefined) return e;
+    if (
+      typeOf(e.condition) === Unreachable || branchTargets(e.ifTrue).has(e.label) ||
+      (e.ifFalse !== null && branchTargets(e.ifFalse).has(e.label))
+    ) return e;
+    const t = e.ifTrue.children;
+    const f = e.ifFalse?.children;
+    const inT = _armSinkables(t);
+    let i: number | undefined;
+    if (f === undefined) {
+      if (_ends(t)) return e;
+      i = _lowest(inT.keys());
+      const type = i === undefined ? undefined : fn.locals[i]?.type;
+      if (type === undefined || !_defaultable(type)) return e;
+    } else {
+      const inF = _armSinkables(f);
+      if (_ends(t)) i = _ends(f) ? undefined : _lowest(inF.keys());
+      else if (_ends(f)) i = _lowest(inT.keys());
+      else i = _lowest([...inT.keys()].filter((k) => inF.has(k)));
+    }
+    const type = i === undefined ? undefined : fn.locals[i]?.type as ValueType | undefined;
+    if (i === undefined || type === undefined) return e;
+    type Arm = typeof e.ifTrue;
+    const arm = (list: readonly Expression[], region: Arm, at: number | undefined): Arm => {
+      if (at === undefined) return region;
+      const set = list[at] as LocalSetExpr;
+      return {
+        ...region,
+        type,
+        children: [...list.slice(0, at), ...list.slice(at + 1), set.value],
+      };
+    };
+    const atT = _ends(t) ? undefined : inT.get(i);
+    const atF = f === undefined || _ends(f) ? undefined : _armSinkables(f).get(i);
+    const target = ((atT !== undefined ? t[atT] : f![atF!]) as LocalSetExpr).var;
+    changed = true;
+    return makeLocalSet(target, {
+      ...e,
+      type,
+      ifTrue: arm(t, e.ifTrue, atT),
+      ifFalse: f === undefined
+        ? makeRegion([makeLocalGet(target, type)], type)
+        : arm(f, e.ifFalse!, atF),
+    } as Expression);
+  });
+  return changed;
+}
+
+/** An arm that never falls through: it gives the `if` no value and needs none. */
+function _ends(list: readonly Expression[]): boolean {
+  const last = list[list.length - 1];
+  return last !== undefined && (neverFallsThrough(last) || typeOf(last) === Unreachable);
+}
+
+/** The lowest of some local indices. */
+function _lowest(indices: Iterable<number>): number | undefined {
+  let low: number | undefined;
+  for (const i of indices) if (low === undefined || i < low) low = i;
+  return low;
+}
+
+/** A local a read before any write may hold: not a non-nullable reference. */
+function _defaultable(t: ValueType): boolean {
+  return typeof t !== 'object' || (t as { nullable?: boolean }).nullable === true;
+}
+
+/**
+ * The sets in an arm's list whose value may move to its end, by local: each statement after the
+ * set pushes nothing, neither reads nor writes the local, and may change places with it.
+ */
+function _armSinkables(list: readonly Expression[]): Map<number, number> {
+  const out = new Map<number, number>();
+  for (let at = list.length - 1; at >= 0; at--) {
+    const i = _setIndex(list[at]);
+    if (i === undefined || out.has(i)) continue;
+    const set = list[at] as LocalSetExpr;
+    const effects = deepEffects(set);
+    if (effects.pop || effects.unknown || _leavesValues(set.value)) continue;
+    let ok = true;
+    for (let k = at + 1; k < list.length && ok; k++) {
+      const s = list[k]!;
+      const by = deepEffects(s);
+      ok = typeOf(s) === None && !by.localsRead.has(i) && !by.localsWritten.has(i) &&
+        !by.pop && !invalidates(effects, by);
+    }
+    if (ok) out.set(i, at);
+  }
+  return out;
 }

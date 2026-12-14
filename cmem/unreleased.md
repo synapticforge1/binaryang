@@ -169,6 +169,8 @@
   at -O1 and up after the shrink Vacuum; corpus -Oz −220, six 0 (`simplify_globals.test.ts`).
 - **Behaviour, output change (step 51):** MergeBlocks' rest, as upstream's; six -Oz −24, -O2 −46,
   corpus −135 (`merge_blocks_upstream_rest.test.ts`).
+- **Behaviour, output change (step 52):** SimplifyLocals' `if` results (both forms) and RUB's
+  `optimizeSetIf`; six -Oz −11, corpus -Oz +3, corpus -O4 −2,787 (`simplify_locals_if_return.test.ts`).
 - **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
   at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
   feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only
