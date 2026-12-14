@@ -12,6 +12,12 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   repeated `(i32.load offset=N (local.get $sp))`, through a local, as `-O2` already did. Upstream
   binaryen's `-Os` / `-Oz` do not (a deliberate difference): the six benchmark modules' `-Oz` is
   320 bytes smaller, the corpus 145, with run speed unchanged.
+- **Output change. `--memory-packing` packs modules with passive segments or instructions
+  that name a segment, as upstream's does:** a passive segment nothing copies from goes, and a
+  passive segment is split around long runs of zeros, its `memory.init`s becoming copies of the
+  pieces and `memory.fill`s of the zeros. Unlike upstream's, every trap stays as it was: a
+  `memory.init` that may trap, and its segment, are left as they are. No change in size on the six
+  benchmark modules or the corpus, which hold no passive segment.
 - **Output change. `--code-folding` folds what several places end with before the same
   `return_call`, as before a `return`, and a `try` no longer stops it outright:** as upstream's,
   only a tail item that may throw (a call, `throw`, `throw_ref` or `rethrow`) stays inside a

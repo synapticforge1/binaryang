@@ -159,7 +159,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     six -Oz 136,304 (−0.761%). **46:** LocalCSE keys + tee fact (in place: corpus −108, six −6).
     **Owner 12-14:** port optimizer.md's "Not built" faithfully, steps 47–51 ("we won't know until
     we have a faithful port"). **47:** loop flip (0 bytes). **48:** CodeFolding's
-    return_call tails, try item by item (corpus −2). **Next:** MemoryPacking passive.
+    return_call tails, try item by item (corpus −2). **49:** MemoryPacking's
+    segment splitting, our trap rules (MP1; 0 bytes). **Next:** SimplifyGlobals.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

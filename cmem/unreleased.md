@@ -162,6 +162,9 @@
   (`remove_unused_brs_loop_block.test.ts`).
 - **Behaviour, output change (step 48):** CodeFolding folds `return_call` tails, and a `try` stops only
   what may throw (upstream's `canMove`); corpus −2 (`code_folding_upstream_rest.test.ts`).
+- **Behaviour, output change (step 49):** MemoryPacking splits segments as upstream does where the
+  image packing refuses (passive segments, segment instructions), keeping every trap (MP1); 0 bytes
+  (`memory_packing_segments.test.ts`).
 - **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
   at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
   feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only

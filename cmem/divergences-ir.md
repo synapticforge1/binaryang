@@ -227,3 +227,17 @@ Last verified 2026-12-08. The register, its classes and the checklist are in [di
   - status / authority: open-work 31 step 25, 2026-12-08: the shape inlining leaves; the
     inlining-optimizing gap 866 → 486, the rest the `pop`-argument inlining dropped in step 21.
     `precompute_through_writes.test.ts`
+
+- **id:** MP1
+  - vs: binaryen
+  - what differs: MemoryPacking's segment splitting keeps every trap as it was. Upstream rewrites
+    a `memory.init` that must trap, or of an active segment, as a check and `unreachable` (the
+    trap's kind changes from out of bounds), and splits a `memory.init` with any destination, so
+    one running off the end writes its first pieces before it traps. Ours leaves such a
+    `memory.init` and its segment as they are, splits a passive segment only when each
+    `memory.init` of it has constant operands copying in bounds of the segment and the memory's
+    initial size, and checks a dropped segment before a leading `memory.fill` with a load that
+    traps out of bounds. The image packing (all segments active) runs first, as before
+  - class: DESIGN
+  - status / authority: open-work 31 step 49, 2026-12-14, owner: "port with our rules. we want
+    to see the trap". `memory_packing_segments.test.ts`
