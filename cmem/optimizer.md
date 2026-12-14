@@ -143,6 +143,8 @@ SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
 **48:** CodeFolding: return_call tails; a try refuses item by item (upstream's canMove): corpus −2. Not
 ported: a `return` not last in its list (upstream's "pointer" tail). MemoryPacking: no passive segment in the corpus.
 **49:** MemoryPacking: upstream's splitting where the image packing refuses, keeping traps (MP1): 0.
+**50:** SimplifyGlobals(+Optimizing) after the shrink Vacuum: corpus −220, six 0. Reoptimize runs the
+function passes on a view module (unchanged functions cloned); a ref.func moved into code gets `elem declare`.
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);

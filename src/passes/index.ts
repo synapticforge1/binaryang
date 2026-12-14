@@ -88,3 +88,4 @@ import './directize.ts';
 import './merge-blocks.ts';
 import './reorder-locals.ts';
 import './memory-packing.ts';
+import './simplify-globals.ts';

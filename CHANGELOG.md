@@ -4,6 +4,15 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. New passes `--simplify-globals` and `--simplify-globals-optimizing`, as
+  upstream's, and every `-O` level runs one near its end:** a global nothing reads loses its
+  writes, an immutable or never-written global's constant value replaces its reads, a global
+  written once with a constant at the start is folded into its initializer, and a global that only
+  copies an imported one reads the import instead. The optimizing form (at `-O2` and up, `-Os`,
+  `-Oz`) reoptimizes each function it changed. `-Oz` output on the corpus is 220 bytes smaller;
+  the six benchmark modules are unchanged.
+- **Added: `PassRunner.addDefaultFunctionOptimizationPasses()`**, as upstream's: the function
+  passes of the runner's levels, which the optimizing passes re-run on what they changed.
 - **Output change. `--vacuum` (and every `-O` level, which runs it) turns a dropped
   `local.tee` into a `local.set`**, as upstream's Vacuum does: one byte less each, and the
   passes after it see a plain set. `-Oz` output is smaller on real compiler output (the six

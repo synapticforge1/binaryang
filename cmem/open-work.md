@@ -160,7 +160,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     **Owner 12-14:** port optimizer.md's "Not built" faithfully, steps 47–51 ("we won't know until
     we have a faithful port"). **47:** loop flip (0 bytes). **48:** CodeFolding's
     return_call tails, try item by item (corpus −2). **49:** MemoryPacking's
-    segment splitting, our trap rules (MP1; 0 bytes). **Next:** SimplifyGlobals.
+    segment splitting, our trap rules (MP1; 0 bytes). **50:** SimplifyGlobals (corpus −220).
+    **Next:** merge-blocks' rest.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

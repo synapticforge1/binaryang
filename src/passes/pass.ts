@@ -379,15 +379,21 @@ export class PassRunner {
     // Levels of their own: upstream's `wasm-opt -O3 --vacuum -Oz` runs each level's pipeline at
     // that level (`optimization-options.h`), whatever the runner's levels are.
     const opts = levels === undefined ? this._options : { ...this._options, ...levels };
-    const passes = getDefaultOptimizationPasses(opts);
-    for (const name of passes) {
-      const pass = createPass(name);
+    for (const pass of _defaultPasses(getDefaultOptimizationPasses(opts))) {
       if (levels !== undefined) this._levels.set(pass, opts);
-      // -O4's Flatten leaves a function it cannot flatten unflattened (`flatten.ts`), where
-      // upstream's crashes. Set by property: importing FlattenPass here would be an import cycle.
-      if (name === 'Flatten') (pass as { skipUnsupported?: boolean }).skipUnsupported = true;
       this._queue.push(pass);
     }
+    return this;
+  }
+
+  /**
+   * Adds the function passes of the runner's levels, in order (upstream
+   * `addDefaultFunctionOptimizationPasses`): what an "optimizing" pass re-runs on what it changed.
+   *
+   * @returns `this` for chaining.
+   */
+  addDefaultFunctionOptimizationPasses(): this {
+    for (const pass of _defaultPasses(functionPasses(this._options))) this._queue.push(pass);
     return this;
   }
 
@@ -525,6 +531,20 @@ export class PassRunner {
  *
  * @internal
  */
+/**
+ * A default pipeline's passes, created. -O4's Flatten leaves a function it cannot flatten
+ * unflattened (`flatten.ts`), where upstream's crashes; set by property, as importing FlattenPass
+ * here would be an import cycle. 🔧 SimplifyGlobalsOptimizing's re-run added its passes by name,
+ * so its Flatten refused `br_on` at -O4 (step 50's gate, custom-descriptors).
+ */
+function _defaultPasses(names: readonly string[]): Pass[] {
+  return names.map((name) => {
+    const pass = createPass(name);
+    if (name === 'Flatten') (pass as { skipUnsupported?: boolean }).skipUnsupported = true;
+    return pass;
+  });
+}
+
 /** The function passes of `-O2` and above, in order. */
 const functionPasses = (opts: PassOptions): string[] => [
   // Each value of a reused local in its own local, first, as upstream places
@@ -651,6 +671,15 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   }
   if (opts.shrinkLevel >= 1) {
     passes.push('Vacuum');
+  }
+  // Upstream's post passes, after merge-similar-functions (open-work 31 step 50): the optimizing
+  // form from -O2 or -Oz, the plain one below.
+  if (opts.optimizeLevel >= 1) {
+    passes.push(
+      opts.optimizeLevel >= 2 || opts.shrinkLevel >= 2
+        ? 'SimplifyGlobalsOptimizing'
+        : 'SimplifyGlobals',
+    );
   }
   // And last, where upstream's post passes place it, at every level.
   if (opts.optimizeLevel >= 1) passes.push('Directize');
