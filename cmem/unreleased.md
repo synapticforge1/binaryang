@@ -171,6 +171,9 @@
   corpus −135 (`merge_blocks_upstream_rest.test.ts`).
 - **Behaviour, output change (step 52):** SimplifyLocals' `if` results (both forms) and RUB's
   `optimizeSetIf`; six -Oz −11, corpus -Oz +3, corpus -O4 −2,787 (`simplify_locals_if_return.test.ts`).
+- **Behaviour, output change (step 53):** SimplifyLocals sinks values holding control flow, as
+  upstream's; new pass SimplifyLocalsNoStructure (not scheduled); six -Oz −93, -O2 −121, corpus
+  -Oz −1,509 (`simplify_locals_structured_values.test.ts`).
 - **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
   at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
   feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only

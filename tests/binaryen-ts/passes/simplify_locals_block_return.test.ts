@@ -64,7 +64,9 @@ const SWITCH = (caseThree: string) =>
 describe('a block whose every way out sets one local', () => {
   it('gets the value as its result, set once', async () => {
     const { before, after, text } = simplify(SWITCH(''));
-    expect(count(text, 'local.set')).toBe(2); // the block's one set, and the default's `-1`
+    // The default's `-1`; the block's own set then sinks into its read, a value with control flow
+    // (step 53, as upstream's canSink).
+    expect(count(text, 'local.set')).toBe(1);
     expect(text).toContain('block (result i32)');
     await same(before, after, [0, 1, 2, 3]);
   });
@@ -76,7 +78,7 @@ describe('a block whose every way out sets one local', () => {
           (if (local.get $v) (then (local.set $r (i32.const 5)) (br $exit)))
           (local.set $r (i32.const 7)))
         (local.get $r)))`);
-    expect(count(text, 'local.set')).toBe(1);
+    expect(count(text, 'local.set')).toBe(0);
     await same(before, after, [0, 1]);
   });
 

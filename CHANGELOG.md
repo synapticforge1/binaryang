@@ -4,6 +4,12 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--simplify-locals` moves a value that holds control flow, as upstream's
+  does:** a `local.set` whose value is a block, a loop or an `if`, or holds a branch, now sinks
+  into the `local.get` that reads it, where nothing between them stops it. `-Oz` output is
+  smaller on real compiler output (the six benchmark modules −93 bytes, `-O2` −121; the corpus
+  −1,509). **Added: `--simplify-locals-nostructure`**, upstream's variant that sinks but gives
+  no block or `if` a result (not run by any `-O` level).
 - **Output change. `--simplify-locals` gives an `if` a result, and `--remove-unused-brs`
   simplifies a set of one, as upstream's do:** an `if` whose arms end by setting one local is
   set once, with the values as its results; one without an `else` gets an `else` that reads

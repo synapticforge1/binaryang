@@ -168,11 +168,14 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     **-O4's rest (12-14):** upstream's own -O4 is above its -O3 on the corpus too (+1,451; ours
     +1,710; ours 12,082 below upstream's -O4); six: ours +256, upstream −57 (ours +69 over its
     -O4). zig-debug's rest is CoalesceLocals' choice of locals: Flatten's shape gives three panic
-    calls different locals, so CodeFolding cannot fold them (no rule missing). **Next:** simplify-locals-nostructure (owner 12-14; -O4 stops here).
+    calls different locals, so CodeFolding cannot fold them (no rule missing). **53** (owner: nostructure next): its 82 was
+    our sink refusing a value with control flow (upstream's canSink does not): six -Oz −93, -O2
+    −121, corpus −1,509; nostructure 82 → 16. Pass registered, NOT scheduled (upstream's slot: six
+    -Oz +11, -O2 +77). **Next:** owner.
 
 61. ⏸ **A wider corpus from `ProgrammingLanguageExamples` (owner, 2026-12-14: "when we have
     upstreams full pass port in place").** Build new wasm files from the examples in the sibling
-    folder `D:\Programs\synapticforge1\ProgrammingLanguageExamples` and check the optimizer on
+    folder `../ProgrammingLanguageExamples` and check the optimizer on
     them, beside the six and the corpus. Waits on two things: the full upstream pass port, and the
     owner readying the examples ("not ready yet").
 

@@ -150,6 +150,9 @@ if it pushes nothing: a stack value stays for the branch to discard (spec `unwin
 forms (step 12 measured +1,106 without) + RUB `optimizeSetIf` (br arm, copy arm): six -Oz −11, -O2 −11,
 corpus -Oz +3 (the one-armed form; owner: faithful), corpus -O4 799,292 (−2,787). Left at -O4:
 Flatten's extra locals stop CodeFolding's panic tails (zig-debug #39: `if … call $6 … unreachable`).
+**53:** a set whose value holds control flow sinks (upstream's `canSink`; ours refused blocks, loops and
+branches): six -Oz −93, -O2 −121, corpus −1,509. A set inside a sunk value passes its grown height out
+(nesting limit). SimplifyLocalsNoStructure registered; at upstream's slot +11 six -Oz, so not scheduled.
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);

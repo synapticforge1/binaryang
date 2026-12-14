@@ -121,6 +121,20 @@ export class SimplifyLocalsNoTeeNoStructurePass extends SimplifyLocalsPass {
 
 registerPass(SimplifyLocalsNoTeeNoStructurePass);
 
+/**
+ * SimplifyLocals with no block or `if` results: sinks (tees allowed) only. Upstream's
+ * `simplify-locals-nostructure`, which every -O level runs before CoalesceLocals (open-work 31
+ * step 53).
+ */
+export class SimplifyLocalsNoStructurePass extends SimplifyLocalsPass {
+  override readonly name: string = 'SimplifyLocalsNoStructure';
+  override readonly description: string =
+    'SimplifyLocals with no block or if results: a set sinks into its reads, as a tee if several.';
+  protected override readonly allowStructure: boolean = false;
+}
+
+registerPass(SimplifyLocalsNoStructurePass);
+
 /** Whether `e` is nothing but reads and writes of locals. */
 function _onlyLocals(e: Effects): boolean {
   return !(e.globalsRead.size > 0 || e.globalsWritten.size > 0 || e.readsMemory || e.writesMemory ||
@@ -230,7 +244,7 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     level++;
     if (e.kind === ExpressionKind.LocalSet) open.push({ base: level + 1, height: 0 });
     yield* nodeSteps(e);
-    if (e.kind === ExpressionKind.LocalSet) open.pop();
+    if (e.kind === ExpressionKind.LocalSet) _closeValue(open);
     level--;
   };
   const nodeSteps = function* (e: Expression): Generator<Expression, void, void> {
@@ -333,7 +347,7 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
       // A value that leaves values under its own (a multi-value call) moves only by the stack's
       // rules: {@link _stackSinks}.
       if (
-        !effects.branches && !effects.unknown && !effects.pop && !_hasStructure(e.value) &&
+        !effects.unknown && !effects.pop &&
         !_leavesValues(e.value)
       ) {
         const height = Math.max(expressionHeight(e.value), open[open.length - 1]!.height);
@@ -370,7 +384,7 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     level++;
     if (e.kind === ExpressionKind.LocalSet) open.push({ base: level + 1, height: 0 });
     nodeRecursive(e);
-    if (e.kind === ExpressionKind.LocalSet) open.pop();
+    if (e.kind === ExpressionKind.LocalSet) _closeValue(open);
     level--;
   };
   // </recursive-twin simplify-visit>
@@ -475,7 +489,7 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
       // A value that leaves values under its own (a multi-value call) moves only by the stack's
       // rules: {@link _stackSinks}.
       if (
-        !effects.branches && !effects.unknown && !effects.pop && !_hasStructure(e.value) &&
+        !effects.unknown && !effects.pop &&
         !_leavesValues(e.value)
       ) {
         const height = Math.max(expressionHeight(e.value), open[open.length - 1]!.height);
@@ -1410,4 +1424,16 @@ function _armSinkables(list: readonly Expression[]): Map<number, number> {
     if (ok) out.set(i, at);
   }
   return out;
+}
+
+/**
+ * Closes the innermost set's value: its grown height reaches the set whose value holds it (a set
+ * inside a block that is itself a value — open-work 31 step 53, values with control flow sink).
+ */
+function _closeValue(open: OpenValue[]): void {
+  const inner = open.pop()!;
+  const outer = open[open.length - 1];
+  if (outer !== undefined && inner.height > 0) {
+    outer.height = Math.max(outer.height, inner.base - outer.base + inner.height);
+  }
 }
