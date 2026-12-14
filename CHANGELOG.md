@@ -4,12 +4,20 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `-O2` and above run `--simplify-locals-nostructure` where upstream does,**
+  before the locals are coalesced, in every round of function passes: the six benchmark modules'
+  `-Oz` output −13 bytes, the corpus −516; `-O2` +77 on the six. Run speed unchanged.
+- **Fixed: `-O4` could run an operand of a `br_table` that carries a value twice.**
+  `--flatten` gave every target of such a `br_table` the same value object, and a later pass
+  that rewrote it rewrote it for every target. With `--simplify-locals-nostructure` in the
+  pipeline, the spec testsuite's `left-to-right` `br_table` called its left operand twice at
+  `-O4`. Each target now gets its own copy, as upstream's `--flatten` does.
 - **Output change. `--simplify-locals` moves a value that holds control flow, as upstream's
   does:** a `local.set` whose value is a block, a loop or an `if`, or holds a branch, now sinks
   into the `local.get` that reads it, where nothing between them stops it. `-Oz` output is
   smaller on real compiler output (the six benchmark modules −93 bytes, `-O2` −121; the corpus
   −1,509). **Added: `--simplify-locals-nostructure`**, upstream's variant that sinks but gives
-  no block or `if` a result (not run by any `-O` level).
+  no block or `if` a result.
 - **Output change. `--simplify-locals` gives an `if` a result, and `--remove-unused-brs`
   simplifies a set of one, as upstream's do:** an `if` whose arms end by setting one local is
   set once, with the values as its results; one without an `else` gets an `else` that reads

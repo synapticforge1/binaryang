@@ -153,6 +153,12 @@ Flatten's extra locals stop CodeFolding's panic tails (zig-debug #39: `if … ca
 **53:** a set whose value holds control flow sinks (upstream's `canSink`; ours refused blocks, loops and
 branches): six -Oz −93, -O2 −121, corpus −1,509. A set inside a sunk value passes its grown height out
 (nesting limit). SimplifyLocalsNoStructure registered; at upstream's slot +11 six -Oz, so not scheduled.
+**54** (owner: faithful): it runs at upstream's slot after all, after the second
+OptimizeInstructions, -O2+ (six -Oz 136,163 −13, -O2 138,583 +77, corpus -Oz 794,380 −516). Not
+ported: upstream's vacuum, reorder-locals, RUB right after it (+245 six -Oz), nor -O1's slot (our
+-O1 runs no SimplifyLocals at all). The gate caught a Flatten bug: a value `br_table` gave each
+target's set one shared value object, so NS's sink into it ran a call twice (spec left-to-right
+-O4); each target now gets a copy (a check over the spec modules found none other in 17 min, stopped unfinished).
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);

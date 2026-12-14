@@ -523,8 +523,15 @@ function flattenValueSwitch(sw: SwitchExpr, ctx: Ctx): Flat {
   const n = arityOf(requireName(sw.defaultTarget, 'target'), ctx);
   const v = branchValues(sw, n, ctx);
   const cond = flattenOperands([sw.condition], ctx);
-  const sets = [...new Set([...targets, defaultTarget])].flatMap((name) =>
-    setsOf(name === ctx.frame?.label ? ctx.frame : targetTemps(name, ctx), v.values)
+  // 🔧 Each target's sets get their OWN copy of the values (a temp's `local.get` or a constant),
+  // as upstream builds a new get per target. One object in two sets let a later pass rewrite both
+  // at once: at -O4, SimplifyLocalsNoStructure sank a call into that one get, and the spec's
+  // left-to-right `br_table` ran its left operand twice (open-work 31, step 54).
+  const sets = [...new Set([...targets, defaultTarget])].flatMap((name, k) =>
+    setsOf(
+      name === ctx.frame?.label ? ctx.frame : targetTemps(name, ctx),
+      k === 0 ? v.values : v.values.map((x) => structuredClone(x)),
+    )
   );
   const bare = makeSwitch(targets, defaultTarget, cond.values[0]!);
   return { pre: [...v.pre, ...cond.pre, ...sets, bare], value: makeUnreachable() };

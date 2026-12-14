@@ -170,14 +170,16 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     -O4). zig-debug's rest is CoalesceLocals' choice of locals: Flatten's shape gives three panic
     calls different locals, so CodeFolding cannot fold them (no rule missing). **53** (owner: nostructure next): its 82 was
     our sink refusing a value with control flow (upstream's canSink does not): six -Oz −93, -O2
-    −121, corpus −1,509; nostructure 82 → 16. Pass registered, NOT scheduled (upstream's slot: six
-    -Oz +11, -O2 +77). **Next:** owner.
+    −121, corpus −1,509; nostructure 82 → 16. **54** (owner: upstream's slot): scheduled, six
+    -Oz −13, -O2 +77, corpus −516 (not -O1, whose list has no SimplifyLocals); fixed Flatten sharing a `br_table`'s value. **Next:** owner.
 
 61. ⏸ **A wider corpus from `ProgrammingLanguageExamples` (owner, 2026-12-14: "when we have
     upstreams full pass port in place").** Build new wasm files from the examples in the sibling
     folder `../ProgrammingLanguageExamples` and check the optimizer on
     them, beside the six and the corpus. Waits on two things: the full upstream pass port, and the
     owner readying the examples ("not ready yet").
+62. ⏸ **Pass order by kind (owner, 12-14).** Precompute first; then, each step, the kind with the
+    most bytes saved per compute cost, and so on, at every -O level. After 61's examples are ready.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

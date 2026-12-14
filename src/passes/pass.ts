@@ -571,6 +571,11 @@ const functionPasses = (opts: PassOptions): string[] => [
   // point, as upstream's precompute-propagate loops).
   'PrecomputePropagate',
   'OptimizeInstructions',
+  // Sets sunk into their reads, with no block or `if` results yet, before CoalesceLocals — where
+  // upstream places simplify-locals-nostructure (open-work 31, step 54, the owner's call: faithful;
+  // six -Oz +11, corpus -Oz −516). Upstream follows it with vacuum, reorder-locals and
+  // remove-unused-brs; here those cost six -Oz +245, so they are left out.
+  'SimplifyLocalsNoStructure',
   // A read of a copy reads the original where it still holds the value, so
   // CoalesceLocals can drop the copy — before it, at -O3 / -Oz, as upstream
   // places merge-locals (open-work 31, step 15: six -Oz −121, corpus −628;
