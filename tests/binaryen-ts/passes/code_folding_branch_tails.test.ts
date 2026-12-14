@@ -120,7 +120,9 @@ describe('the tails before the branches to a block', () => {
     await same(before, after, [0, 1]);
   });
 
-  it('not in a function holding a try (control)', async () => {
+  // Open-work 31 step 48: upstream refuses item by item, only what may throw out of a block that
+  // holds a `try`; a `try_table` elsewhere in the function no longer stops the fold.
+  it('a try elsewhere in the function does not stop it', async () => {
     const { before, after, text } = fold(`(module ${G} (tag $e)
       (func (export "f") (param i32) (result i32)
         (block (try_table (catch_all 0) (nop)))
@@ -129,7 +131,7 @@ describe('the tails before the branches to a block', () => {
           (global.set $g (i32.const 2))
           ${T})
         (global.get $g)))`);
-    expect(count(text, 'i32.const 40')).toBe(2);
+    expect(count(text, 'i32.const 40')).toBe(1);
     await same(before, after, [0, 1]);
   });
 });

@@ -12,6 +12,10 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   repeated `(i32.load offset=N (local.get $sp))`, through a local, as `-O2` already did. Upstream
   binaryen's `-Os` / `-Oz` do not (a deliberate difference): the six benchmark modules' `-Oz` is
   320 bytes smaller, the corpus 145, with run speed unchanged.
+- **Output change. `--code-folding` folds what several places end with before the same
+  `return_call`, as before a `return`, and a `try` no longer stops it outright:** as upstream's,
+  only a tail item that may throw (a call, `throw`, `throw_ref` or `rethrow`) stays inside a
+  function or block holding a `try`. The corpus's `-Oz` is 2 bytes smaller.
 - **Output change. `--remove-unused-brs` treats a loop whose body is one named block as
   upstream does:** the loop rules apply to that block's statements, and a `br_if` out of the block
   with statements after it, its only branch, becomes an `if` holding them. No change in size on

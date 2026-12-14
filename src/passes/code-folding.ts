@@ -399,6 +399,47 @@ function measure(e: Expression): number {
   return n;
 }
 
+/** Whether `e` holds a `try` or `try_table` anywhere. */
+function hasTry(e: Expression): boolean {
+  let found = false;
+  walkExpression(e, (x) => {
+    if (x.kind === ExpressionKind.Try || x.kind === ExpressionKind.TryTable) found = true;
+  });
+  return found;
+}
+
+/**
+ * Whether `e` may throw: a call, `throw`, `throw_ref` or `rethrow` in it (upstream's
+ * `effects.throws()`). Out of a tree holding a `try`, such an item may no longer be caught, so
+ * it does not move (upstream's `canMove`, item by item).
+ */
+function mayThrow(e: Expression): boolean {
+  let found = false;
+  walkExpression(e, (x) => {
+    switch (x.kind) {
+      case ExpressionKind.Call:
+      case ExpressionKind.CallIndirect:
+      case ExpressionKind.CallRef:
+      case ExpressionKind.Throw:
+      case ExpressionKind.ThrowRef:
+      case ExpressionKind.Rethrow:
+        found = true;
+        break;
+      default:
+        break;
+    }
+  });
+  return found;
+}
+
+/** A `return`, or a call that returns (`return_call`, …): upstream's return tails. */
+function isReturnLike(e: Expression | undefined): boolean {
+  if (e === undefined) return false;
+  if (e.kind === ExpressionKind.Return) return true;
+  return (e.kind === ExpressionKind.Call || e.kind === ExpressionKind.CallIndirect ||
+    e.kind === ExpressionKind.CallRef) && (e as { isReturn?: boolean }).isReturn === true;
+}
+
 /** Whether `e` branches to a label it does not declare, or holds a `pop`: it cannot move. */
 function pinned(e: Expression): boolean {
   const { declared, targets, pops } = labelsOf(e);
@@ -408,7 +449,7 @@ function pinned(e: Expression): boolean {
 }
 
 /**
- * The containers ending in `ender` (`unreachable` or `return`); `null` if any
+ * The containers ending in `ender` (`unreachable`, or `return` with the calls that return); `null` if any
  * node is reachable twice (the fold edits the containers in place, so the tree
  * must be one).
  */
@@ -420,7 +461,8 @@ function terminatingTails(body: Expression, ender: string): Container[] | null {
     if (seen.has(e)) shared = true;
     seen.add(e);
     if (e.kind !== ExpressionKind.Region && e.kind !== ExpressionKind.Block) return;
-    if (e.children[e.children.length - 1]?.kind === ender) tails.push(e);
+    const last = e.children[e.children.length - 1];
+    if (ender === ExpressionKind.Return ? isReturnLike(last) : last?.kind === ender) tails.push(e);
   });
   return shared ? null : tails;
 }
@@ -436,18 +478,15 @@ function terminatingTails(body: Expression, ender: string): Container[] | null {
  * Upstream's `optimizeTerminatingTails`: the deepest suffix at least two places
  * share (items that branch out of themselves, or hold a `pop`, never move), and
  * only when the nodes saved outweigh the branches and the block added. One fold
- * per call. Not in a function with a `try` or `try_table` (a call moved out of
- * one would no longer be caught: upstream refuses the same, item by item), nor
- * in one with several results.
+ * per call. In a function with a `try` or `try_table`, no item that may throw
+ * moves (it would no longer be caught: upstream's `canMove`, item by item);
+ * not in a function with several results. A `return_call` ends a tail as a
+ * `return` does (open-work 31 step 48).
  */
 function foldTerminatingTails(fn: WasmFunction, ender: string): boolean {
   if (fn.sig.results.length > 1 || fn.body.kind !== ExpressionKind.Region) return false;
   const body = fn.body;
-  let hasTry = false;
-  walkExpression(body, (e) => {
-    if (e.kind === ExpressionKind.Try || e.kind === ExpressionKind.TryTable) hasTry = true;
-  });
-  if (hasTry) return false;
+  const tries = hasTry(body);
   // The old body must not fall into the shared code: it returns at its end. A
   // valued body whose last statement is not its value is left alone.
   const old = body.children;
@@ -463,7 +502,9 @@ function foldTerminatingTails(fn: WasmFunction, ender: string): boolean {
   let chosen: Container[] = [];
   let depth = 0;
   const explore = (group: Container[], num: number): boolean => {
-    const next = group.filter((t) => t.children.length > num && !pinned(item(t, num)));
+    const next = group.filter((t) =>
+      t.children.length > num && !pinned(item(t, num)) && !(tries && mayThrow(item(t, num)))
+    );
     if (next.length >= 2) {
       const byKey = new Map<string, Container[]>();
       for (const t of next) {
@@ -517,9 +558,10 @@ function foldTerminatingTails(fn: WasmFunction, ender: string): boolean {
  * branch to it; every branch must be a plain `br $b` ending its list (any other branch to `$b`,
  * a `br_if` or a `br_table`, is a way in whose tail cannot be cut, so nothing folds), and at
  * least two ways must share the tail. A tail item moves only as a statement that branches to no
- * label it does not declare and holds no `pop` ({@link pinned}). Not for a block with a value or
- * parameters, nor one holding a `try` (a call moved out would no longer be caught). One fold
- * per call, as {@link foldTerminatingTails}.
+ * label it does not declare and holds no `pop` ({@link pinned}), and, out of a block holding a
+ * `try`, nothing that may throw (it would no longer be caught: upstream's `canMove`, open-work 31
+ * step 48). Not for a block with a value or parameters. One fold per call, as
+ * {@link foldTerminatingTails}.
  */
 function foldBranchTails(fn: WasmFunction): boolean {
   // One walk indexes the function. The rebuild below edits by node identity, so a node reachable
@@ -537,10 +579,6 @@ function foldBranchTails(fn: WasmFunction): boolean {
     if (seen.has(e)) refuse = true;
     seen.add(e);
     switch (e.kind) {
-      case ExpressionKind.Try:
-      case ExpressionKind.TryTable:
-        refuse = true;
-        break;
       case ExpressionKind.Break: {
         const t = labelName(e.target);
         brs.set(t, (brs.get(t) ?? 0) + 1);
@@ -637,6 +675,7 @@ function commonWayTail(b: BlockExpr, into: WayIn[]): { lists: WayIn[]; depth: nu
     ways.push({ container: b, items: b.children, br: null });
   }
   if (ways.length < 2) return null;
+  let tries: boolean | undefined;
   let depth = 0;
   for (;;) {
     const k = depth + 1;
@@ -645,6 +684,7 @@ function commonWayTail(b: BlockExpr, into: WayIn[]): { lists: WayIn[]; depth: nu
     const first = at(ways[0]!);
     // The kind first: keying a whole subtree is the expensive part.
     if (first.type !== None || ways.some((w) => at(w).kind !== first.kind) || pinned(first)) break;
+    if (mayThrow(first) && (tries ??= hasTry(b))) break;
     const key = deepKey(first);
     if (!ways.every((w) => deepKey(at(w)) === key)) break;
     depth = k;
@@ -681,10 +721,6 @@ function foldBranchValues(fn: WasmFunction): boolean {
     if (seen.has(e)) refuse = true;
     seen.add(e);
     switch (e.kind) {
-      case ExpressionKind.Try:
-      case ExpressionKind.TryTable:
-        refuse = true;
-        break;
       case ExpressionKind.Break: {
         const t = labelName(e.target);
         if (e.condition !== undefined || e.values.length !== 1) other.add(t);
@@ -738,7 +774,7 @@ function foldBranchValues(fn: WasmFunction): boolean {
     if (falls) values.push(last);
     if (values.length < 2) continue;
     const v = values[0]!;
-    if (pinned(v)) continue;
+    if (pinned(v) || (mayThrow(v) && hasTry(b))) continue;
     const key = deepKey(v);
     if (!values.every((x) => x.kind === v.kind && deepKey(x) === key)) continue;
     const parent = inList.has(b) ? undefined : firstOf.get(b);

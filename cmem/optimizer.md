@@ -140,6 +140,8 @@ SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
 **45:** SimplifyLocals' equivalent locals. Upstream's read-write grows our stack code (−1,675 was −21).
 **46:** LocalCSE structural keys need ConstraintAnalysis's tee fact (else zig-debug +36).
 **47–51** (owner: faithful ports of "Not built"; upstream finds ~12 on our six). **47:** optimizeLoop's named body block: 0.
+**48:** CodeFolding: return_call tails; a try refuses item by item (upstream's canMove): corpus −2. Not
+ported: a `return` not last in its list (upstream's "pointer" tail). MemoryPacking: no passive segment in the corpus.
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);
