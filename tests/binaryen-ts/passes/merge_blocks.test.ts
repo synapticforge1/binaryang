@@ -123,15 +123,18 @@ describe('merge-blocks: a loop tail', () => {
           ${tail}))
       (local.get 1)`);
 
-  /** Kinds of the loop's statements and of those after it in its block, after MergeBlocks. */
+  /**
+   * Kinds of the loop's statements and of those after it in the body, after MergeBlocks: `$out`
+   * merges into the body (step 51), all of it when nothing branches to it.
+   */
   const shape = (wat: string) => {
     const m = readForPasses(wat2wasm(wat, { textForm: false, features: allFeatures() }).binary);
     new PassRunner(m, {}).add('MergeBlocks').run();
-    const block = m.functions[2]!.body.children[0] as { children: Expression[] };
-    const loop = block.children[0] as { body: { children: Expression[] } };
+    const body = m.functions[2]!.body.children;
+    const loop = body[0] as { body: { children: Expression[] } };
     return {
       inLoop: loop.body.children.map((c) => c.kind),
-      after: block.children.slice(1).map((c) => c.kind),
+      after: body.slice(1).map((c) => c.kind),
     };
   };
 
@@ -139,7 +142,7 @@ describe('merge-blocks: a loop tail', () => {
     const wat = LOOP('(call $tick) (local.set 1 (i32.mul (local.get 1) (i32.const 3)))');
     expect(shape(wat)).toEqual({
       inLoop: [ExpressionKind.Call, ExpressionKind.LocalSet, ExpressionKind.Break],
-      after: [ExpressionKind.Call, ExpressionKind.LocalSet],
+      after: [ExpressionKind.Call, ExpressionKind.LocalSet, ExpressionKind.LocalGet],
     });
     const { before, after } = merge(wat);
     await same(before, after, [0, 1, 4]);
@@ -147,7 +150,12 @@ describe('merge-blocks: a loop tail', () => {
 
   it('a br out ending the tail goes too', async () => {
     const wat = LOOP('(call $tick) (br $out)');
-    expect(shape(wat).after).toEqual([ExpressionKind.Call, ExpressionKind.Break]);
+    // `$out` keeps only the `br` to it; the call before it goes into the body.
+    expect(shape(wat).after).toEqual([
+      ExpressionKind.Call,
+      ExpressionKind.Block,
+      ExpressionKind.LocalGet,
+    ]);
     const { before, after } = merge(wat);
     await same(before, after, [0, 1, 4]);
   });
@@ -162,7 +170,7 @@ describe('merge-blocks: a loop tail', () => {
       (local.get 1)`);
     const m = readForPasses(wat2wasm(wat, { textForm: false, features: allFeatures() }).binary);
     new PassRunner(m, {}).add('MergeBlocks').run();
-    const block = m.functions[2]!.body.children[0] as { children: Expression[] };
-    expect(block.children.length).toBe(1);
+    const drop = m.functions[2]!.body.children[0] as { value: { body: { children: unknown[] } } };
+    expect(drop.value.body.children.length).toBe(4);
   });
 });

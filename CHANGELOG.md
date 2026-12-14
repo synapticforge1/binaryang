@@ -4,6 +4,12 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--merge-blocks` does the rest of what upstream's does:** a block at a later
+  operand gives its leading children to the list when they may run before the operands evaluated
+  before it; a block in a list merges into it (a labelled one up to its first branch to it); a
+  dropped block takes the drop inside, its branches' values becoming drops; and a block among a
+  `throw`'s operands is lifted up to the first operand with side effects. `-Oz` output is smaller
+  on real compiler output (the six benchmark modules −24 bytes, `-O2` −46; the corpus −135).
 - **Output change. New passes `--simplify-globals` and `--simplify-globals-optimizing`, as
   upstream's, and every `-O` level runs one near its end:** a global nothing reads loses its
   writes, an immutable or never-written global's constant value replaces its reads, a global

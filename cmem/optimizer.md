@@ -56,10 +56,8 @@ is `git show 058d5ca6e:cmem/open-work.md` (item 2, lines 63–409).
   (the spill makes every stack value a local first) and 6b's block-parameter guard
   (`lowerBlockParams` runs first). A rule against branches to an arm's other labels was dropped
   as dead: a label is in scope only inside its own construct.
-- **Not built**, each measured as small or absent on this corpus: upstream's loop flip (4 shapes),
-  CodeFolding's tails before several `br`s to one block and `return` tails, MemoryPacking for
-  passive or bulk-memory segments, `rse` (not in upstream's -Oz either), SimplifyGlobals (the
-  immutable-global fold took its measurable part), merge-blocks' rest.
+- **Not built**, measured as small or absent on this corpus: `rse` (not in upstream's -Oz either).
+  The rest of this list was ported faithfully in steps 47–51 (owner 12-14), below.
 
 ## Real compiler output, in three browsers (2026-10-13, open-work 28.6)
 
@@ -145,6 +143,9 @@ ported: a `return` not last in its list (upstream's "pointer" tail). MemoryPacki
 **49:** MemoryPacking: upstream's splitting where the image packing refuses, keeping traps (MP1): 0.
 **50:** SimplifyGlobals(+Optimizing) after the shrink Vacuum: corpus −220, six 0. Reoptimize runs the
 function passes on a view module (unchanged functions cloned); a ref.func moved into code gets `elem declare`.
+**51:** MergeBlocks' rest (later operands past what may change places; block in a list; dropped block
+losing its br values; throw): six -Oz −24, -O2 −46, corpus −135. A labelled block's head moves only
+if it pushes nothing: a stack value stays for the branch to discard (spec `unwind.wast`).
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
 Not practical: ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);

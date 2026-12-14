@@ -161,7 +161,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     we have a faithful port"). **47:** loop flip (0 bytes). **48:** CodeFolding's
     return_call tails, try item by item (corpus −2). **49:** MemoryPacking's
     segment splitting, our trap rules (MP1; 0 bytes). **50:** SimplifyGlobals (corpus −220).
-    **Next:** merge-blocks' rest.
+    **51:** merge-blocks' rest (six -Oz −24, corpus −135). **Next:** with the owner, re-evaluate
+    the other candidates (in-place vs read-back, -O4 > -O3, ssa-nomerge, rse).
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 
