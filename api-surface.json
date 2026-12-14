@@ -2562,6 +2562,7 @@
   "SimplifyGlobals",
   "SimplifyGlobalsOptimizing",
   "SimplifyLocals",
+  "SimplifyLocalsNoStructure",
   "SimplifyLocalsNoTeeNoStructure",
   "StripEH",
   "Table64Lowering",
