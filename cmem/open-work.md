@@ -165,7 +165,16 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     +18 six / +3 corpus (was 32 / 111); -O4 > -O3 six +288, corpus +4,931 (upstream's -O4 −57);
     ssa-nomerge 43; rse 30. **52** (owner: -O4 first): SimplifyLocals' if forms (one-armed too,
     owner: faithful, all levels) + RUB optimizeSetIf: corpus -O4 −2,787, six -Oz −11, corpus -Oz +3.
-    **Next:** -O4's rest (Flatten's locals stop zig-debug's panic folds), with the owner.
+    **-O4's rest (12-14):** upstream's own -O4 is above its -O3 on the corpus too (+1,451; ours
+    +1,710; ours 12,082 below upstream's -O4); six: ours +256, upstream −57 (ours +69 over its
+    -O4). zig-debug's rest is CoalesceLocals' choice of locals: Flatten's shape gives three panic
+    calls different locals, so CodeFolding cannot fold them (no rule missing). **Next:** simplify-locals-nostructure (owner 12-14; -O4 stops here).
+
+61. ⏸ **A wider corpus from `ProgrammingLanguageExamples` (owner, 2026-12-14: "when we have
+    upstreams full pass port in place").** Build new wasm files from the examples in the sibling
+    folder `D:\Programs\synapticforge1\ProgrammingLanguageExamples` and check the optimizer on
+    them, beside the six and the corpus. Waits on two things: the full upstream pass port, and the
+    owner readying the examples ("not ready yet").
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 
