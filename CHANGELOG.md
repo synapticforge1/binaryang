@@ -4,6 +4,12 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--coalesce-locals` chooses which locals share a slot as upstream's does:**
+  copies weigh each pair of locals (one on a loop back edge more, an `if` arm that reads a local
+  counts), the most-copied locals are placed first, each in the slot it shares the most copies
+  with, and of two orders the one removing more copies is kept. Its result no longer depends on
+  how the locals happen to be numbered. `-Oz` output on the six benchmark modules −76 bytes,
+  `-O2` −188; the corpus −75 at `-Oz`. Run speed unchanged.
 - **Output change. `--coalesce-locals` merges locals that hold the same value, as upstream's
   does:** a copy through a `local.tee`, two locals given the same constant, and a constant zero
   beside a local still at its default no longer keep separate locals. This undoes a size loss at

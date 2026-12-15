@@ -29,9 +29,11 @@
  *    literal's, and a variable starts as its type's zero.
  *    Params interfere with each other pairwise; zero-initialised locals that
  *    are live at function entry interfere with every param.
- * 5. Greedily colours the interference graph — each non-param local takes a
- *    copy partner's slot if it fits, else the lowest slot, a PARAM's included,
- *    whose existing tenants do not interfere.
+ * 5. Greedily colours the interference graph, as upstream's `pickIndices`:
+ *    copies weigh pairs of locals (2 each, a back edge's 1 more), the
+ *    variables go most-copied first, and each takes the fitting slot — a
+ *    PARAM's included — it shares the most copy weight with; done in the
+ *    natural order and the reverse, the one removing more copies wins.
  * 6. Rewrites the body: renames local indices through the mapping, replaces
  *    ineffective `local.set` with `drop`, replaces ineffective `local.tee`
  *    with the bare value, and drops a copy onto its own slot. The
@@ -179,38 +181,7 @@ function _coalesceFunction(fn: WasmFunction): void {
     _markBlockInterference(b, initial, numbering, effectiveSet, endsLiveRange, interferes);
   }
 
-  // 4. Greedy slot assignment ---------------------------------------------
-  const mapping = new Array<number>(numLocals);
-  for (let i = 0; i < numParams; i++) mapping[i] = i;
-
-  // Slot → its type (its first member's), and the REFERENCED locals assigned to it: an
-  // unreferenced member interferes with nothing, so it is never checked against.
-  const slotType: unknown[] = [];
-  const slotMembers = new Map<number, number[]>();
-  /** The lowest slot of each type: where a local that interferes with nothing goes. */
-  const lowestOfType = new Map<unknown, number>();
-  const openSlot = (slot: number, type: unknown) => {
-    slotType[slot] = type;
-    slotMembers.set(slot, []);
-    if (!lowestOfType.has(type)) lowestOfType.set(type, slot);
-  };
-  for (let i = 0; i < numParams; i++) {
-    openSlot(i, fn.locals[i]!.type);
-    slotMembers.get(i)!.push(i);
-  }
-
-  // Copies between locals (`local.set x (local.get y)`), both directions: a
-  // local prefers the slot of a local it is copied from or to, since sharing it
-  // turns the copy into a copy onto itself, which the rewrite removes (as
-  // upstream's copy weights do).
-  const copyPartners = _copyPartners(cfg, effectiveSet, numLocals);
-
-  const fits = (slot: number, local: number): boolean => {
-    // Type must match (slots are typed).
-    if (slotType[slot] !== fn.locals[local]!.type) return false;
-    return slotMembers.get(slot)!.every((m) => !interferes.get(m, local));
-  };
-
+  // 4. Slot assignment: upstream's `pickIndices` ---------------------------
   // The locals the body never names at all: no slot, so their declaration goes — what upstream's
   // ReorderLocals does for a local with no uses. 🔧 Open-work 31 step 30: such a local took the
   // lowest slot of its type, or a new slot when its type had none, and stayed declared (176
@@ -227,47 +198,96 @@ function _coalesceFunction(fn: WasmFunction): void {
     }
   });
 
-  let nextSlot = numParams;
-  for (let local = numParams; local < numLocals; local++) {
-    if (named[local] === 0) {
-      mapping[local] = -1;
-      continue;
+  // Copies weigh each pair of locals (upstream's `copies` / `totalCopies`): placing the two in one
+  // slot turns the copy into a copy onto itself, which the rewrite removes.
+  const copies = _copyWeights(cfg);
+
+  /**
+   * Upstream's `pickIndicesFromOrder`: the params keep their slots; each variable, in `order`,
+   * takes the fitting slot whose members it shares the most copy weight with (the first, on a
+   * tie; a PARAM's slot included — 🔧 open-work 2, step 1), else a new slot. `removed` is
+   * upstream's count of the copies that removes.
+   */
+  const pickSlots = (order: readonly number[]) => {
+    const mapping = new Array<number>(numLocals).fill(-1);
+    for (let i = 0; i < numParams; i++) mapping[i] = i;
+    // Slot → its type (its first member's), and the REFERENCED locals assigned to it: an
+    // unreferenced member interferes with nothing, so it is never checked against.
+    const slotType: unknown[] = [];
+    const slotMembers: number[][] = [];
+    /** The lowest slot of each type: where a local that interferes with nothing goes. */
+    const lowestOfType = new Map<unknown, number>();
+    const openSlot = (slot: number, type: unknown) => {
+      slotType[slot] = type;
+      slotMembers[slot] = [];
+      if (!lowestOfType.has(type)) lowestOfType.set(type, slot);
+    };
+    for (let i = 0; i < numParams; i++) {
+      openSlot(i, fn.locals[i]!.type);
+      slotMembers[i]!.push(i);
     }
-    if (compact[local] === -1) {
-      // Referenced by nothing: the lowest slot of its type fits it, as the search below would
-      // find; a new slot when there is none.
+    let nextSlot = numParams;
+    let removed = 0;
+    const slotCopies = new Map<number, number>();
+    for (const local of order) {
       const type = fn.locals[local]!.type;
-      let slot = lowestOfType.get(type);
-      if (slot === undefined) {
-        slot = nextSlot++;
-        openSlot(slot, type);
+      if (compact[local] === -1) {
+        // Referenced by nothing, so no copies: the lowest slot of its type, as the search below
+        // would find; a new slot when there is none.
+        let slot = lowestOfType.get(type);
+        if (slot === undefined) {
+          slot = nextSlot++;
+          openSlot(slot, type);
+        }
+        mapping[local] = slot;
+        continue;
       }
-      mapping[local] = slot;
-      continue;
-    }
-    let assigned = -1;
-    // A copy partner's slot first — a PARAM's included — then the lowest slot
-    // that fits. 🔧 Open-work 2, step 1: the search started past the params, so
-    // a variable could never take a param's slot; the copy an inline leaves
-    // (`local.set 1 (local.get 0)`, param 0 not read again) could not go.
-    for (const partner of copyPartners.get(local)) {
-      if (partner >= local) continue; // not yet placed
-      const slot = mapping[partner]!;
-      if (fits(slot, local)) {
-        assigned = slot;
-        break;
+      // Each placed slot's copy weight with this local, as upstream's one-byte `newCopies` sums
+      // it (so wrapping at 256).
+      slotCopies.clear();
+      for (const [partner, weight] of copies.partners(local)) {
+        const slot = mapping[partner]!;
+        if (slot >= 0) slotCopies.set(slot, ((slotCopies.get(slot) ?? 0) + weight) & 0xff);
       }
+      let found = -1;
+      let foundCopies = 0;
+      for (let slot = 0; slot < nextSlot; slot++) {
+        if (slotType[slot] !== type) continue;
+        if (slotMembers[slot]!.some((m) => interferes.get(m, local))) continue;
+        const c = slotCopies.get(slot) ?? 0;
+        if (found === -1 || c > foundCopies) {
+          found = slot;
+          foundCopies = c;
+        }
+      }
+      if (found === -1) {
+        found = nextSlot++;
+        openSlot(found, type);
+        // Upstream's own count here reads the NEW SLOT's number as a local's
+        // (`getCopies(found, actual)`); kept, as it decides between the two orders.
+        removed += copies.get(found, local);
+      } else {
+        removed += foundCopies;
+      }
+      mapping[local] = found;
+      slotMembers[found]!.push(local);
     }
-    for (let slot = 0; assigned === -1 && slot < nextSlot; slot++) {
-      if (fits(slot, local)) assigned = slot;
-    }
-    if (assigned === -1) {
-      assigned = nextSlot++;
-      openSlot(assigned, fn.locals[local]!.type);
-    }
-    mapping[local] = assigned;
-    slotMembers.get(assigned)!.push(local);
-  }
+    return { mapping, nextSlot, removed };
+  };
+
+  // Upstream's `pickIndices`: the variables by total copy weight, most first, a tie in the
+  // natural order; then the same in the reverse order; the one removing more copies wins, then
+  // the one with fewer slots. (A local the body never names is in neither: it has no slot.)
+  const vars: number[] = [];
+  for (let local = numParams; local < numLocals; local++) if (named[local] === 1) vars.push(local);
+  const byWeight = (base: number[]) => base.sort((x, y) => copies.total(y) - copies.total(x));
+  const natural = pickSlots(byWeight([...vars]));
+  const reverse = pickSlots(byWeight(vars.reverse()));
+  const picked = reverse.removed > natural.removed ||
+      (reverse.removed === natural.removed && reverse.nextSlot < natural.nextSlot)
+    ? reverse
+    : natural;
+  const { mapping, nextSlot } = picked;
 
   // 5. Rewrite the body ----------------------------------------------------
   const mappingChanged = mapping.some((v, i) => v !== i);
@@ -440,38 +460,68 @@ function _literalKey(c: Const): string {
   }
 }
 
-/** The local a `local.set` / `local.tee` copies — its value is a bare `local.get` — or -1. */
+/**
+ * The local a copy reads, or -1 — upstream's `getCopy`: a `local.set` / `local.tee` whose value is
+ * a `local.get`, or an `if` with an arm that is one (the `then` arm first).
+ */
 function _copySource(set: Expression): number {
   if (set.kind !== ExpressionKind.LocalSet && set.kind !== ExpressionKind.LocalTee) return -1;
   const v = set.value;
-  return v.kind === ExpressionKind.LocalGet ? requireIndex(v.var, 'local index') : -1;
-}
-
-/** For each local, the locals an EFFECTIVE copy connects it to, in either direction. */
-function _copyPartners(
-  cfg: CFG,
-  effectiveSet: ReadonlySet<Expression>,
-  numLocals: number,
-): { get(local: number): readonly number[] } {
-  // Only locals in a copy have partners: a map, not one set per local (a function may declare a
-  // million locals that nothing touches).
-  const partners = new Map<number, Set<number>>();
-  const add = (x: number, y: number) => {
-    let s = partners.get(x);
-    if (s === undefined) partners.set(x, s = new Set());
-    s.add(y);
-  };
-  for (const b of cfg.blocks) {
-    for (const a of b.actions) {
-      if (a.kind !== 'set' || !effectiveSet.has(a.origin)) continue;
-      const source = _copySource(a.origin);
-      if (source < 0 || source === a.index || source >= numLocals) continue;
-      add(a.index, source);
-      add(source, a.index);
+  if (v.kind === ExpressionKind.LocalGet) return requireIndex(v.var, 'local index');
+  if (v.kind === ExpressionKind.If) {
+    for (const arm of [v.ifTrue, v.ifFalse]) {
+      const only = arm?.children.length === 1 ? arm.children[0]! : undefined;
+      if (only?.kind === ExpressionKind.LocalGet) return requireIndex(only.var, 'local index');
     }
   }
-  const sorted = new Map([...partners].map(([k, s]) => [k, [...s].sort((x, y) => x - y)]));
-  return { get: (local: number) => sorted.get(local) ?? [] };
+  return -1;
+}
+
+/**
+ * The copy weight of each pair of locals and each local's total — upstream's liveness walk's
+ * `addCopy`: every copy the CFG reaches weighs 2 (a pair's weight capped at 255), and one in a
+ * block that only jumps back to a loop's top 1 more ("a copy on a backedge can be especially
+ * costly", `increaseBackEdgePriorities`). Sparse: a function may declare a million locals that
+ * nothing copies.
+ */
+function _copyWeights(cfg: CFG): {
+  get(x: number, y: number): number;
+  total(x: number): number;
+  partners(x: number): Iterable<[number, number]>;
+} {
+  const pairs = new Map<number, Map<number, number>>();
+  const totals = new Map<number, number>();
+  const NONE = new Map<number, number>();
+  const add = (x: number, y: number) => {
+    let row = pairs.get(x);
+    if (row === undefined) pairs.set(x, row = new Map());
+    const weight = Math.min(row.get(y) ?? 0, 254) + 1;
+    row.set(y, weight);
+    pairs.get(y)?.set(x, weight) ?? pairs.set(y, new Map([[x, weight]]));
+    totals.set(x, (totals.get(x) ?? 0) + 1);
+    totals.set(y, (totals.get(y) ?? 0) + 1);
+  };
+  const addCopies = (actions: readonly LivenessAction[], times: number) => {
+    for (const a of actions) {
+      if (a.kind !== 'set') continue;
+      const source = _copySource(a.origin);
+      if (source < 0) continue;
+      for (let k = 0; k < times; k++) add(a.index, source);
+    }
+  };
+  for (const b of cfg.blocks) addCopies(b.actions, 2);
+  for (const top of cfg.loopTops) {
+    // The first edge enters the loop; the others are back edges. Only an unconditional one.
+    for (let k = 1; k < top.in.length; k++) {
+      const arriving = top.in[k]!;
+      if (arriving.out.length === 1) addCopies(arriving.actions, 1);
+    }
+  }
+  return {
+    get: (x, y) => pairs.get(x)?.get(y) ?? 0,
+    total: (x) => totals.get(x) ?? 0,
+    partners: (x) => pairs.get(x) ?? NONE,
+  };
 }
 
 // ---------------------------------------------------------------------------

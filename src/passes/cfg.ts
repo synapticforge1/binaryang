@@ -101,6 +101,11 @@ export interface CFG {
   entry: BasicBlock;
   /** All blocks in construction order. Block `id` == index here. */
   blocks: BasicBlock[];
+  /**
+   * Each loop's top block, in construction order. Its `in[0]` is the edge that enters the loop
+   * (when anything reaches it); the rest are back edges — upstream's `loopTops`.
+   */
+  loopTops: BasicBlock[];
 }
 
 // ---------------------------------------------------------------------------
@@ -123,7 +128,7 @@ export function buildCFG(body: Expression, bodyLabel?: string): CFG {
   builder.current = builder.newBlock();
   const entry = builder.current;
   builder.visit(body);
-  return { entry, blocks: builder.blocks };
+  return { entry, blocks: builder.blocks, loopTops: builder.loopTops };
 }
 
 /**
@@ -150,6 +155,8 @@ const CFG_INERT_LEAVES: ReadonlySet<string> = new Set([
 
 class _CFGBuilder {
   blocks: BasicBlock[] = [];
+  /** Each loop's top block (see {@link CFG.loopTops}). */
+  loopTops: BasicBlock[] = [];
   current: BasicBlock | null = null;
   /** Stack of label scopes: label name → destination block. */
   private labelStack: Array<{ name: string; target: BasicBlock }> = [];
@@ -315,6 +322,7 @@ class _CFGBuilder {
       // -------------------------------------------------------------------
       case ExpressionKind.Loop: {
         const loopTop = this.newBlock();
+        this.loopTops.push(loopTop);
         this.link(this.current, loopTop);
         this.current = loopTop;
         this.pushLabel(e.label, loopTop);
@@ -680,6 +688,7 @@ class _CFGBuilder {
       // -------------------------------------------------------------------
       case ExpressionKind.Loop: {
         const loopTop = this.newBlock();
+        this.loopTops.push(loopTop);
         this.link(this.current, loopTop);
         this.current = loopTop;
         this.pushLabel(e.label, loopTop);
