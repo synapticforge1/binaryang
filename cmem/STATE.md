@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-15, win-x64: item 31 to step 57 (rse ported); 56 gated 32/32 at c92a5a419
+Updated: 2026-12-15, win-x64: item 31 to step 57 (rse ported); 57 gated 32/32 at cd763d973
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
