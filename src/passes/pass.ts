@@ -272,7 +272,10 @@ const underRunner = new WeakSet<WasmModule>();
  * dead-argument-elimination (`wasm-opt --dae`). Keys are compared as {@link resolvePassName}
  * normalises.
  */
-const PASS_ALIASES: Readonly<Record<string, string>> = { dae: 'DeadArgumentElimination' };
+const PASS_ALIASES: Readonly<Record<string, string>> = {
+  dae: 'DeadArgumentElimination',
+  rse: 'RedundantSetElimination',
+};
 
 /**
  * The registered name `name` stands for: itself, its kebab-case or other spelling
@@ -615,6 +618,9 @@ const functionPasses = (opts: PassOptions): string[] => [
   // What the conditions branched on prove about locals, folded — where upstream places
   // constraint-analysis, after the branches settle (open-work 31, step 31).
   ...(opts.optimizeLevel >= 3 || opts.shrinkLevel >= 1 ? ['ConstraintAnalysis'] : []),
+  // A set of the value its local already holds, removed — where upstream places rse: "after all
+  // coalesce-locals, and before a final vacuum" (it lengthens live ranges; open-work 31, step 57).
+  'RedundantSetElimination',
   'Vacuum',
 ];
 

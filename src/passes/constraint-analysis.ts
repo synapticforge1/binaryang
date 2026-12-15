@@ -46,6 +46,7 @@ import {
   makeUnreachable,
 } from '../ir/expressions.ts';
 import { deepEffects, hasSideEffects, shallowEffects } from '../ir/effects.ts';
+import { immediateFallthrough } from '../ir/fallthrough.ts';
 import { isRefType } from '../ir/gc-types.ts';
 import { type BlockResult, requireIndex, type ValueType, type Var } from '../ir/ir.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
@@ -177,41 +178,6 @@ function moduleContext(m: WasmModule): ConstraintContext {
 // ---------------------------------------------------------------------------
 // Upstream helpers
 // ---------------------------------------------------------------------------
-
-/** Upstream `Properties::getImmediateFallthrough`, as far as this IR and this pass need it. */
-function immediateFallthrough(e: Expression): Expression {
-  if (e.type === Unreachable) return e;
-  switch (e.kind) {
-    case ExpressionKind.LocalTee:
-      return e.value;
-    case ExpressionKind.Block:
-      return e.label === '' && e.children.length > 0 ? e.children[e.children.length - 1]! : e;
-    case ExpressionKind.Region:
-      return e.children.length > 0 ? e.children[e.children.length - 1]! : e;
-    case ExpressionKind.Loop:
-      return e.body;
-    case ExpressionKind.If:
-      // A labelled `if` is a named block in binaryen: a branch may leave it with another value.
-      if (e.label !== '' || e.ifFalse === null) return e;
-      if (e.ifTrue.type === Unreachable) return e.ifFalse;
-      if (e.ifFalse.type === Unreachable) return e.ifTrue;
-      return e;
-    case ExpressionKind.Break: {
-      const value = e.values[0];
-      if (e.condition === undefined || value === undefined || e.values.length !== 1) return e;
-      const pure = (x: Expression) => !hasSideEffects(deepEffects(x));
-      return pure(value) && pure(e.condition) ? value : e;
-    }
-    case ExpressionKind.RefCast:
-      return e.desc === undefined ? e.ref : e;
-    case ExpressionKind.RefAs:
-      return e.value;
-    case ExpressionKind.BrOn:
-      return e.desc === undefined ? e.ref : e;
-    default:
-      return e;
-  }
-}
 
 /**
  * Upstream `getDroppedChildrenAndAppend`: `last` in `parent`'s place, keeping what of `parent`

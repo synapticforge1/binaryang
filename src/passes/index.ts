@@ -59,6 +59,7 @@ import './optimize-instructions.ts';
 import './remove-unused-brs.ts';
 import './simplify-locals.ts';
 import './coalesce-locals.ts';
+import './redundant-set-elimination.ts';
 import './local-cse.ts';
 import './merge-locals.ts';
 import './ssa-nomerge.ts';

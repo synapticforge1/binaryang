@@ -4,6 +4,10 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `-O2` and above run `--rse` before the final `--vacuum`, as upstream does;
+  added: `--rse` (`RedundantSetElimination`).** A `local.set` that writes the value its local
+  already holds is removed. The six benchmark modules −28 bytes at `-Oz` and `-O2`; the corpus
+  −2 at `-Oz` (+3 at `-Os`). Run speed unchanged.
 - **Output change. `--coalesce-locals` chooses which locals share a slot as upstream's does:**
   copies weigh each pair of locals (one on a loop back edge more, an `if` arm that reads a local
   counts), the most-copied locals are placed first, each in the slot it shares the most copies

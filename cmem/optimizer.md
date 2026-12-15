@@ -56,8 +56,9 @@ is `git show 058d5ca6e:cmem/open-work.md` (item 2, lines 63–409).
   (the spill makes every stack value a local first) and 6b's block-parameter guard
   (`lowerBlockParams` runs first). A rule against branches to an arm's other labels was dropped
   as dead: a label is in scope only inside its own construct.
-- **Not built**, measured as small or absent on this corpus: `rse` (not in upstream's -Oz either).
-  The rest of this list was ported faithfully in steps 47–51 (owner 12-14), below.
+- **Not built** until step 57: `rse`. 🔁 2026-12-15: this said "not in upstream's -Oz either";
+  upstream runs it at -O2+ / -Os+, after its late propagation, before the final vacuum. The rest
+  of this list was ported faithfully in steps 47–51 (owner 12-14), below.
 
 ## Real compiler output, in three browsers (2026-10-13, open-work 28.6)
 
@@ -179,7 +180,18 @@ upstream's); corpus -Oz **793,795** (−75), -O4 −243. ssa-nomerge and coalesc
 unchanged (tinygo-optz on JSC flips sign run to run). Kept: upstream's new-slot count reads the
 slot's number as a local's (`getCopies(found, actual)`), and its one-byte slot sums wrap.
 Not practical (before 56): ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);
-rse 34 (copy value numbering, a 487-line CFG port; corpus 4).
+rse 34 (copy value numbering, a 487-line CFG port; corpus 4) — ported in step 57.
+**57** (owner: rse): its 28 (zig-releasefast #1 20, rust 8) were upstream's whole pass, which we
+lacked. Ported RedundantSetElimination (`--rse`): values flow over the CFG to a fixed point (a
+constant by its literal, a copy as its source's fallthrough, a merge of different values a new
+one; upstream's unique deferred queue), and a set of the value already held goes (a drop; a tee
+its value). At upstream's slot, just before the final Vacuum; bounded by locals × blocks as
+CoalesceLocals. Not ported: its GC re-pointing of a ref get to a refined local (no subtype check
+in the passes). Shared now: `passes/value-numbering.ts` (cached by expression) and
+`ir/fallthrough.ts` (ConstraintAnalysis' helper, with upstream's non-throwing `try` and its
+`canReorder` for `br_if`; six unchanged by these). Six -Oz **135,661** (−28), -O2 **138,197**
+(−28), -O3, -Os −28, -O4 −60 (510 under upstream's); corpus -Oz **793,793** (−2), -O2 −4, -Os +3.
+rse 28 → 0. Speed unchanged.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

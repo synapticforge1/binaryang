@@ -63,18 +63,8 @@ import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { mapExpression, walkExpression } from '../ir/walk.ts';
 import { buildCFG, type CFG, computeLiveness, type LivenessAction } from './cfg.ts';
-import {
-  type Const,
-  constF32,
-  constF64,
-  constI32,
-  constI64,
-  constV128,
-  requireIndex,
-  type ValueType,
-  varIndex,
-} from '../ir/ir.ts';
-import { Type } from '../core/types.ts';
+import { requireIndex, varIndex } from '../ir/ir.ts';
+import { ValueNumbering } from './value-numbering.ts';
 
 // ---------------------------------------------------------------------------
 // Pass class
@@ -173,7 +163,7 @@ function _coalesceFunction(fn: WasmFunction): void {
 
   // Per-block forward scan to record interference at each effective set. One value numbering
   // for the whole function, as upstream's: a constant has one number in every block.
-  const numbering = new _ValueNumbering();
+  const numbering = new ValueNumbering();
   for (const b of cfg.blocks) {
     const initial = b === cfg.entry
       ? (x: number) => x < numParams ? numbering.unique() : numbering.ofZero(fn.locals[x]!.type)
@@ -370,7 +360,7 @@ function _classifyActions(
 function _markBlockInterference(
   block: { actions: LivenessAction[]; start: ReadonlySet<number> },
   initial: (local: number) => number,
-  numbering: _ValueNumbering,
+  numbering: ValueNumbering,
   effectiveSet: ReadonlySet<Expression>,
   endsLiveRange: ReadonlySet<Expression>,
   interferes: _InterferenceMatrix,
@@ -407,57 +397,6 @@ function _setValue(set: Expression): Expression {
     throw new Error(`CoalesceLocals: a set action's origin is a ${set.kind}`);
   }
   return set.value;
-}
-
-/**
- * Upstream's `ValueNumbering` (`src/ir/numbering.h`): a constant's number is its literal's, so two
- * locals given the same constant hold one value; anything else gets a number of its own. Numeric
- * constants only: a reference constant (`ref.null`, `ref.func`, `ref.i31`) and a reference
- * local's default get their own numbers here, which can only keep apart what upstream merges.
- */
-class _ValueNumbering {
-  #next = 0;
-  readonly #literals = new Map<string, number>();
-  unique(): number {
-    return this.#next++;
-  }
-  #ofKey(key: string): number {
-    let v = this.#literals.get(key);
-    if (v === undefined) this.#literals.set(key, v = this.#next++);
-    return v;
-  }
-  of(e: Expression): number {
-    return e.kind === ExpressionKind.Const ? this.#ofKey(_literalKey(e.value)) : this.unique();
-  }
-  /** A variable's value at the function's entry: its type's zero. */
-  ofZero(type: ValueType): number {
-    const zero = _ZEROS.get(type);
-    return zero === undefined ? this.unique() : this.#ofKey(_literalKey(zero));
-  }
-}
-
-const _ZEROS = new Map<unknown, Const>([
-  [Type.I32, constI32(0)],
-  [Type.I64, constI64(0n)],
-  [Type.F32, constF32(0)],
-  [Type.F64, constF64(0n)],
-  [Type.V128, constV128(new Uint8Array(16))],
-]);
-
-/** A numeric literal as a key: its type and its bits. */
-function _literalKey(c: Const): string {
-  switch (c.type) {
-    case Type.I32:
-      return `i32 ${c.value | 0}`;
-    case Type.I64:
-      return `i64 ${BigInt.asIntN(64, c.value)}`;
-    case Type.F32:
-      return `f32 ${c.bits >>> 0}`;
-    case Type.F64:
-      return `f64 ${BigInt.asUintN(64, c.bits)}`;
-    case Type.V128:
-      return `v128 ${c.bytes.join(',')}`;
-  }
 }
 
 /**
