@@ -120,23 +120,25 @@ test('wasm-opt -Oz: the rounds, never larger than one round, and the same behavi
 
 // The in-place `optimize()` methods run -Oz in rounds too (owner, 2026-12-11: "yes, 3 rounds"),
 // on the module itself: a caller holds `ir`, or expression handles into it. On a module where
-// the second round still finds code to remove (a corpus module: zig-debug took 30 s).
+// the second round still finds code to remove (a corpus module: zig-debug took 30 s). 🔧 Open-work
+// 31 step 56: 15_IdiomaticCatch_Stress reached its fixed point in one round; 1_channels (287 → 252
+// bytes in round 2) is the smallest of the 20 corpus modules that still gain.
 test('Module.optimize / binaryen.js-style optimize(): -Oz in OZ_ROUNDS rounds, in place', async () => {
-  const zig = bytesOf(
+  const input = bytesOf(
     readFileSync(
-      new URL('../../wabt-ts/wasmtk/15_IdiomaticCatch_Stress.wat', import.meta.url),
+      new URL('../../wabt-ts/wasmtk/1_channels.wat', import.meta.url),
       'utf8',
     ),
   );
   const rounds = (n: number) => {
-    const m = readForPasses(zig);
+    const m = readForPasses(input);
     optimizeRoundsInPlace(m, OZ, (r) => r.addDefaultOptimizationPasses(), n);
     return writeWasm(m);
   };
   const three = rounds(OZ_ROUNDS);
   assert(three.length < rounds(1).length, 'the module no longer gains from a second round');
 
-  const ir = readForPasses(zig);
+  const ir = readForPasses(input);
   const api = await new Module(ir).optimize('-Oz');
   assertEquals(api, three);
   assertEquals(writeWasm(ir), three); // in place: the caller's `ir` is the optimized module
@@ -145,7 +147,7 @@ test('Module.optimize / binaryen.js-style optimize(): -Oz in OZ_ROUNDS rounds, i
   try {
     binaryen.setShrinkLevel(2);
     binaryen.setOptimizeLevel(2);
-    const mod = binaryen.readBinary(zig);
+    const mod = binaryen.readBinary(input);
     mod.optimize();
     assertEquals(mod.emitBinary(), three);
   } finally {
