@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-14, on win-x64: item 31 steps 47–51 (owner: faithful ports of "Not built"); steps 47–54 (step 54 committed WITHOUT a gate, owner 12-14; first: rerun the gate; step 53 gate 32/32)
+Updated: 2026-12-15, on win-x64: item 31 steps 47–54 (owner: faithful ports of "Not built"); step 54 gated after its commit: 32/32 at a023d968f (2026-12-15); item 31's next step is the owner's
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
