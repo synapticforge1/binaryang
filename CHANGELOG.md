@@ -4,6 +4,12 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--coalesce-locals` merges locals that hold the same value, as upstream's
+  does:** a copy through a `local.tee`, two locals given the same constant, and a constant zero
+  beside a local still at its default no longer keep separate locals. This undoes a size loss at
+  `-O4` from `--simplify-locals-nostructure` (the six benchmark modules +1,684 bytes; now 469
+  below binaryen's `-O4`), and `-O2` and above shrink: the six −398 bytes at `-Oz`, −170 at
+  `-O2`; the corpus −510 at `-Oz`. Run speed unchanged.
 - **Output change. `-O2` and above run `--simplify-locals-nostructure` where upstream does,**
   before the locals are coalesced, in every round of function passes: the six benchmark modules'
   `-Oz` output −13 bytes, the corpus −516; `-O2` +77 on the six. Run speed unchanged.

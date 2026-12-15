@@ -22,10 +22,11 @@
  *    (their value can be read by a later use) and which `local.get`s end a
  *    live range — both fall out of the backward scan over each block's
  *    actions starting from the block's `end`.
- * 4. Builds an interference graph by walking each block forward: at each
- *    effective set, all currently live locals (other than the one being
- *    written) interfere with it — except the local a COPY
- *    (`local.set x (local.get y)`) reads, which then holds the same value.
+ * 4. Builds an interference graph by walking each block forward, numbering the
+ *    value each local holds: at each effective set, every live local holding a
+ *    different value interferes with it. A COPY (`local.set x (local.get y)` or
+ *    `local.set x (local.tee y …)`) gives x y's number, a constant its
+ *    literal's, and a variable starts as its type's zero.
  *    Params interfere with each other pairwise; zero-initialised locals that
  *    are live at function entry interfere with every param.
  * 5. Greedily colours the interference graph — each non-param local takes a
@@ -48,12 +49,30 @@
  * @license MIT
  */
 
-import { asRegion, type Expression, ExpressionKind, makeDrop, makeNop } from '../ir/expressions.ts';
+import {
+  asRegion,
+  type Expression,
+  ExpressionKind,
+  type LocalTeeExpr,
+  makeDrop,
+  makeNop,
+} from '../ir/expressions.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { mapExpression, walkExpression } from '../ir/walk.ts';
 import { buildCFG, type CFG, computeLiveness, type LivenessAction } from './cfg.ts';
-import { requireIndex, varIndex } from '../ir/ir.ts';
+import {
+  type Const,
+  constF32,
+  constF64,
+  constI32,
+  constI64,
+  constV128,
+  requireIndex,
+  type ValueType,
+  varIndex,
+} from '../ir/ir.ts';
+import { Type } from '../core/types.ts';
 
 // ---------------------------------------------------------------------------
 // Pass class
@@ -150,9 +169,14 @@ function _coalesceFunction(fn: WasmFunction): void {
     }
   }
 
-  // Per-block forward scan to record interference at each effective set.
+  // Per-block forward scan to record interference at each effective set. One value numbering
+  // for the whole function, as upstream's: a constant has one number in every block.
+  const numbering = new _ValueNumbering();
   for (const b of cfg.blocks) {
-    _markBlockInterference(b, effectiveSet, endsLiveRange, interferes);
+    const initial = b === cfg.entry
+      ? (x: number) => x < numParams ? numbering.unique() : numbering.ofZero(fn.locals[x]!.type)
+      : () => numbering.unique();
+    _markBlockInterference(b, initial, numbering, effectiveSet, endsLiveRange, interferes);
   }
 
   // 4. Greedy slot assignment ---------------------------------------------
@@ -312,28 +336,107 @@ function _classifyActions(
 // Forward interference marking for one block
 // ---------------------------------------------------------------------------
 
+/**
+ * Locals interfere where their live ranges overlap AND they may hold different values — upstream's
+ * `calculateInterferences`. Each local carries a value number through the block: a set of a
+ * `local.get` or a `local.tee` (a COPY) takes its source's number, a constant its literal's, any
+ * other value a new one; an effective set interferes with every live local whose number differs.
+ * A local's number at the block's start is `initial`'s (lazily, as only the locals the block
+ * touches matter): at the entry a param's is unique and a variable's is its type's zero, elsewhere
+ * each is unique ("might have a different value at the start"). 🔧 Open-work 31: only a set of a
+ * bare `local.get` counted, so `local.set $a (local.tee $t …)` — Flatten's copy once
+ * SimplifyLocalsNoStructure sinks its value — kept two locals for one value (six -O4 +1,684).
+ */
 function _markBlockInterference(
   block: { actions: LivenessAction[]; start: ReadonlySet<number> },
+  initial: (local: number) => number,
+  numbering: _ValueNumbering,
   effectiveSet: ReadonlySet<Expression>,
   endsLiveRange: ReadonlySet<Expression>,
   interferes: _InterferenceMatrix,
 ): void {
+  const values = new Map<number, number>();
+  const numberOf = (x: number): number => {
+    let v = values.get(x);
+    if (v === undefined) values.set(x, v = initial(x));
+    return v;
+  };
   const live = new Set(block.start);
   for (const a of block.actions) {
     if (a.kind === 'get') {
       if (endsLiveRange.has(a.origin)) live.delete(a.index);
       continue;
     }
-    // set
+    // set / tee: the value it writes, numbered even when nothing reads it (a copy of it may be).
+    const value = _setValue(a.origin);
+    const number = value.kind === ExpressionKind.LocalGet || value.kind === ExpressionKind.LocalTee
+      ? numberOf(requireIndex(value.var, 'local index'))
+      : numbering.of(value);
+    values.set(a.index, number);
     if (!effectiveSet.has(a.origin)) continue;
-    // A COPY (`local.set x (local.get y)`) leaves x and y holding one value, so
-    // it does not make them interfere; a later write to either, while the other
-    // is live, does (as upstream's liveness does).
-    const source = _copySource(a.origin);
     for (const other of live) {
-      if (other !== a.index && other !== source) interferes.set(other, a.index);
+      if (other !== a.index && numberOf(other) !== number) interferes.set(other, a.index);
     }
     live.add(a.index);
+  }
+}
+
+/** The value a `local.set` / `local.tee` action's origin writes. */
+function _setValue(set: Expression): Expression {
+  if (set.kind !== ExpressionKind.LocalSet && set.kind !== ExpressionKind.LocalTee) {
+    throw new Error(`CoalesceLocals: a set action's origin is a ${set.kind}`);
+  }
+  return set.value;
+}
+
+/**
+ * Upstream's `ValueNumbering` (`src/ir/numbering.h`): a constant's number is its literal's, so two
+ * locals given the same constant hold one value; anything else gets a number of its own. Numeric
+ * constants only: a reference constant (`ref.null`, `ref.func`, `ref.i31`) and a reference
+ * local's default get their own numbers here, which can only keep apart what upstream merges.
+ */
+class _ValueNumbering {
+  #next = 0;
+  readonly #literals = new Map<string, number>();
+  unique(): number {
+    return this.#next++;
+  }
+  #ofKey(key: string): number {
+    let v = this.#literals.get(key);
+    if (v === undefined) this.#literals.set(key, v = this.#next++);
+    return v;
+  }
+  of(e: Expression): number {
+    return e.kind === ExpressionKind.Const ? this.#ofKey(_literalKey(e.value)) : this.unique();
+  }
+  /** A variable's value at the function's entry: its type's zero. */
+  ofZero(type: ValueType): number {
+    const zero = _ZEROS.get(type);
+    return zero === undefined ? this.unique() : this.#ofKey(_literalKey(zero));
+  }
+}
+
+const _ZEROS = new Map<unknown, Const>([
+  [Type.I32, constI32(0)],
+  [Type.I64, constI64(0n)],
+  [Type.F32, constF32(0)],
+  [Type.F64, constF64(0n)],
+  [Type.V128, constV128(new Uint8Array(16))],
+]);
+
+/** A numeric literal as a key: its type and its bits. */
+function _literalKey(c: Const): string {
+  switch (c.type) {
+    case Type.I32:
+      return `i32 ${c.value | 0}`;
+    case Type.I64:
+      return `i64 ${BigInt.asIntN(64, c.value)}`;
+    case Type.F32:
+      return `f32 ${c.bits >>> 0}`;
+    case Type.F64:
+      return `f64 ${BigInt.asUintN(64, c.bits)}`;
+    case Type.V128:
+      return `v128 ${c.bytes.join(',')}`;
   }
 }
 
@@ -469,6 +572,9 @@ function _rewriteBody(
   /** Whether `value` (already renamed) reads the very slot being written. */
   const readsSlot = (value: Expression, slot: number) =>
     value.kind === ExpressionKind.LocalGet && requireIndex(value.var, 'local index') === slot;
+  /** A tee of `slot` (already renamed): writing its value to `slot` again does nothing more. */
+  const teesSlot = (value: Expression, slot: number): value is LocalTeeExpr =>
+    value.kind === ExpressionKind.LocalTee && requireIndex(value.var, 'local index') === slot;
 
   return mapExpression(expr, (e) => {
     if (e.kind === ExpressionKind.LocalSet) {
@@ -478,6 +584,9 @@ function _rewriteBody(
       const slot = mapping[cur] ?? cur;
       // A copy onto ITSELF once coalesced does nothing (upstream drops it too).
       if (readsSlot(e.value, slot)) return makeNop();
+      // A set of a tee of its own slot (a copy through a tee, coalesced): the set of the value,
+      // as upstream's `set->value = subSet->value`.
+      if (teesSlot(e.value, slot)) return { ...e, var: varIndex(slot), value: e.value.value };
       if (slot !== cur) return { ...e, var: varIndex(slot) };
       return e;
     }
@@ -489,6 +598,8 @@ function _rewriteBody(
       const slot = mapping[cur] ?? cur;
       // A tee of the slot it writes is just that read.
       if (readsSlot(e.value, slot)) return e.value;
+      // A tee of a tee of the same slot: the inner one alone.
+      if (teesSlot(e.value, slot)) return e.value;
       if (slot !== cur) return { ...e, var: varIndex(slot) };
       return e;
     }

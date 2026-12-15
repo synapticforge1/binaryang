@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-15, on win-x64: item 31 steps 47–54 (owner: faithful ports of "Not built"); step 54 gated after its commit: 32/32 at a023d968f (2026-12-15); item 31's next step is the owner's
+Updated: 2026-12-15, win-x64: item 31 to step 55 (-O4: CoalesceLocals' value numbering); 54 gated 32/32
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
