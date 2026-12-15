@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-15, win-x64: item 31 to step 55 (-O4: CoalesceLocals' value numbering); 54 gated 32/32
+Updated: 2026-12-15, win-x64: item 31 to step 55 (-O4: value numbering); 55 gated 32/32 at cb698af19
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
