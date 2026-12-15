@@ -43,6 +43,16 @@ const leb = (v: number): number[] => {
   } while (v);
   return o;
 };
+/** A non-negative `v` as a SIGNED LEB128, as `i32.const` reads its immediate. */
+const sleb = (v: number): number[] => {
+  const o: number[] = [];
+  for (;;) {
+    const b = v & 0x7f;
+    v >>>= 7;
+    if (v === 0 && (b & 0x40) === 0) return [...o, b];
+    o.push(b | 0x80);
+  }
+};
 const section = (id: number, body: number[]) => [id, ...leb(body.length), ...body];
 /** One exported `() -> ()` function: `locals` i32 locals, and `code` as its body (before `end`). */
 function fn(locals: number, code: number[] = []): Uint8Array {
@@ -130,10 +140,14 @@ describe('security round 2 — CoalesceLocals is bounded by the input, not by th
     expect(m.functions[0]!.locals.length).toBe(1);
   });
 
-  /** All `n` locals live at once: each set, then each read and dropped. */
+  /**
+   * All `n` locals live at once, each holding a DIFFERENT value: each set to its own constant, then
+   * each read and dropped. (Set to one constant they hold one value, and CoalesceLocals' value
+   * numbering — upstream's, open-work 31 step 55 — rightly gives them one slot.)
+   */
   const allLive = (n: number) => {
     const code: number[] = [];
-    for (let i = 0; i < n; i++) code.push(0x41, 0, 0x21, ...leb(i));
+    for (let i = 0; i < n; i++) code.push(0x41, ...sleb(i), 0x21, ...leb(i));
     for (let i = 0; i < n; i++) code.push(0x20, ...leb(i), 0x1a);
     return fn(n, code);
   };
