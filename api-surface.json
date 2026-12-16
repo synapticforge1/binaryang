@@ -2519,6 +2519,7 @@
   "MinifyImports",
   "MinifyImportsAndExports",
   "MinifyImportsAndExportsAndModules",
+  "OnceReduction",
   "OptimizeInstructions",
   "PickLoadSigns",
   "Precompute",

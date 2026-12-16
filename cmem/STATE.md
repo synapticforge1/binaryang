@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: open-work 63 group 1 being ported here from opt/below-upstream (owner: 4.3.0); 2 of 5: DIE at 8b773cb95, reorder-globals
+Updated: 2026-12-16, win-x64: open-work 63 group 1 being ported here from opt/below-upstream (owner: 4.3.0); 3 of 5: DIE 8b773cb95, reorder-globals edf0bb99a, once-reduction
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);

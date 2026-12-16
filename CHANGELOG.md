@@ -4,6 +4,13 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `-O2` and above run `--once-reduction` after the first
+  `--remove-unused-module-elements`, as upstream does; added: `--once-reduction`
+  (`OnceReduction`).** A function that runs its body only the first time (an `if` on a global it
+  then sets) is not called again where an earlier call certainly ran; a once function whose body
+  only calls another once function loses its own guard. One difference from upstream: a
+  `return_call` to such a function stays (upstream turns it into `nop`, which loses the return;
+  reported as WebAssembly/binaryen#9540). The six benchmark modules and the corpus are unchanged.
 - **Output change. `-O2` and above, and `-Os` / `-Oz`, run `--reorder-globals` after the last
   `--remove-unused-module-elements`, as upstream does; added: `--reorder-globals`
   (`ReorderGlobals`) and `--reorder-globals-always` (`ReorderGlobalsAlways`).** In a module with
