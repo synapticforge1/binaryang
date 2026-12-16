@@ -202,6 +202,12 @@ counts plus 0.095 of the dependents'), each a minimal topological sort; the one 
 bytes wins. Matches wasm-opt on upstream's 18 lit modules and 40 random ones. Below 128 globals
 nothing moves, so six and corpus unchanged.
 
+**63** (open-work 63, group 1): OnceReduction, upstream's, after the first RUME from -O2, on our
+CFG walker and dominator tree (step 31). Matches wasm-opt on 32 of upstream's lit modules (one
+with legacy `pop` unread). Not ported: `@binaryen.idempotent`. Kept, where upstream's differs: a
+`return_call` to a once function (upstream nops it and loses the return; a report is drafted in
+`cmem/local/`). Six and corpus unchanged.
+
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
 section). Item 2's rule stands: never `-all` against the corpus; `--disable-compact-imports` with it.
