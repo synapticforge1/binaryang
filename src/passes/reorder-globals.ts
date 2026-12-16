@@ -31,6 +31,7 @@
  * @license MIT
  */
 
+import { pushAll } from '../core/arrays.ts';
 import { ExternalKind } from '../core/binary.ts';
 import { ExpressionKind, type RegionExpr } from '../ir/expressions.ts';
 import type { Global } from '../ir/ir.ts';
@@ -60,7 +61,7 @@ export class ReorderGlobalsPass implements Pass {
       }
     });
     const imported = all.length;
-    all.push(...module.globals);
+    pushAll(all, module.globals);
     const n = all.length;
     if (n < 128 && !this.always) return;
 

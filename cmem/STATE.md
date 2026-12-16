@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: item 63 step 62 (reorder-globals); 61 regated at 29d1e2536: 31/32, lts EBUSY (a Windows lock on the CLI rename), lts alone passes; 62 pending
+Updated: 2026-12-16, win-x64: item 63 step 62 (reorder-globals); 61 regated at 29d1e2536: 31/32, lts EBUSY (a Windows lock on the CLI rename), lts alone passes; 62 at bc85ddbba 30/32 (C9 spread), fixed; 62 pending
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
