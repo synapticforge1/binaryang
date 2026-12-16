@@ -171,8 +171,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     calls different locals, so CodeFolding cannot fold them (no rule missing). **53** (owner: nostructure next): its 82 was
     our sink refusing a value with control flow: six -Oz −93, -O2
     −121, corpus −1,509; nostructure 82 → 16. **54** (owner: upstream's slot): scheduled, six
-    -Oz −13, -O2 +77, corpus −516 (not -O1, whose list has no SimplifyLocals); fixed Flatten sharing a `br_table`'s value. **55–58:** CoalesceLocals' value numbering,
-    its slot order; rse; SimplifyLocals' block return (six -O4 −593 vs upstream). **Next:** owner.
+    -Oz −13, -O2 +77, corpus −516 (not -O1, whose list has no SimplifyLocals); fixed Flatten sharing a `br_table`'s value. **55–59:** CoalesceLocals' value numbering,
+    its slot order; rse; SL block return; RUB's dropped br_if (six -O4 −595 vs upstream). **Next:** owner.
 
 61. ⏸ **A wider corpus from `ProgrammingLanguageExamples` (owner, 2026-12-14: "when we have
     upstreams full pass port in place").** Build new wasm files from the examples in the sibling

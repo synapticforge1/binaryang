@@ -71,7 +71,7 @@ describe('a block opening with a br_if to itself becomes an if', () => {
     await same(before, after, INPUTS);
   });
 
-  it('NOT when something else branches to the block, or the block carries a value', async () => {
+  it('NOT when something else branches to the block; a value, as upstream', async () => {
     const other = rub(`(module
       (func (export "f") (param i32) (result i32) (local i32)
         (block $b
@@ -103,7 +103,10 @@ describe('a block opening with a br_if to itself becomes an if', () => {
           (br_if $b (i32.eqz (local.get 0)))
           (drop)
           (i32.const 7))))`);
-    expect(value.text).toContain('block');
+    // Read as `(drop (br_if $b (local.get 0) …))`: since step 59 upstream's `restructureIf` for a
+    // dropped `br_if` makes it an `if` with a result (remove_unused_brs_dropped_br_if).
+    expect(value.text).not.toContain('block');
+    expect(value.text).toContain('(if (result i32)');
     await same(value.before, value.after, INPUTS);
   });
 

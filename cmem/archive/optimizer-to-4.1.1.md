@@ -315,3 +315,23 @@ upstream's `CostAnalyzer` (`_tooCostly`; a height limit lost six -O2 11 bytes); 
 a one-entry `br_table` as a `br_if`. Corpus -Oz → **806,577** (−1,077). Dropped: porting
 `optimizeLoop` (+267), a second round (six -O2 +70), splicing an unbranched first block (+49).
 Left: 200 (1_fib-rs 66). Test: `remove_unused_brs_tables.test.ts` (28).
+
+## Open-work 31, steps 35–42 (moved from optimizer.md 2026-12-15)
+
+**35:** RUME drops a closed table nothing live names, its segments and functions: **799,941**; left 0.
+🔧 Not when that renumbers a segment an instruction names (the gate: spec `table_init.11`).
+**36:** Directize ported (we had none), before each Inlining and last; plain function types only.
+🔧 Equal-but-named ref types made traps (spec `type-equivalence`). **799,700** (−241); left 0.
+**37:** MergeBlocks (we had none): a block evaluated first gives its head to the list; prototyped
+on our output first (1,496). **798,343** (−1,357), six -Oz **136,646**; optimizer +1–4%.
+**38:** RUB `optimizeSwitch`'s three expansions (229 → 161 left): **798,265** (−78). Tried and dropped:
+`optimizeLoop` (161 → 130 left, but corpus +270: our pipeline lacks the cleanups after it; the
+`br_if` swap alone +2). 🔧 The gate: C9 (no `push(...x)` in src/). **39:** Case 1b takes several values:
+**798,248** (−17). Left: loops (need the cleanups upstream runs after `optimizeLoop`).
+**40:** ssa-nomerge's 98 (six 45) was its new locals' numbering (by old local; upstream: post-order),
+which CoalesceLocals follows: **798,148** (−100), six -Oz **136,622**. Note: our -Oz run twice saves 220 on the six.
+**41:** `optimizeLoop` + re-sweep: **798,112** (−36), six 136,617. Past a trapping arm (Zig panics) +75 on the six,
+and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a result lost its value (a lowered
+`br_table` trampoline): such loops are left alone; sizes unchanged.
+**42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
+**797,212** (−900), six -Oz **136,543**. Speed rechecked 12-11 (41 → 44, and step by step): unchanged. -O1 too: −1,717.

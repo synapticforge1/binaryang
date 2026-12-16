@@ -114,23 +114,7 @@ first use (zig-releasefast).
 
 **Steps 17–23** (2026-12-07/08; corpus -Oz 810,790 → 806,577), with the corpus FLOOR (848, upstream's StackIR): archive.
 **Steps 24–34** (to 2026-12-09; corpus -Oz 806,577 → 800,091): moved to the archive.
-**35:** RUME drops a closed table nothing live names, its segments and functions: **799,941**; left 0.
-🔧 Not when that renumbers a segment an instruction names (the gate: spec `table_init.11`).
-**36:** Directize ported (we had none), before each Inlining and last; plain function types only.
-🔧 Equal-but-named ref types made traps (spec `type-equivalence`). **799,700** (−241); left 0.
-**37:** MergeBlocks (we had none): a block evaluated first gives its head to the list; prototyped
-on our output first (1,496). **798,343** (−1,357), six -Oz **136,646**; optimizer +1–4%.
-**38:** RUB `optimizeSwitch`'s three expansions (229 → 161 left): **798,265** (−78). Tried and dropped:
-`optimizeLoop` (161 → 130 left, but corpus +270: our pipeline lacks the cleanups after it; the
-`br_if` swap alone +2). 🔧 The gate: C9 (no `push(...x)` in src/). **39:** Case 1b takes several values:
-**798,248** (−17). Left: loops (need the cleanups upstream runs after `optimizeLoop`).
-**40:** ssa-nomerge's 98 (six 45) was its new locals' numbering (by old local; upstream: post-order),
-which CoalesceLocals follows: **798,148** (−100), six -Oz **136,622**. Note: our -Oz run twice saves 220 on the six.
-**41:** `optimizeLoop` + re-sweep: **798,112** (−36), six 136,617. Past a trapping arm (Zig panics) +75 on the six,
-and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a result lost its value (a lowered
-`br_table` trampoline): such loops are left alone; sizes unchanged.
-**42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
-**797,212** (−900), six -Oz **136,543**. Speed rechecked 12-11 (41 → 44, and step by step): unchanged. -O1 too: −1,717.
+**Steps 35–42** (to 2026-12-11; corpus -Oz 800,091 → 797,212): moved to the archive.
 **-Oz rounds (12-11; owner "run 3 times minimum"):** fixed point at 3; read back between rounds
 beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not LocalCSE, +42). Six
 -Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
@@ -203,6 +187,13 @@ out of a branch, nor does upstream's). Held to upstream: six −51, not −75. S
 (−75), -O2 **138,120** (−77), -O3, -Os −77, -O4 −83 (593 under upstream's); corpus -Oz
 **793,760** (−33). Speed unchanged (an A/A pair on JSC swings −6 % to +8 %). Re-ranked after:
 remove-unused-brs 13, merge-locals 8, the rest ≤ 0.
+**59** (owner: RUB's 13): net of zig-releasefast #1's 20 (−7 elsewhere), and step 58's: its
+`br_if` form leaves `(local.set $x (block $b (drop (br_if $b (local.get $x) c)) …))`. Upstream's
+`restructureIf` for a dropped `br_if` with a value (ours had only the value-less form): an `if`
+with the value as an arm when it has no side effects and may pass the condition, else a `select`
+when the rest has none; `optimizeSetIf` (step 52) then sets in one arm. Six -Oz **135,543** (−43),
+-O2 **138,101** (−19), -O3, -Os −43, -O4 −2 (595 under upstream's); corpus -Oz **793,713** (−47),
+-O2 −45, -O3 −132, -O4 −20, -Os −64. Speed unchanged. RUB 13 → −14; left: merge-locals 8.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

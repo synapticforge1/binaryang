@@ -4,6 +4,10 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--remove-unused-brs` turns a block that starts with a dropped `br_if` to
+  itself into an `if` (or a `select`), as upstream's does.** Before, only a `br_if` without a
+  value was. The six benchmark modules −43 bytes at `-Oz`, −19 at `-O2`; the corpus −47 at
+  `-Oz`, −132 at `-O3`. Run speed unchanged.
 - **Output change. `--simplify-locals` gives a block a result in more cases, as upstream's
   does:** the `local.set` at each way out of the block need no longer come right before it,
   only be free to move there, and a `br_if` out of the block counts as a way out (its value

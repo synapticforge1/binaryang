@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-15, win-x64: item 31 to step 58 (SimplifyLocals' block return); 58 gate pending
+Updated: 2026-12-15, win-x64: item 31 to step 59 (RUB's dropped br_if); 58 gated 32/32 at 621c047f6; 59 pending
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);

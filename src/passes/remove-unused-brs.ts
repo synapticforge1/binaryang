@@ -1029,6 +1029,50 @@ function _sealed(e: Expression): boolean {
   return depth === 1;
 }
 
+/**
+ * Upstream's `restructureIf` for a dropped `br_if` with a value (open-work 31 step 59): a block
+ * whose only branch is a `br_if` to itself, its first statement, its value dropped:
+ *
+ *     (block $b (drop (br_if $b v c)) rest…)  →  (if c (then v) (else rest…))
+ *
+ * when `v` has no side effects and may change places with `c` (it may now not run). When it has
+ * some, it must still run, so the rest runs whatever `c` is and before it: when rest… has no
+ * side effects and may change places with `c`,  →  `(select v (block rest…) c)`. Either carries
+ * the block's one value type. RemoveUnusedBrs' `optimizeSetIf` then takes an arm that copies the
+ * local being set: `(local.set $x (if c (then (local.get $x)) (else …)))` sets only in the other.
+ */
+function _droppedLeadingBrIf(
+  block: Extract<Expression, { kind: typeof ExpressionKind.Block }>,
+): Expression | null {
+  const first = block.children[0];
+  if (first?.kind !== ExpressionKind.Drop) return null;
+  const br = first.value;
+  if (
+    br.kind !== ExpressionKind.Break || br.condition === undefined || br.values.length !== 1 ||
+    labelName(br.target) !== block.label || br.type === Unreachable
+  ) return null;
+  const type = typeOf(block);
+  const rest = block.children.slice(1);
+  if (rest.length === 0 || type === None || type === Unreachable || slots(type).length !== 1) {
+    return null;
+  }
+  const t = type as ValueType;
+  const label = block.label;
+  const value = br.values[0]!;
+  const condition = br.condition;
+  if ([value, condition, ...rest].some((c) => branchTargets(c).has(label))) return null;
+  const byCondition = deepEffects(condition);
+  const byValue = deepEffects(value);
+  if (!hasSideEffects(byValue)) {
+    if (invalidates(byCondition, byValue)) return null;
+    return makeIf(condition, makeRegion([value], t), makeRegion(rest, t), '', t);
+  }
+  const others = makeBlock(rest, null, t);
+  const byRest = deepEffects(others);
+  if (hasSideEffects(byRest) || invalidates(byCondition, byRest)) return null;
+  return makeSelect(value, others, condition, typeof t === 'object' ? t as ValueType : null);
+}
+
 /** A valueless `br_if` to `label`, with no other values. */
 const _isBrIfTo = (e: Expression | undefined, label: string): e is BreakExpr =>
   e?.kind === ExpressionKind.Break && e.condition !== undefined && e.values.length === 0 &&
@@ -1056,6 +1100,8 @@ function _leadingBrIfToIf(
   block: Extract<Expression, { kind: typeof ExpressionKind.Block }>,
 ): Expression | null {
   if (blockParamsOf(block) !== undefined) return null;
+  const dropped = _droppedLeadingBrIf(block);
+  if (dropped !== null) return dropped;
   const label = block.label;
   const first = block.children[0];
   if (_isBrIfTo(first, label)) {
