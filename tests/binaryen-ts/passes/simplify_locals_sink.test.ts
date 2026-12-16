@@ -202,7 +202,10 @@ describe('what a value may NOT move past', () => {
           (br_if $out (local.get 0))
           (local.set 1 (i32.add (local.get 1) (i32.const 1))))
         (local.get 1)))`);
-    expect(text).toContain('local.set 1\n');
+    // The 5 is still written before the branch (since step 58 as the `br_if`'s tee, upstream's
+    // block return), never sunk into the `add` the branch may skip.
+    expect(text).toMatch(/local\.(set|tee) 1\s*\(i32\.const 5\)/);
+    expect(text).not.toMatch(/i32\.add\s*\(i32\.const 5\)/);
     await same(before, after, 'f', INPUTS);
   });
 
