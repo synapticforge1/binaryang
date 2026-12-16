@@ -26,6 +26,11 @@
 - **Repo only:** the size baseline is against binaryen 134 (was 133; owner 2026-12-08); WSL has
   binaryen 134.a and wasm-tools 1.264.0 since the same day (platforms.md), and the ratchet compares
   the release number (`binaryenRelease`): the Linux build prints `wasm-opt version 134`, untagged.
+- **Output change (open-work 63 group 1, upstream's passes every -O pipeline runs; owner
+  2026-12-16: "land group 1 on fix/defects-gaps too", ported from `opt/below-upstream` steps
+  61–65):** `--duplicate-import-elimination` added, run at -O1+ in upstream's post-pass slot
+  (after -O1's Vacuum, after the -O2+ inlining rounds; this branch has no DFE); six and corpus
+  unchanged.
 
 **Shipped in 4.2.0** (CHANGELOG § 4.2.0; kept here until the next release): the fixes batch,
 reviewed in 11 rounds (the last with no items), gated on win-x64 and linux-x64. The API surface

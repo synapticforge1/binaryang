@@ -1,14 +1,13 @@
 # STATE: binaryang
 
-Updated: 2026-12-07, on mac-arm64: nesting paused and scoped (open-work 60); runs stopped
+Updated: 2026-12-16, win-x64: open-work 63 group 1 being ported here from opt/below-upstream (owner: 4.3.0); 1 of 5: DIE
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
   publish.yml run 45712317393 green in every job, first attempt
 - 4.1.2 on 2026-11-20, run 44782414500 green in every job, first attempt
-- 4.1.1 on 2026-11-19 (release.md § 4.1.1); run 44639032099 green on the owner's re-run
-- 4.1.0 on 2026-11-19, run 44621909375 green in every job
-- Unreleased on main: nothing; on the branch: 5 changes (unreleased.md, CHANGELOG § Unreleased)
+- 4.1.1 on 2026-11-19 (release.md § 4.1.1), run 44639032099 green on the owner's re-run; 4.1.0 the same day, run 44621909375 green in every job
+- Unreleased on main: nothing; on the branch: 6 changes (unreleased.md, CHANGELOG § Unreleased)
 - Working branch: `fix/defects-gaps`, pushed 2026-12-07 (twice; the second carries open-work
   60's scope and tools and the RemoveUnusedBrs fix, to this record's commit), not merged
 
@@ -36,6 +35,7 @@ Updated: 2026-12-07, on mac-arm64: nesting paused and scoped (open-work 60); run
 2. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 3. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)
+4. Open-work 63 group 1 (owner 12-16: "land group 1 on fix/defects-gaps too"): opt/below-upstream's steps 61–65, a commit each; then baseline, gate
 
 ## Pushed
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes

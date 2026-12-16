@@ -2506,6 +2506,7 @@
   "ConstantPropagation",
   "DCE",
   "DeadArgumentElimination",
+  "DuplicateImportElimination",
   "Flatten",
   "Inlining",
   "InliningOptimizing",

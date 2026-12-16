@@ -4,6 +4,11 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `-O1` and above run `--duplicate-import-elimination` in the global post
+  passes, where upstream runs it; added: `--duplicate-import-elimination`
+  (`DuplicateImportElimination`).** A function imported again under the same module and field
+  name, with the same type, is replaced by the first import everywhere it is referenced. The six
+  benchmark modules and the corpus are unchanged (none repeats an import).
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so
