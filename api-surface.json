@@ -2559,6 +2559,8 @@
   "RemoveUnusedModuleElements",
   "RemoveUnusedNames",
   "RemoveUnusedTypes",
+  "ReorderGlobals",
+  "ReorderGlobalsAlways",
   "ReorderLocals",
   "SSANoMerge",
   "SimplifyGlobals",

@@ -183,7 +183,8 @@
   635 under binaryen; six -Oz −659, -O2 −482, corpus -Oz −880.
 - **Output change (61–, open-work 63 group 1, upstream's passes the -O pipelines run):**
   `--duplicate-import-elimination` added, run at -O1+ after the second DFE (no change on the six
-  or the corpus).
+  or the corpus); `--reorder-globals` and `--reorder-globals-always` added, the first run at -O2+
+  and -Os / -Oz after the last RUME (128+ globals only; no change on the six or the corpus).
 - **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
   at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
   feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only

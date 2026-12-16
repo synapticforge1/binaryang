@@ -705,6 +705,9 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   // And last, where upstream's post passes place it, at every level.
   if (opts.optimizeLevel >= 1) passes.push('Directize');
   if (opts.optimizeLevel >= 1) passes.push('RemoveUnusedModuleElements');
+  // The most-used globals first, after the dead ones are gone: from -O2 or -Os, after
+  // remove-unused-module-elements, as upstream's post passes (open-work 63, step 62).
+  if (opts.optimizeLevel >= 2 || opts.shrinkLevel >= 1) passes.push('ReorderGlobals');
   // The data segments as the fewest bytes that build the same image, in the
   // post passes at every level as upstream runs memory-packing (open-work 2,
   // step 6e).

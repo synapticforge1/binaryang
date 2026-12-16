@@ -120,17 +120,7 @@ beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not L
 -Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
 **-O4 (12-11, owner):** upstream's Flatten + SimplifyLocalsNoTeeNoStructure + LocalCSE after each
 SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
-**45:** SimplifyLocals' equivalent locals. Upstream's read-write grows our stack code (−1,675 was −21).
-**46:** LocalCSE structural keys need ConstraintAnalysis's tee fact (else zig-debug +36).
-**47–51** (owner: faithful ports of "Not built"; upstream finds ~12 on our six). **47:** optimizeLoop's named body block: 0.
-**48:** CodeFolding: return_call tails; a try refuses item by item (upstream's canMove): corpus −2. Not
-ported: a `return` not last in its list (upstream's "pointer" tail). MemoryPacking: no passive segment in the corpus.
-**49:** MemoryPacking: upstream's splitting where the image packing refuses, keeping traps (MP1): 0.
-**50:** SimplifyGlobals(+Optimizing) after the shrink Vacuum: corpus −220, six 0. Reoptimize runs the
-function passes on a view module (unchanged functions cloned); a ref.func moved into code gets `elem declare`.
-**51:** MergeBlocks' rest (later operands past what may change places; block in a list; dropped block
-losing its br values; throw): six -Oz −24, -O2 −46, corpus −135. A labelled block's head moves only
-if it pushes nothing: a stack value stays for the branch to discard (spec `unwind.wast`).
+**Steps 45–51** (to 2026-12-14; SimplifyLocals, LocalCSE, the "Not built" ports 47–51): moved to the archive.
 **52:** -O4 (six +288, corpus +4,931 over -O3) is Flatten's output not rebuilt: SimplifyLocals' `if`
 forms (step 12 measured +1,106 without) + RUB `optimizeSetIf` (br arm, copy arm): six -Oz −11, -O2 −11,
 corpus -Oz +3 (the one-armed form; owner: faithful), corpus -O4 799,292 (−2,787). Left at -O4:
@@ -205,6 +195,12 @@ upstream's); -O2, -Os unchanged (not run there); corpus -Oz **793,500** (−213)
 every level; DFE's redirecting moved into `replace-functions.ts` (upstream's
 `OptUtils::replaceFunctions`), which both use. Declared types compare by reference, narrower
 than upstream's canonical types (fewer merges, never a wrong one). Six and corpus unchanged.
+
+**62** (open-work 63, group 1): ReorderGlobals and ReorderGlobalsAlways, upstream's, after the
+last RUME from -O2 or -Os. Its four orders (none, counts, counts plus the dependents' counts,
+counts plus 0.095 of the dependents'), each a minimal topological sort; the one with the fewest LEB
+bytes wins. Matches wasm-opt on upstream's 18 lit modules and 40 random ones. Below 128 globals
+nothing moves, so six and corpus unchanged.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

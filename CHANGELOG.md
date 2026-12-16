@@ -4,6 +4,13 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `-O2` and above, and `-Os` / `-Oz`, run `--reorder-globals` after the last
+  `--remove-unused-module-elements`, as upstream does; added: `--reorder-globals`
+  (`ReorderGlobals`) and `--reorder-globals-always` (`ReorderGlobalsAlways`).** In a module with
+  128 or more globals, the most-used globals get the lowest indices, so the instructions that
+  name them take fewer bytes: upstream's order (use counts, a global before the initializers
+  that read it, imports first). The six benchmark modules and the corpus are unchanged (none has
+  128 globals).
 - **Output change. `-O1` and above run `--duplicate-import-elimination` after
   `--duplicate-function-elimination`, as upstream does; added: `--duplicate-import-elimination`
   (`DuplicateImportElimination`).** A function imported again under the same module and field

@@ -86,6 +86,7 @@ import './code-folding.ts';
 import './merge-similar-functions.ts';
 import './duplicate-function-elimination.ts';
 import './duplicate-import-elimination.ts';
+import './reorder-globals.ts';
 import './directize.ts';
 import './merge-blocks.ts';
 import './reorder-locals.ts';
