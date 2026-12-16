@@ -574,6 +574,9 @@ const functionPasses = (opts: PassOptions): string[] => [
   // point, as upstream's precompute-propagate loops).
   'PrecomputePropagate',
   'OptimizeInstructions',
+  // A local.set moved past a conditional branch, or into the if arm that reads it: after
+  // precompute, from -O2 or -Oz, as upstream (open-work 63, step 64).
+  ...(opts.optimizeLevel >= 2 || opts.shrinkLevel >= 2 ? ['CodePushing'] : []),
   // Sets sunk into their reads, with no block or `if` results yet, before CoalesceLocals — where
   // upstream places simplify-locals-nostructure (open-work 31, step 54, the owner's call: faithful;
   // six -Oz +11, corpus -Oz −516). Upstream follows it with vacuum, reorder-locals and

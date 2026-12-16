@@ -186,7 +186,8 @@
   or the corpus); `--reorder-globals` and `--reorder-globals-always` added, the first run at -O2+
   and -Os / -Oz after the last RUME (128+ globals only; no change on the six or the corpus);
   `--once-reduction` added, run at -O2+ after the first RUME (no change on the six or the corpus;
-  a `return_call` to a once function kept, where upstream's loses the return).
+  a `return_call` to a once function kept, where upstream's loses the return); `--code-pushing`
+  added, in the function passes from -O2 or -Oz after the first precompute (six -Oz 135,504 → 135,484 (−20), -O2 138,101 → 137,945 (−156), corpus -Oz 793,500 → 793,499 (−1)).
 - **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
   at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
   feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only

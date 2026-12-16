@@ -336,7 +336,7 @@ and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a 
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
 **797,212** (−900), six -Oz **136,543**. Speed rechecked 12-11 (41 → 44, and step by step): unchanged. -O1 too: −1,717.
 
-## Steps 45–51 (moved from optimizer.md 2026-12-16)
+## Steps 45–52 (moved from optimizer.md 2026-12-16)
 
 **45:** SimplifyLocals' equivalent locals. Upstream's read-write grows our stack code (−1,675 was −21).
 **46:** LocalCSE structural keys need ConstraintAnalysis's tee fact (else zig-debug +36).
@@ -349,3 +349,7 @@ function passes on a view module (unchanged functions cloned); a ref.func moved 
 **51:** MergeBlocks' rest (later operands past what may change places; block in a list; dropped block
 losing its br values; throw): six -Oz −24, -O2 −46, corpus −135. A labelled block's head moves only
 if it pushes nothing: a stack value stays for the branch to discard (spec `unwind.wast`).
+**52:** -O4 (six +288, corpus +4,931 over -O3) is Flatten's output not rebuilt: SimplifyLocals' `if`
+forms (step 12 measured +1,106 without) + RUB `optimizeSetIf` (br arm, copy arm): six -Oz −11, -O2 −11,
+corpus -Oz +3 (the one-armed form; owner: faithful), corpus -O4 799,292 (−2,787). Left at -O4:
+Flatten's extra locals stop CodeFolding's panic tails (zig-debug #39: `if … call $6 … unreachable`).

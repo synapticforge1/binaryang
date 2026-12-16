@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: item 63 step 63 (once-reduction); 61–62 gated at 6a50b869e: 32/32; 63 pending
+Updated: 2026-12-16, win-x64: item 63 step 64 (code-pushing); 61–62 at 6a50b869e 32/32; 63 at d27e04c7b 32/32; 64 pending
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);

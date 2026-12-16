@@ -120,11 +120,7 @@ beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not L
 -Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
 **-O4 (12-11, owner):** upstream's Flatten + SimplifyLocalsNoTeeNoStructure + LocalCSE after each
 SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
-**Steps 45–51** (to 2026-12-14; SimplifyLocals, LocalCSE, the "Not built" ports 47–51): moved to the archive.
-**52:** -O4 (six +288, corpus +4,931 over -O3) is Flatten's output not rebuilt: SimplifyLocals' `if`
-forms (step 12 measured +1,106 without) + RUB `optimizeSetIf` (br arm, copy arm): six -Oz −11, -O2 −11,
-corpus -Oz +3 (the one-armed form; owner: faithful), corpus -O4 799,292 (−2,787). Left at -O4:
-Flatten's extra locals stop CodeFolding's panic tails (zig-debug #39: `if … call $6 … unreachable`).
+**Steps 45–52** (to 2026-12-14; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt): moved to the archive.
 **53:** a set whose value holds control flow sinks (upstream's `canSink`; ours refused blocks, loops and
 branches): six -Oz −93, -O2 −121, corpus −1,509. A set inside a sunk value passes its grown height out
 (nesting limit). SimplifyLocalsNoStructure registered; at upstream's slot +11 six -Oz, so not scheduled.
@@ -207,6 +203,13 @@ CFG walker and dominator tree (step 31). Matches wasm-opt on 32 of upstream's li
 with legacy `pop` unread). Not ported: `@binaryen.idempotent`. Kept, where upstream's differs: a
 `return_call` to a once function (upstream nops it and loses the return; a report is drafted in
 `cmem/local/`). Six and corpus unchanged.
+
+**64** (open-work 63, group 1): CodePushing, upstream's, in the function passes after the first
+PrecomputePropagate and OptimizeInstructions, from -O2 or -Oz. `effects.ts` gains upstream's
+`transfersControlFlow`, `mayNotReturn` and `hasUnremovableSideEffects`. Differs from wasm-opt
+only where our effects do: no `call.without.effects`, and calls never throw, so a set moves past
+a call in a `try` where upstream's stays (safe: a read a throw reaches comes later in the walk,
+or before the set, which makes the local ineligible). six -Oz 135,504 → 135,484 (−20), -O2 138,101 → 137,945 (−156), corpus -Oz 793,500 → 793,499 (−1).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

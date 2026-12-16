@@ -2529,6 +2529,7 @@
   "Asyncify",
   "CoalesceLocals",
   "CodeFolding",
+  "CodePushing",
   "ConstantPropagation",
   "ConstraintAnalysis",
   "DCE",

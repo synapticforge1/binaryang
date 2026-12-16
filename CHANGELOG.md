@@ -4,6 +4,12 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `-O2` and above, and `-Oz`, run `--code-pushing` in the function passes after
+  the first `--precompute-propagate` and `--optimize-instructions`, as upstream does; added:
+  `--code-pushing` (`CodePushing`).** A `local.set` whose value has no side effect, and whose local
+  is read only after it, moves past a conditional branch to the path that reads it, or into the
+  one arm of an `if` that reads it, so the other paths do not compute it. Smaller output on the
+  six benchmark modules and the corpus: six -Oz 135,504 → 135,484 (−20), -O2 138,101 → 137,945 (−156), corpus -Oz 793,500 → 793,499 (−1) bytes.
 - **Output change. `-O2` and above run `--once-reduction` after the first
   `--remove-unused-module-elements`, as upstream does; added: `--once-reduction`
   (`OnceReduction`).** A function that runs its body only the first time (an `if` on a global it

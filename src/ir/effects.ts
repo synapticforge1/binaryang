@@ -22,8 +22,8 @@
  * and message) is behaviour, which the behaviour gates compare.
  */
 
-import { type Expression, ExpressionKind } from './expressions.ts';
-import { walkExpression } from './walk.ts';
+import { type Expression, ExpressionKind, labelName } from './expressions.ts';
+import { visitChildren, walkExpression } from './walk.ts';
 import { anyOpcodeName } from '../core/opcode.ts';
 import type { Var } from './ir.ts';
 
@@ -392,5 +392,146 @@ export function invalidates(a: Effects, b: Effects): boolean {
   // any two implicit traps change places).
   const twoKinds = a.trap && b.trap && (a.trapsOtherwise || b.trapsOtherwise);
   if ((a.trap && _observable(b)) || (b.trap && _observable(a)) || twoKinds) return true;
+  return false;
+}
+
+// ---------------------------------------------------------------------------
+// Upstream's transfers of control (open-work 63, steps 64–65: CodePushing, DAE)
+// ---------------------------------------------------------------------------
+
+/** Post-order: each node after its children, in evaluation order. Iterative. */
+export function postorder(root: Expression, visit: (e: Expression) => void): void {
+  const stack: { e: Expression; done: boolean }[] = [{ e: root, done: false }];
+  const kids: Expression[] = [];
+  while (stack.length > 0) {
+    const top = stack.pop()!;
+    if (top.done) {
+      visit(top.e);
+      continue;
+    }
+    stack.push({ e: top.e, done: true });
+    kids.length = 0;
+    visitChildren(top.e, (c) => kids.push(c));
+    for (let i = kids.length - 1; i >= 0; i--) stack.push({ e: kids[i]!, done: false });
+  }
+}
+
+/**
+ * Upstream's `hasUnremovableSideEffects` of a value (traps may happen): any side effect, a
+ * transfer of control out of it, or a loop that may not end (`mayNotReturn`).
+ */
+export function hasUnremovableSideEffects(value: Expression): boolean {
+  const effects = deepEffects(value);
+  if (effects.branches) effects.branches = transfersControlFlow(value) || mayNotReturn(value);
+  return hasSideEffects(effects);
+}
+
+/** A loop that a branch inside it goes back to (upstream's `mayNotReturn`). */
+export function mayNotReturn(root: Expression): boolean {
+  let found = false;
+  postorder(root, (e) => {
+    if (!found && e.kind === ExpressionKind.Loop && e.label !== '') {
+      const label = e.label;
+      found = branchesTo(e, label);
+    }
+  });
+  return found;
+}
+
+function branchesTo(root: Expression, label: string): boolean {
+  let found = false;
+  postorder(root, (x) => {
+    if (found) return;
+    if (
+      (x.kind === ExpressionKind.Break || x.kind === ExpressionKind.BrOn) &&
+      labelName(x.target) === label
+    ) {
+      found = true;
+    } else if (x.kind === ExpressionKind.Switch) {
+      found = x.targets.some((t) => labelName(t) === label) || labelName(x.defaultTarget) === label;
+    }
+  });
+  return found;
+}
+
+/**
+ * Upstream's `transfersControlFlow`: a branch to a label not defined around it within `root`, a
+ * `return` or return call, a throw not inside the body of a `try` / `try_table` with a
+ * `catch_all` within `root`, a `delegate` to a label outside it.
+ */
+export function transfersControlFlow(root: Expression): boolean {
+  const scope = new Map<string, number>();
+  const open = (label: string) => {
+    if (label !== '') scope.set(label, (scope.get(label) ?? 0) + 1);
+  };
+  const close = (label: string) => {
+    if (label !== '') scope.set(label, scope.get(label)! - 1);
+  };
+  const outside = (label: string) => (scope.get(label) ?? 0) === 0;
+  type Task = { e: Expression; caught: number } | { close: string };
+  const stack: Task[] = [{ e: root, caught: 0 }];
+  while (stack.length > 0) {
+    const t = stack.pop()!;
+    if ('close' in t) {
+      close(t.close);
+      continue;
+    }
+    const { e, caught } = t;
+    switch (e.kind) {
+      case ExpressionKind.Return:
+        return true;
+      case ExpressionKind.Call:
+      case ExpressionKind.CallIndirect:
+      case ExpressionKind.CallRef:
+        if (e.isReturn === true) return true;
+        break;
+      case ExpressionKind.Break:
+      case ExpressionKind.BrOn:
+        if (outside(labelName(e.target))) return true;
+        break;
+      case ExpressionKind.Switch:
+        if (e.targets.some((l) => outside(labelName(l))) || outside(labelName(e.defaultTarget))) {
+          return true;
+        }
+        break;
+      case ExpressionKind.Throw:
+      case ExpressionKind.ThrowRef:
+      case ExpressionKind.Rethrow:
+        if (caught === 0) return true;
+        break;
+      case ExpressionKind.Try: {
+        if (e.delegate !== undefined && outside(labelName(e.delegate))) return true;
+        const all = e.catches.some((c) => c.tag === undefined);
+        open(e.label);
+        stack.push({ close: e.label });
+        // Catch bodies run outside the try's own catching.
+        for (let k = e.catches.length - 1; k >= 0; k--) {
+          stack.push({ e: e.catches[k]!.body, caught });
+        }
+        stack.push({ e: e.body, caught: caught + (all ? 1 : 0) });
+        continue;
+      }
+      case ExpressionKind.TryTable: {
+        for (const c of e.catches) if (outside(labelName(c.target))) return true;
+        const all = e.catches.some((c) => c.tag === undefined);
+        open(e.label);
+        stack.push({ close: e.label });
+        stack.push({ e: e.body, caught: caught + (all ? 1 : 0) });
+        continue;
+      }
+      default:
+        break;
+    }
+    if (
+      e.kind === ExpressionKind.Block || e.kind === ExpressionKind.Loop ||
+      e.kind === ExpressionKind.If
+    ) {
+      open(e.label);
+      stack.push({ close: e.label });
+    }
+    const kids: Expression[] = [];
+    visitChildren(e, (c) => kids.push(c));
+    for (let k = kids.length - 1; k >= 0; k--) stack.push({ e: kids[k]!, caught });
+  }
   return false;
 }
