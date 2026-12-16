@@ -3,7 +3,7 @@
 // Copyright 2026 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 //
-// The duplicate-import-elimination pass (open-work 63, step 61):
+// The duplicate-import-elimination pass (open-work 63, group 1):
 // `src/passes/duplicate-import-elimination.ts`. Upstream's test (calls, table elements and the
 // start function of a repeated import name the first; the same import under another type stays),
 // then an exported import, a `ref.func`, an `exact` import against an inexact one, another module
