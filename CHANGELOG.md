@@ -4,6 +4,11 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--simplify-locals` gives a block a result in more cases, as upstream's
+  does:** the `local.set` at each way out of the block need no longer come right before it,
+  only be free to move there, and a `br_if` out of the block counts as a way out (its value
+  becomes a `local.tee`). The six benchmark modules −75 bytes at `-Oz`, −77 at `-O2`; the
+  corpus −33 at `-Oz`. Run speed unchanged.
 - **Output change. `-O2` and above run `--rse` before the final `--vacuum`, as upstream does;
   added: `--rse` (`RedundantSetElimination`).** A `local.set` that writes the value its local
   already holds is removed. The six benchmark modules −28 bytes at `-Oz` and `-O2`; the corpus

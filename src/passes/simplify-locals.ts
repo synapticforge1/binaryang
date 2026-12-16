@@ -46,6 +46,7 @@ import {
   type LocalSetExpr,
   makeBlock,
   makeBreak,
+  makeDrop,
   makeLocalGet,
   makeLocalSet,
   makeLocalTee,
@@ -1181,19 +1182,22 @@ function _setIndex(e: Expression | undefined): number | undefined {
  *     (block $b …(local.set $x a) (br $b)… …(local.set $x c))
  *  →  (local.set $x (block $b (result T) …(br $b a)… …c))
  *
- * `T` is the local's declared type. For a block, every branch to it must be a plain `br`
- * ending its list right after a set of the local (any other branch to it, or a label declared
- * twice, stops it), and its own last statement is the fall-through's set. Nothing moves: each
- * value runs where it ran, and the one write of the local happens as control leaves the
- * construct, where the set it replaces was the last thing that path did. One `local.set` per
- * way out but one goes. True when something changed.
- *
- * Measured, not kept: upstream's `if` form, `(if c (then … (local.set $x a)) (else … (local.set $x
- * b)))` → `(local.set $x (if (result T) c …))`: six modules 0, corpus +1,106 bytes — the passes
- * after it (CodeFolding's arms among them) work on void `if`s (open-work 31, step 12).
+ * `T` is the local's declared type. Every branch to the block must be a value-less `br` or
+ * `br_if` standing in a list (any other branch to it, or a label declared twice, stops it). At
+ * each, and at the block's end, a set of the local must be sinkable: later in its list only
+ * statements it may change places with (`_armSinkables`; a `br_if`'s condition too). Of the
+ * locals set at all of them, the lowest index (upstream's ordered map). Each value moves to its
+ * way out: a `br`'s value; a `br_if`'s, as a tee, the branch dropped, as it still falls
+ * through; the end's, the block's result. One `local.set` per way out but one goes. True when
+ * something changed. Upstream's `optimizeBlockReturn` (step 58, which added the sinkables and
+ * `br_if`; before it, only a set right before a plain `br` and as the last statement). Kept
+ * from before, beyond upstream: a block that never falls through, when every way out is a
+ * plain `br`, takes the sets at its ways alone (upstream's sinkables are empty there; held to
+ * upstream, the six −51 where this gives −75, step 58).
  */
 function _structureRound(fn: WasmFunction): boolean {
-  // One walk indexes the function: the plain `br`s ending a list, and every label reference.
+  // One walk indexes the function: the value-less `br`s and `br_if`s in a list, and every label
+  // reference.
   const seen = new Set<Expression>();
   const declared = new Map<string, number>();
   const refs = new Map<string, number>();
@@ -1214,26 +1218,39 @@ function _structureRound(fn: WasmFunction): boolean {
     }
     for (const l of branchTargetList(e)) ref(l);
     if (e.kind !== ExpressionKind.Block && e.kind !== ExpressionKind.Region) return;
-    const last = e.children[e.children.length - 1];
-    if (
-      last?.kind === ExpressionKind.Break && last.condition === undefined &&
-      last.values.length === 0
-    ) {
-      const l = labelName(last.target);
-      ways.set(l, [...(ways.get(l) ?? []), { list: e.children, at: e.children.length - 1 }]);
-    }
+    e.children.forEach((c, at) => {
+      if (c.kind !== ExpressionKind.Break || c.values.length !== 0) return;
+      const l = labelName(c.target);
+      ways.set(l, [...(ways.get(l) ?? []), { list: e.children, at }]);
+    });
   });
   // An edit by node identity needs a tree, not a graph.
   if (shared) return false;
 
   const typeOfLocal = (i: number) => fn.locals[i]?.type;
 
+  // The sets that may move to a way out: the sinkables before it in its list, and for a
+  // `br_if` past its condition too (upstream notes the branch after its condition is visited).
+  const atWay = (w: { list: Expression[]; at: number }): Map<number, number> => {
+    const out = _armSinkables(w.list.slice(0, w.at));
+    const condition = (w.list[w.at] as BreakExpr).condition;
+    if (condition === undefined) return out;
+    const by = deepEffects(condition);
+    for (const [i, at] of out) {
+      if (
+        by.localsRead.has(i) || by.localsWritten.has(i) || by.pop ||
+        invalidates(deepEffects(w.list[at]!), by)
+      ) out.delete(i);
+    }
+    return out;
+  };
+
   // The blocks: each whose every way out sets one local. Nested ones fold in the same round:
-  // a way's set is followed by its `br`, a fall-through's set ends its list, so no node is
-  // edited for two blocks, and the rebuild below recurses through both.
+  // no set passes a branch (`invalidates`), so a set belongs to one way out of one block only,
+  // and the rebuild below recurses through both.
   const chosen = new Map<
     Expression,
-    { t: ValueType; label: string; set: LocalSetExpr; fallsThrough: boolean }
+    { t: ValueType; label: string; set: LocalSetExpr; end: LocalSetExpr | undefined }
   >();
   const removed = new Set<Expression>();
   const brs = new Map<Expression, LocalSetExpr>();
@@ -1244,28 +1261,47 @@ function _structureRound(fn: WasmFunction): boolean {
     ) return;
     const into = ways.get(e.label) ?? [];
     if (into.length === 0 || refs.get(e.label) !== into.length) return;
-    if (!into.every((w) => w.at > 0)) return;
     // The fall-through sets the local too — or there is none: the last statement never falls
-    // through (often the block's own last `br`, one of the ways above).
+    // through (often the block's own last `br`, one of the ways above). Without one, only plain
+    // `br`s: a `br_if`'s tee already writes the local the block's set would write again, and
+    // when that set is later found dead, its dropped block keeps the tee (MergeBlocks takes no
+    // value with side effects out of a branch): zig-debug +222 bytes on the six (step 58).
     const last = e.children[e.children.length - 1];
     const fallsThrough = last !== undefined && !neverFallsThrough(last);
-    const set = (fallsThrough ? last : into[0]!.list[into[0]!.at - 1]) as LocalSetExpr;
-    const i = _setIndex(set);
-    const t = i === undefined ? undefined : typeOfLocal(i);
-    if (t === undefined || !into.every((w) => _setIndex(w.list[w.at - 1]) === i)) return;
-    chosen.set(e, { t, label: e.label, set, fallsThrough });
-    for (const w of into) {
-      const set = w.list[w.at - 1] as LocalSetExpr;
-      removed.add(set);
-      brs.set(w.list[w.at]!, set);
-    }
+    const conditional = (w: { list: Expression[]; at: number }) =>
+      (w.list[w.at] as BreakExpr).condition !== undefined;
+    if (!fallsThrough && into.some(conditional)) return;
+    const atEnd = fallsThrough ? _armSinkables(e.children) : undefined;
+    const atWays = into.map(atWay);
+    // Of the locals set at every way out, the lowest index, as upstream's ordered map gives.
+    const i = _lowest(
+      [...(atEnd ?? atWays[0]!).keys()].filter((k) =>
+        atWays.every((m) => m.has(k)) && typeOfLocal(k) !== undefined
+      ),
+    );
+    if (i === undefined) return;
+    const sets = into.map((w, n) => w.list[atWays[n]!.get(i)!] as LocalSetExpr);
+    const end = atEnd === undefined ? undefined : e.children[atEnd.get(i)!] as LocalSetExpr;
+    if ([...sets, ...(end === undefined ? [] : [end])].some((s) => removed.has(s))) return;
+    chosen.set(e, { t: typeOfLocal(i)!, label: e.label, set: end ?? sets[0]!, end });
+    into.forEach((w, n) => {
+      removed.add(sets[n]!);
+      brs.set(w.list[w.at]!, sets[n]!);
+    });
+    if (end !== undefined) removed.add(end);
   });
   if (chosen.size === 0) return false;
   // Top-down over the ORIGINAL nodes, which the index above names.
   const rebuild = (e: Expression): Expression => {
     const set = brs.get(e);
     if (set !== undefined) {
-      return makeBreak(labelName((e as BreakExpr).target), undefined, [rebuild(set.value)]);
+      const br = e as BreakExpr;
+      const label = labelName(br.target);
+      if (br.condition === undefined) return makeBreak(label, undefined, [rebuild(set.value)]);
+      // A `br_if` still falls through: the local is written on both paths, by a tee.
+      const t = typeOfLocal(requireIndex(set.var, 'local index'))!;
+      const value = makeLocalTee(set.var, rebuild(set.value), t);
+      return makeDrop(makeBreak(label, rebuild(br.condition), [value]));
     }
     if (e.kind !== ExpressionKind.Block && e.kind !== ExpressionKind.Region) {
       return mapChildrenShallow(e, rebuild);
@@ -1273,9 +1309,7 @@ function _structureRound(fn: WasmFunction): boolean {
     const children = e.children.filter((c) => !removed.has(c)).map(rebuild);
     const block = chosen.get(e);
     if (block === undefined) return { ...e, children } as Expression;
-    const body = block.fallsThrough
-      ? [...children.slice(0, -1), (children[children.length - 1] as LocalSetExpr).value]
-      : children;
+    const body = block.end === undefined ? children : [...children, rebuild(block.end.value)];
     return makeLocalSet(block.set.var, makeBlock(body, block.label, block.t));
   };
   fn.body = rebuild(fn.body) as typeof fn.body;

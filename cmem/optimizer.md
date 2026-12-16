@@ -192,6 +192,17 @@ in the passes). Shared now: `passes/value-numbering.ts` (cached by expression) a
 `canReorder` for `br_if`; six unchanged by these). Six -Oz **135,661** (−28), -O2 **138,197**
 (−28), -O3, -Os −28, -O4 −60 (510 under upstream's); corpus -Oz **793,793** (−2), -O2 −4, -Os +3.
 rse 28 → 0. Speed unchanged.
+**58** (owner 12-15: nostructure, then re-rank): nostructure's 6 was already 0 (steps 55–57).
+Re-ranked (one round, six 135,832): simplify-locals 64, merge-locals 8, the rest ≤ 0. The 64 was
+upstream's `optimizeBlockReturn`, which takes the sinkables at each way out and at the end (we
+took only a set right before a plain `br`, and last) and takes `br_if`s (a tee, the branch
+dropped). Ported. Our extension (a block that never falls through, from its ways alone) is kept
+for plain `br`s only: with `br_if`s, zig-debug +222 (30 dropped result blocks: the tee and the
+block's set wrote one local twice, CoalesceLocals dropped the set, and MergeBlocks takes no tee
+out of a branch, nor does upstream's). Held to upstream: six −51, not −75. Six -Oz **135,586**
+(−75), -O2 **138,120** (−77), -O3, -Os −77, -O4 −83 (593 under upstream's); corpus -Oz
+**793,760** (−33). Speed unchanged (an A/A pair on JSC swings −6 % to +8 %). Re-ranked after:
+remove-unused-brs 13, merge-locals 8, the rest ≤ 0.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
