@@ -314,19 +314,31 @@ export function outcomes(
   const { exportName, original } = renaming(map);
   const log: string[] = [];
   let exports: WebAssembly.Exports;
+  let mod: WebAssembly.Module | undefined;
   try {
     // The wrappers go onto the bytes as they are: the original's and each
     // variant's alike, after the variant was made (`v128.ts`) — keyed by the
     // name each export has in THESE bytes.
     const sigs = new Map([...v128].map(([field, sig]) => [exportName(field), sig]));
-    const mod = new WebAssembly.Module(withV128Wrappers(bytes, sigs) as BufferSource);
+    mod = new WebAssembly.Module(withV128Wrappers(bytes, sigs) as BufferSource);
     exports = new WebAssembly.Instance(mod, importsFor(mod, log, original)).exports;
   } catch (e) {
     const err = e as Error;
     const kind = err instanceof WebAssembly.CompileError ? 'INVALID' : 'instantiation fails';
-    // An import is named in the message; a renamed one has other names, and the
-    // failure is the same one — so it is compared by its position alone.
-    const msg = err.message.replace(/@\+\d+/g, '').replace(/(Import #\d+) "[^"]*" "[^"]*"/g, '$1');
+    // An import is named in the message by its position, and in some engines by its names too.
+    // Neither holds through the pipeline: a renamed import has other names, and one that
+    // repeats an earlier import is removed (`--duplicate-import-elimination`), which moves the
+    // imports after it. So it is compared by the names the ORIGINAL gives it.
+    const imports = mod === undefined ? [] : WebAssembly.Module.imports(mod);
+    const msg = err.message.replace(/@\+\d+/g, '').replace(
+      /Import #(\d+)(?: "[^"]*" "[^"]*")?/g,
+      (all, i: string) => {
+        const imp = imports[Number(i)];
+        if (imp === undefined) return all;
+        const [was, wasName] = original(imp.module, imp.name);
+        return `Import "${was}" "${wasName}"`;
+      },
+    );
     return [`${kind}: ${msg}${log.length > 0 ? ` {${log.join(' ')}}` : ''}`];
   }
   // What the START function called, then each invocation's calls, in order.

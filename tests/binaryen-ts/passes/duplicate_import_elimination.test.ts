@@ -44,7 +44,7 @@ function trace(bytes: Uint8Array): string[] {
     },
   };
   const inst = new WebAssembly.Instance(new WebAssembly.Module(bytes as BufferSource), { env });
-  (inst.exports.run as () => void)();
+  (inst.exports['run'] as () => void)();
   return log;
 }
 
@@ -67,7 +67,7 @@ test("DIE: upstream's test, calls, table and start name the first import", () =>
     if (Array.isArray(v)) v.forEach(walk);
     else if (v !== null && typeof v === 'object') {
       const o = v as Record<string, unknown>;
-      if (o.kind === ExpressionKind.Call) callees.push(JSON.stringify(o.func));
+      if (o['kind'] === ExpressionKind.Call) callees.push(JSON.stringify(o['func']));
       Object.values(o).forEach(walk);
     }
   };
@@ -159,7 +159,12 @@ test('DIE: an exact import and an inexact one of the same type stay two', () => 
 });
 
 test('DIE: scheduled after the second DuplicateFunctionElimination at -O1 and -O2+', () => {
-  for (const opts of [{ optimizeLevel: 1, shrinkLevel: 0 }, { optimizeLevel: 2, shrinkLevel: 2 }]) {
+  for (
+    const opts of [{ optimizeLevel: 1, shrinkLevel: 0 }, {
+      optimizeLevel: 2,
+      shrinkLevel: 2,
+    }] as const
+  ) {
     const mod = readForPasses(wat2wasm('(module)').binary);
     const passes = new PassRunner(mod, opts).addDefaultOptimizationPasses().queue.map((q) =>
       q.name

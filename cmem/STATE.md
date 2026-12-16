@@ -1,13 +1,12 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: item 63 step 61 (duplicate-import-elimination); 60 gated 32/32 at 66962ee3e; 61 pending
+Updated: 2026-12-16, win-x64: item 63 step 61; 61 gated 30/32 at fcd3cbe0d (DIE test types, import key in spec-behaviour), fixed
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
   publish.yml run 45712317393 green in every job, first attempt
 - 4.1.2 on 2026-11-20, run 44782414500 green in every job, first attempt
-- 4.1.1 on 2026-11-19 (release.md § 4.1.1); run 44639032099 green on the owner's re-run
-- 4.1.0 on 2026-11-19, run 44621909375 green in every job
+- 4.1.1 on 2026-11-19 (release.md § 4.1.1), run 44639032099 green on the owner's re-run; 4.1.0 the same day, run 44621909375 green in every job
 - Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
 - Working branch: `fix/defects-gaps`, pushed 2026-12-07 (twice; the second carries open-work
   60's scope and tools and the RemoveUnusedBrs fix), not merged; gate 32 / 32 on win-x64
@@ -39,7 +38,7 @@ Updated: 2026-12-16, win-x64: item 63 step 61 (duplicate-import-elimination); 60
    prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable, 45 equivalent locals, 46 LocalCSE keys + tee fact; 47–51 the "Not built" ports
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
-4. Item 63 (owner 12-16): group 1 in 4.3.0, groups 2–3 next. Letters: H37 + reflog drafted (handoffs.md); C59, H12, H19 wait; "Tested on" before 4.3.0
+4. Item 63 (owner 12-16): group 1 in 4.3.0 (ported here, then onto fix/defects-gaps), groups 2–3 next. Letters: H37 + reflog drafted (handoffs.md); C59, H12, H19 wait; "Tested on" before 4.3.0
 
 ## Pushed
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes
@@ -53,6 +52,7 @@ Updated: 2026-12-16, win-x64: item 63 step 61 (duplicate-import-elimination); 60
 
 ## Waiting on owner
 - Note on issue #1 that the fixes shipped in 4.1.1 (closed already)
+- Post the binaryen issue: OnceReduction nops a redundant return_call (owner: report it; draft cmem/local/)
 
 ## Read next
 - design-decisions.md: Bun runs with memory64 on; engine limits; no skips
