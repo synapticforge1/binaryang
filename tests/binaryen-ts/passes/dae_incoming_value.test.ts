@@ -48,7 +48,10 @@ describe('a parameter whose incoming value nothing reads goes', () => {
     await same(before, after, INPUTS);
   });
 
-  it('and one passed on only to it goes in the next round', async () => {
+  // Upstream's rule for unprofitable rounds: a round whose one removal is from a function with one
+  // caller stops further removal, so the parameter `$outer` only passed on stays. `wasm-opt --dae`
+  // (version 134) leaves `$outer` with both parameters too.
+  it('and one passed on only to it stays: one removal at one caller ends removal', async () => {
     const { before, after, params } = dae(`(module
       (func $inner (param i32 i32) (result i32)
         (local.set 0 (i32.const 5))
@@ -56,6 +59,21 @@ describe('a parameter whose incoming value nothing reads goes', () => {
       (func $outer (param i32 i32) (result i32) (call $inner (local.get 0) (local.get 1)))
       (func (export "f") (param i32 i32) (result i32) (call $outer (local.get 0) (local.get 1))))`);
     expect(params('$inner')).toBe(1);
+    expect(params('$outer')).toBe(2);
+    await same(before, after, INPUTS);
+  });
+
+  it('and with two removals in the round, the one passed on goes in the next', async () => {
+    const { before, after, params } = dae(`(module
+      (func $inner (param i32 i32) (result i32)
+        (local.set 0 (i32.const 5))
+        (i32.add (local.get 0) (local.get 1)))
+      (func $other (param i32) (result i32) (i32.const 1))
+      (func $outer (param i32 i32) (result i32) (call $inner (local.get 0) (local.get 1)))
+      (func (export "f") (param i32 i32) (result i32)
+        (i32.add (call $outer (local.get 0) (local.get 1)) (call $other (local.get 0)))))`);
+    expect(params('$inner')).toBe(1);
+    expect(params('$other')).toBe(0);
     expect(params('$outer')).toBe(1);
     await same(before, after, INPUTS);
   });

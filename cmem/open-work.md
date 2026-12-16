@@ -162,7 +162,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     instrumentation, printing, strip, opt-in optimizers) — **in the next release, for the GC
     languages** (item 61). On the six and the corpus each scores 0 (no GC, no multivalue there).
     Group 1 as item 31's steps, each gated: **61** duplicate-import-elimination, **62**
-    reorder-globals, **63** once-reduction, **64** code-pushing.
+    reorder-globals, **63** once-reduction, **64** code-pushing, **65** dae-optimizing.
 62. ⏸ **Pass order by kind (owner, 12-14).** Precompute first; then, each step, the kind with the
     most bytes saved per compute cost, and so on, at every -O level. After 61's examples are ready.
 

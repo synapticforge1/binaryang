@@ -31,7 +31,8 @@
  *
  * Not here: `@binaryen.idempotent` functions (upstream treats them as once with a made-up global);
  * this IR carries no such annotation. And a `return_call` to a once function is never removed:
- * upstream's would be made a `nop`, so the code after it, which never ran, would run.
+ * upstream's would be made a `nop`, so the code after it, which never ran, would run
+ * (reported as WebAssembly/binaryen#9540).
  *
  * Upstream runs it in the global pre-passes from -O2, after memory-packing; so does this.
  *

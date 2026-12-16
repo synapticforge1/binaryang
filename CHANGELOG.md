@@ -4,6 +4,14 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--dae` is upstream's whole dead-argument-elimination, and `-O2` and above
+  run `--dae-optimizing` where they ran `--dae` (before the function passes); added:
+  `--dae-optimizing` (`DeadArgumentEliminationOptimizing`).** As upstream's: a result no caller
+  uses is removed (each `return`'s value dropped); an operand with side effects is moved to a
+  local before the call, so the parameter can still go; a change upstream finds unprofitable is
+  not made; dae-optimizing re-optimizes the functions it changed. Six -Oz 135,484 → 135,470 (−14),
+  -O2 137,945 → 137,946 (+1, accepted by the owner), corpus -Oz 793,499 → 793,430 (−69) bytes.
+  Upstream runs dae-optimizing after the function passes; there it costs six -O2 +106.
 - **Output change. `-O2` and above, and `-Oz`, run `--code-pushing` in the function passes after
   the first `--precompute-propagate` and `--optimize-instructions`, as upstream does; added:
   `--code-pushing` (`CodePushing`).** A `local.set` whose value has no side effect, and whose local
@@ -15,8 +23,8 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   (`OnceReduction`).** A function that runs its body only the first time (an `if` on a global it
   then sets) is not called again where an earlier call certainly ran; a once function whose body
   only calls another once function loses its own guard. One difference from upstream: a
-  `return_call` to such a function stays (upstream turns it into `nop`, which loses the return).
-  The six benchmark modules and the corpus are unchanged.
+  `return_call` to such a function stays (upstream turns it into `nop`, which loses the return;
+  reported as WebAssembly/binaryen#9540). The six benchmark modules and the corpus are unchanged.
 - **Output change. `-O2` and above, and `-Os` / `-Oz`, run `--reorder-globals` after the last
   `--remove-unused-module-elements`, as upstream does; added: `--reorder-globals`
   (`ReorderGlobals`) and `--reorder-globals-always` (`ReorderGlobalsAlways`).** In a module with

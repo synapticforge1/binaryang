@@ -336,7 +336,7 @@ and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a 
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
 **797,212** (−900), six -Oz **136,543**. Speed rechecked 12-11 (41 → 44, and step by step): unchanged. -O1 too: −1,717.
 
-## Steps 45–52 (moved from optimizer.md 2026-12-16)
+## Steps 45–54 (moved from optimizer.md 2026-12-16)
 
 **45:** SimplifyLocals' equivalent locals. Upstream's read-write grows our stack code (−1,675 was −21).
 **46:** LocalCSE structural keys need ConstraintAnalysis's tee fact (else zig-debug +36).
@@ -353,3 +353,12 @@ if it pushes nothing: a stack value stays for the branch to discard (spec `unwin
 forms (step 12 measured +1,106 without) + RUB `optimizeSetIf` (br arm, copy arm): six -Oz −11, -O2 −11,
 corpus -Oz +3 (the one-armed form; owner: faithful), corpus -O4 799,292 (−2,787). Left at -O4:
 Flatten's extra locals stop CodeFolding's panic tails (zig-debug #39: `if … call $6 … unreachable`).
+**53:** a set whose value holds control flow sinks (upstream's `canSink`; ours refused blocks, loops and
+branches): six -Oz −93, -O2 −121, corpus −1,509. A set inside a sunk value passes its grown height out
+(nesting limit). SimplifyLocalsNoStructure registered; at upstream's slot +11 six -Oz, so not scheduled.
+**54** (owner: faithful): it runs at upstream's slot after all, after the second
+OptimizeInstructions, -O2+ (six -Oz 136,163 −13, -O2 138,583 +77, corpus -Oz 794,380 −516). Not
+ported: upstream's vacuum, reorder-locals, RUB right after it (+245 six -Oz), nor -O1's slot (our
+-O1 runs no SimplifyLocals at all). The gate caught a Flatten bug: a value `br_table` gave each
+target's set one shared value object, so NS's sink into it ran a call twice (spec left-to-right
+-O4); each target now gets a copy (a check over the spec modules found none other in 17 min, stopped unfinished).

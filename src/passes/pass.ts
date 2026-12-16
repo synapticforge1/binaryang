@@ -269,11 +269,12 @@ const underRunner = new WeakSet<WasmModule>();
 
 /**
  * Upstream's names for passes registered here under another: `dae` is upstream's name for
- * dead-argument-elimination (`wasm-opt --dae`). Keys are compared as {@link resolvePassName}
- * normalises.
+ * dead-argument-elimination (`wasm-opt --dae`), `dae-optimizing` its optimizing form. Keys are
+ * spelled as {@link resolvePassName} normalises: lower case, no `-` or `_`.
  */
 const PASS_ALIASES: Readonly<Record<string, string>> = {
   dae: 'DeadArgumentElimination',
+  daeoptimizing: 'DeadArgumentEliminationOptimizing',
   rse: 'RedundantSetElimination',
 };
 
@@ -649,8 +650,10 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   // Before the function passes, which then fold in the constants it turns
   // parameters into (open-work 2, step 4b; corpus -Oz −5.3 KB). Upstream runs
   // it after them and re-optimizes what changed: measured, −5.4 KB for four
-  // more passes; both places, −5.6 KB.
-  if (opts.optimizeLevel >= 2) passes.push('DeadArgumentElimination');
+  // more passes; both places, −5.6 KB. Since step 65 (open-work 63) it is upstream's
+  // dae-optimizing in this slot; measured against upstream's slot and both: corpus −69 bytes,
+  // six -Oz −14, six -O2 +1 (owner accepted 2026-12-16); upstream's slot, six -O2 +106.
+  if (opts.optimizeLevel >= 2) passes.push('DeadArgumentEliminationOptimizing');
 
   if (opts.optimizeLevel === 1) {
     // DuplicateImportElimination right after the second duplicate-function-elimination, as

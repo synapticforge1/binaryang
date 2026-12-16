@@ -2534,6 +2534,7 @@
   "ConstraintAnalysis",
   "DCE",
   "DeadArgumentElimination",
+  "DeadArgumentEliminationOptimizing",
   "Directize",
   "DuplicateFunctionElimination",
   "DuplicateImportElimination",

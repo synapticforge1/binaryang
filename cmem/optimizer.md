@@ -120,16 +120,7 @@ beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not L
 -Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
 **-O4 (12-11, owner):** upstream's Flatten + SimplifyLocalsNoTeeNoStructure + LocalCSE after each
 SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
-**Steps 45–52** (to 2026-12-14; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt): moved to the archive.
-**53:** a set whose value holds control flow sinks (upstream's `canSink`; ours refused blocks, loops and
-branches): six -Oz −93, -O2 −121, corpus −1,509. A set inside a sunk value passes its grown height out
-(nesting limit). SimplifyLocalsNoStructure registered; at upstream's slot +11 six -Oz, so not scheduled.
-**54** (owner: faithful): it runs at upstream's slot after all, after the second
-OptimizeInstructions, -O2+ (six -Oz 136,163 −13, -O2 138,583 +77, corpus -Oz 794,380 −516). Not
-ported: upstream's vacuum, reorder-locals, RUB right after it (+245 six -Oz), nor -O1's slot (our
--O1 runs no SimplifyLocals at all). The gate caught a Flatten bug: a value `br_table` gave each
-target's set one shared value object, so NS's sink into it ran a call twice (spec left-to-right
--O4); each target now gets a copy (a check over the spec modules found none other in 17 min, stopped unfinished).
+**Steps 45–54** (to 2026-12-14; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt, NS sinks control flow): moved to the archive.
 **55** (owner: -O4): step 54 cost six -O4 +1,684 (gap to upstream's -O4 16 → 1,700; -O4 was
 not measured at 54). Flatten's copy `a = t`, once NS sinks `t`'s value, is `a = (tee t …)`; our
 CoalesceLocals counted only a bare get as a copy, so both stayed. Ported upstream's
@@ -201,8 +192,8 @@ nothing moves, so six and corpus unchanged.
 **63** (open-work 63, group 1): OnceReduction, upstream's, after the first RUME from -O2, on our
 CFG walker and dominator tree (step 31). Matches wasm-opt on 32 of upstream's lit modules (one
 with legacy `pop` unread). Not ported: `@binaryen.idempotent`. Kept, where upstream's differs: a
-`return_call` to a once function (upstream nops it and loses the return; a report is drafted in
-`cmem/local/`). Six and corpus unchanged.
+`return_call` to a once function (upstream nops it and loses the return; the owner reported it
+as binaryen#9540, 2026-12-16, with a fix; when upstream fixes it, match the fix). Six and corpus unchanged.
 
 **64** (open-work 63, group 1): CodePushing, upstream's, in the function passes after the first
 PrecomputePropagate and OptimizeInstructions, from -O2 or -Oz. `effects.ts` gains upstream's
@@ -210,6 +201,16 @@ PrecomputePropagate and OptimizeInstructions, from -O2 or -Oz. `effects.ts` gain
 only where our effects do: no `call.without.effects`, and calls never throw, so a set moves past
 a call in a `try` where upstream's stays (safe: a read a throw reaches comes later in the walk,
 or before the set, which makes the local ineligible). six -Oz 135,504 → 135,484 (−20), -O2 138,101 → 137,945 (−156), corpus -Oz 793,500 → 793,499 (−1).
+
+**65** (open-work 63, group 1): DeadArgumentElimination made upstream's whole pass: unused
+results removed (the returns' values dropped), operands with effects localized (ChildLocalizer;
+an unreachable one stands as a block of the callee's result type), upstream's unprofitable rule,
+and `dae-optimizing`, which re-optimizes what changed. A bug found by the ratchet: removing a
+result trusted a body's cached type, stale once the function passes dropped a final `return`;
+the last child decides now. In our pre slot (step 4b) it is dae-optimizing; one round of the six,
+-Oz / -O2: that slot −14 / +1, upstream's slot +103 / +106 (MergeSimilarFunctions on rust-debug),
+both slots +81 / +84. Owner accepted the +1 (12-16). Six -Oz 135,484 → 135,470 (−14), -O2
+137,945 → 137,946 (+1), corpus -Oz 793,499 → 793,430 (−69). Speed unchanged on V8 and JSC.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
