@@ -201,6 +201,10 @@ all hold keeps none. Ported step for step (one graph, the trivial tees, a second
 **135,504** (−39; one round −2, so the gain is in later rounds), -O3 −2, -O4 −40 (635 under
 upstream's); -O2, -Os unchanged (not run there); corpus -Oz **793,500** (−213), -O3 −213, -O4
 −235. Speed unchanged. merge-locals 8 → 0: every upstream -Oz pass now finds ≤ 0 on the six.
+**61** (open-work 63, group 1): DuplicateImportElimination, upstream's, after the second DFE at
+every level; DFE's redirecting moved into `replace-functions.ts` (upstream's
+`OptUtils::replaceFunctions`), which both use. Declared types compare by reference, narrower
+than upstream's canonical types (fewer merges, never a wrong one). Six and corpus unchanged.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

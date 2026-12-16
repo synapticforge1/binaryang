@@ -646,7 +646,16 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   if (opts.optimizeLevel >= 2) passes.push('DeadArgumentElimination');
 
   if (opts.optimizeLevel === 1) {
-    passes.push('DCE', 'PickLoadSigns', 'Vacuum', 'DuplicateFunctionElimination', 'ReorderLocals');
+    // DuplicateImportElimination right after the second duplicate-function-elimination, as
+    // upstream's post passes run it at every level (open-work 63, step 61).
+    passes.push(
+      'DCE',
+      'PickLoadSigns',
+      'Vacuum',
+      'DuplicateFunctionElimination',
+      'DuplicateImportElimination',
+      'ReorderLocals',
+    );
   }
   if (opts.optimizeLevel >= 2) {
     pushAll(passes, functionPasses(opts));
@@ -677,7 +686,8 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
     // (open-work 30, step 4).
     // "Optimizations show more functions as duplicate": upstream's post passes, before
     // merge-similar-functions.
-    passes.push('DuplicateFunctionElimination');
+    // Then DuplicateImportElimination, as upstream's post passes (open-work 63, step 61).
+    passes.push('DuplicateFunctionElimination', 'DuplicateImportElimination');
     if (opts.shrinkLevel >= 2) passes.push('MergeSimilarFunctions');
   }
   if (opts.shrinkLevel >= 1) {

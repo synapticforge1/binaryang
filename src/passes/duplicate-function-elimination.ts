@@ -25,13 +25,13 @@
  * @license MIT
  */
 
-import { type Expression, ExpressionKind, makeBlock, type RegionExpr } from '../ir/expressions.ts';
+import { ExpressionKind, makeBlock, type RegionExpr } from '../ir/expressions.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import type { Var } from '../ir/ir.ts';
-import { ExternalKind } from '../core/binary.ts';
-import { mapExpression, walkExpression } from '../ir/walk.ts';
+import { walkExpression } from '../ir/walk.ts';
 import { deepKey } from './code-folding.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
+import { replaceFunctions } from './replace-functions.ts';
 import { structuralJson } from '../ir/structural-json.ts';
 
 /** Removes functions identical to an earlier one, pointing their references at it. */
@@ -120,27 +120,6 @@ function _round(module: WasmModule): boolean {
   }
   if (replace.size === 0) return false;
   module.functions = module.functions.filter((fn) => !replace.has(fn.name));
-  const to = (v: Var): Var => {
-    if (v.kind !== 'name') return v;
-    const name = replace.get(v.name);
-    return name === undefined ? v : { ...v, name };
-  };
-  const redirect = (e: Expression): Expression => {
-    if (e.kind === ExpressionKind.Call || e.kind === ExpressionKind.RefFunc) {
-      const v = to(e.func);
-      return v === e.func ? e : { ...e, func: v } as Expression;
-    }
-    return e;
-  };
-  const inRegion = (r: RegionExpr): RegionExpr => mapExpression(r, redirect) as RegionExpr;
-  for (const fn of module.functions) fn.body = inRegion(fn.body);
-  for (const g of module.globals) if (g.init !== undefined) g.init = inRegion(g.init);
-  for (const t of module.tables) if (t.init !== undefined) t.init = inRegion(t.init);
-  for (const seg of module.elements) {
-    seg.elemExprs = seg.elemExprs.map(inRegion);
-    if (seg.offset !== undefined) seg.offset = inRegion(seg.offset);
-  }
-  for (const exp of module.exports) if (exp.kind === ExternalKind.Func) exp.var = to(exp.var);
-  if (module.start !== undefined) module.start = to(module.start);
+  replaceFunctions(module, replace);
   return true;
 }

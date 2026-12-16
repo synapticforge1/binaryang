@@ -4,6 +4,11 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `-O1` and above run `--duplicate-import-elimination` after
+  `--duplicate-function-elimination`, as upstream does; added: `--duplicate-import-elimination`
+  (`DuplicateImportElimination`).** A function imported again under the same module and field
+  name, with the same type, is replaced by the first import everywhere it is referenced. The six
+  benchmark modules and the corpus are unchanged (none repeats an import).
 - **Output change. `--merge-locals` works as upstream's does:** after a copy from one local to
   another, the reads of the original that follow it read the copy, and only when that is not
   possible the copy's reads read the original (before, only the second); a copy keeps all of its

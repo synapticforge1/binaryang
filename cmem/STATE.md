@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: item 31 to step 60 (MergeLocals); 59 gated 32/32 at ac7934f48; 60 pending
+Updated: 2026-12-16, win-x64: item 63 step 61 (duplicate-import-elimination); 60 gated 32/32 at 66962ee3e; 61 pending
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
