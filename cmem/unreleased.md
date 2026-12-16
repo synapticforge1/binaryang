@@ -178,9 +178,9 @@
   six -Oz −13, -O2 +77, corpus -Oz −516.
 - **Fix (step 54):** Flatten's value `br_table` shared one value object among its targets' sets;
   at -O4 NS sank a call into it (spec left-to-right ran it twice; `flatten_switch_values_unshared`).
-- **Output change (55–59):** CoalesceLocals' value numbering and `pickIndices`; `--rse` added, run
-  at -O2+; SimplifyLocals' block return; RUB's dropped `br_if`; six -O4 595 under binaryen; six
-  -Oz −620, -O2 −482, corpus -Oz −667.
+- **Output change (55–60):** CoalesceLocals' value numbering and `pickIndices`; `--rse` added, run
+  at -O2+; SimplifyLocals' block return; RUB's dropped `br_if`; MergeLocals both ways; six -O4
+  635 under binaryen; six -Oz −659, -O2 −482, corpus -Oz −880.
 - **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
   at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
   feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only

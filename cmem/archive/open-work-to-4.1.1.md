@@ -934,3 +934,35 @@ the targets are now **output size and output run speed** ("The goal is smaller f
 faster run"; optimizer time is not one). Step 16, the new SSANoMerge: six 139,857 (+0.57%),
 corpus 811,071 (+0.13%), run speed unchanged (scratch `gap/speed.ts`, V8 and
 JavaScriptCore). 
+
+## Item 31, steps 17–30 (moved from open-work.md 2026-12-16)
+
+**Step 17:** Vacuum's drop of a tee is a set — six -Oz 138,383 (+0.554%), corpus 810,790
+    (+0.099%). **Step 18:** LocalCSE size 2 when shrinking (CS1) — six -Oz 138,063 (+0.321%),
+    corpus 810,645 (+0.081%). **Step 19:** SimplifyLocals moves the stack's values (SL1) —
+    corpus -Oz 809,312 (−0.083%, below upstream), six unchanged. **Step 20:** a two-value call
+    goes where its values are read; window counts for reused locals — corpus 809,018 (−0.120%).
+    Corpus ranking less its 848 floor (upstream's StackIR): inlining-optimizing 2,325,
+    remove-unused-brs 1,828, optimize-instructions 1,299 ([optimizer.md](optimizer.md)).
+    **Step 21** (owner's pick, inlining): upstream 133's trivial-instruction rule — corpus
+    807,938 (−0.253%), six -Oz 138,057 (+0.317%). The inlining gap's other 937: spilling
+    `pop` arguments to inline them measured −73 at -Oz, +837 at -O3, dropped — the bytes are
+    upstream's post-inline re-optimization ([optimizer.md](optimizer.md)). **Step 22**
+    (remove-unused-brs): five upstream rules (RB1), a wrong `select` fixed — corpus 807,654. **Step 23** (owner:
+    finish remove-unused-brs): the loop whose exit is partway down, wider `select`s within
+    upstream's cost, and three smaller rules — corpus 806,577 (−0.421%), six -Oz 137,983; that
+    pass's gap → 200. **Step 24** (owner: optimize-instructions, then post-inline
+    re-optimization): upstream's boolean, select, comparison, power-of-two and local-bits rules
+    (OI1) — corpus 804,436 (−0.685%), six -Oz 137,451 (−0.124%, below upstream); that pass's
+    gap 1,811 → 89. **Step 25** (post-inline): Precompute folds through a tee of a constant
+    (PC1) — corpus 803,854 (−0.757%); the inlining gap 866 → 486, the rest the dropped `pop`-
+    argument inlining. **Re-ranked** (2026-12-08, corpus, less the floor):
+    remove-unused-module-elements 830, local-cse 491, inlining-optimizing 486, code-folding 332,
+    vacuum 217, remove-unused-brs 205, reorder-locals 203 (optimizer.md has the rest).
+    **Step 26:** unused imported functions removed — corpus 803,188 (−0.839%).
+    **Step 27:** local-cse reuses the condition's values in the `then` arm — corpus 802,566 (−0.916%), six -Oz 137,272
+    (−0.254%). **Step 28:** code-folding writes a block's shared branch value once — corpus
+    802,356 (−0.942%). **Step 29:** vacuum's empty arms and drops — corpus 802,131 (−0.970%), six
+    -Oz 137,232 (−0.283%). **Target → binaryen 134** (owner, 2026-12-08; baseline re-recorded:
+    corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Step 30:** CoalesceLocals declares no
+    local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).

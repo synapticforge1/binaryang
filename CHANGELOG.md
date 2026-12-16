@@ -4,6 +4,11 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--merge-locals` works as upstream's does:** after a copy from one local to
+  another, the reads of the original that follow it read the copy, and only when that is not
+  possible the copy's reads read the original (before, only the second); a copy keeps all of its
+  changes or none. The six benchmark modules −39 bytes at `-Oz`, −40 at `-O4`; the corpus −213
+  at `-Oz` and `-O3`. Run speed unchanged.
 - **Output change. `--remove-unused-brs` turns a block that starts with a dropped `br_if` to
   itself into an `if` (or a `select`), as upstream's does.** Before, only a `br_if` without a
   value was. The six benchmark modules −43 bytes at `-Oz`, −19 at `-O2`; the corpus −47 at

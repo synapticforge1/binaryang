@@ -9,25 +9,26 @@
 /**
  * @module passes/merge-locals
  *
- * MergeLocals (open-work 31, step 15; upstream's merge-locals): after a copy
- * `local.set $b (local.get $a)`, a read of `$b` that only the copy can feed reads `$a` instead,
- * wherever `$a` still holds the value it had at the copy:
+ * MergeLocals (open-work 31, steps 15 and 60; upstream's merge-locals): a copy `local.set $b
+ * (local.get $a)` ends the conflict between `$a` and `$b` when the reads after it use one of them:
  *
  *     (local.set $b (local.get $a))  …  (i32.ne (local.get $b) (local.get $a))
- *  →  (local.set $b (local.get $a))  …  (i32.ne (local.get $a) (local.get $a))
+ *  →  (local.set $b (local.get $a))  …  (i32.ne (local.get $b) (local.get $b))
  *
- * OptimizeInstructions then folds the comparison, and a copy left with no reader is CoalesceLocals'
- * to drop. A local a compiler reuses for several values (Zig's debug output does) hides this from
- * every pass that sees a local as one value; the reaching definitions (`local-graph.ts`) see each
- * read on its own.
+ * OptimizeInstructions then folds the comparison, and CoalesceLocals may give the two one slot. A
+ * local a compiler reuses for several values (Zig's debug output does) hides this from every pass
+ * that sees a local as one value; the reaching definitions (`local-graph.ts`) see each read on its
+ * own.
  *
- * Upstream's method, kept: the copy is instrumented as `(local.set $b (local.tee $a (local.get
- * $a)))`, so the copy point is a definition of `$a`; each candidate read is rewritten to `$a`; and
- * a second graph keeps a rewrite only where the copy's tee is the read's ONLY reaching definition
- * — no write of `$a` on any path between. A rewrite changes a read, never what a read can reach,
- * so each is judged on its own (upstream undoes all of a copy's rewrites when one fails: measured,
- * six modules the same, corpus +3 bytes). Not done: upstream's reverse direction (reads of `$a`
- * after the copy read `$b`).
+ * Upstream's method, step for step (step 60; step 15 had only the second way, read by read). Each
+ * copy is instrumented as `(local.set $b (local.tee $a (local.get $a)))`, so the copy point is a
+ * definition of `$a` too (the "trivial" set). Then, per copy: when every read the trivial set
+ * reaches is reached by it alone, those reads of `$a` read `$b`; failing that, when `$a` is still
+ * read after the copy and every read the copy reaches is reached by it alone, those reads of `$b`
+ * read `$a` ("this extends $y's live range, but if it removes the conflict between $x and $y, it
+ * may be worth it"). A second graph checks each moved read is reached by the one definition it
+ * now relies on, the copy or the trivial set; when one is not, all of that copy's moves are
+ * undone. The instrumentation comes out last.
  *
  * Left alone, as Local2Stack leaves them (`stack-ir.ts`): a function with `try` / `try_table`. A
  * copy between locals of different types is not one.
@@ -46,7 +47,7 @@ import {
   makeLocalGet,
   makeLocalTee,
 } from '../ir/expressions.ts';
-import { requireIndex, valueTypeEquals } from '../ir/ir.ts';
+import { requireIndex, type ValueType, valueTypeEquals } from '../ir/ir.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { mapExpression, visitChildren, walkExpression } from '../ir/walk.ts';
 import { LOCAL_GRAPH_MAX_WORDS, localGraphSummary } from './local-graph.ts';
@@ -74,6 +75,14 @@ registerPass(MergeLocalsPass);
 const localOf = (e: LocalGetExpr | LocalSetExpr | LocalTeeExpr) =>
   requireIndex(e.var, 'local index');
 
+/** A copy's number, on its set (or tee) and on the tee of its source it is instrumented with. */
+const COPY = Symbol('merge-locals copy');
+const TRIVIAL = Symbol('merge-locals trivial');
+/** On a read that moved: its copy's number and the local it read before. */
+const MOVED = Symbol('merge-locals moved');
+type Marked = { [COPY]?: number; [TRIVIAL]?: number; [MOVED]?: { k: number; from: LocalGetExpr } };
+const marks = (e: Expression) => e as unknown as Marked;
+
 /** Merges in one function; whether a read moved. */
 export function mergeLocals(fn: WasmFunction): boolean {
   let unsupported = false;
@@ -86,80 +95,112 @@ export function mergeLocals(fn: WasmFunction): boolean {
   }
   if (unsupported) return false;
 
-  // The copies: a set / tee of $b whose value reads another $a of the same type. The read inside
-  // it is a leaf, kept by identity through mapExpression, so it names the copy across rewrites.
-  const copyOf = new Map<Expression, LocalGetExpr>(); // copy set / tee → its read of $a
-  // Through `walkExpression`: the same pre-order, deep-safe (nesting option 2, 2026-11-30).
-  walkExpression(fn.body, (e) => {
-    if (
-      (e.kind === ExpressionKind.LocalSet || e.kind === ExpressionKind.LocalTee) &&
-      e.value.kind === ExpressionKind.LocalGet
-    ) {
-      const a = localOf(e.value), b = localOf(e);
-      if (a !== b && valueTypeEquals(fn.locals[a]!.type, fn.locals[b]!.type)) {
-        copyOf.set(e, e.value);
-      }
-    }
-  });
-  if (copyOf.size === 0) return false;
-
-  // The candidates: a read whose only reaching definition is a copy. A copy's own read stays a
-  // read of what it copies (a chain of copies is the next round's).
-  const inner = new Set<Expression>(copyOf.values());
+  // The copies: a set / tee of $x whose value reads another $y of the same type, each
+  // instrumented as upstream's: `(local.set $x (local.tee $y (local.get $y)))`, so the copy point
+  // is a definition of $y too (the "trivial" set).
   const tracked = new Set<number>(); // the graphs follow only the locals copies touch
-  for (const [c, g] of copyOf) tracked.add(localOf(c as LocalSetExpr)).add(localOf(g));
-  const source = new Map<Expression, LocalGetExpr>(); // candidate read → the copy's read of $a
+  let copies = 0;
+  fn.body = mapExpression(fn.body, (e) => {
+    if (
+      (e.kind !== ExpressionKind.LocalSet && e.kind !== ExpressionKind.LocalTee) ||
+      e.value.kind !== ExpressionKind.LocalGet
+    ) return e;
+    const y = localOf(e.value), x = localOf(e);
+    const type = fn.locals[y]!.type;
+    if (x === y || !valueTypeEquals(type, fn.locals[x]!.type)) return e;
+    const k = copies++;
+    tracked.add(x).add(y);
+    const trivial = makeLocalTee(e.value.var, e.value, type);
+    marks(trivial)[TRIVIAL] = k;
+    const copy = { ...e, value: trivial } as Expression;
+    marks(copy)[COPY] = k;
+    return copy;
+  });
+  if (copies === 0) return false;
+
+  const nodes = () => {
+    const copy: Expression[] = [], trivial: Expression[] = [];
+    const moved = new Map<number, Expression[]>();
+    walkExpression(fn.body, (e) => {
+      const m = marks(e);
+      if (m[COPY] !== undefined) copy[m[COPY]] = e;
+      if (m[TRIVIAL] !== undefined) trivial[m[TRIVIAL]] = e;
+      if (m[MOVED] !== undefined) moved.set(m[MOVED].k, [...(moved.get(m[MOVED].k) ?? []), e]);
+    });
+    return { copy, trivial, moved };
+  };
+
+  // Per copy, upstream's choice. Its source's reads that only the trivial set reaches read the
+  // copy instead, when every read the trivial set reaches is reached by it alone. Failing that,
+  // when the source is still read after the copy, the copy's reads that only it reaches read the
+  // source, when every read the copy reaches is reached by it alone ("this extends $y's live
+  // range, but if it removes the conflict between $x and $y, it may be worth it").
   const first = localGraphSummary(fn, LOCAL_GRAPH_MAX_WORDS, tracked);
-  if (first === undefined) return false; // past the bitsets' budget: the function is left as it is
+  if (first === undefined) return finish(fn, new Set()); // past the bitsets' budget: unchanged
+  const pre = nodes();
+  const toCopy = new Map<Expression, number>(); // trivial / copy node → its copy's number
+  for (let k = 0; k < copies; k++) {
+    const trivial = pre.trivial[k]!, copy = pre.copy[k]!;
+    const influences = (s: Expression) => (first.sole.get(s) ?? 0) > 0 || first.merged.has(s);
+    if (!influences(trivial)) continue;
+    if (!first.merged.has(trivial)) toCopy.set(trivial, k);
+    else if (!first.merged.has(copy) && influences(copy)) toCopy.set(copy, k);
+  }
+  const target = new Map<
+    Expression,
+    { k: number; to: LocalGetExpr | LocalSetExpr | LocalTeeExpr }
+  >();
   for (const [get, r] of first.reads) {
-    if (r.count !== 1 || inner.has(get)) continue;
-    const from = r.only === undefined ? undefined : copyOf.get(r.only as Expression);
-    if (from !== undefined) source.set(get, from);
+    const k = r.count === 1 && r.only !== undefined ? toCopy.get(r.only as Expression) : undefined;
+    if (k === undefined) continue;
+    // Reached by the trivial set: read the copy's local; by the copy: read the source's.
+    const to = r.only === pre.trivial[k]
+      ? pre.copy[k] as LocalSetExpr
+      : (pre.trivial[k] as LocalTeeExpr).value as LocalGetExpr;
+    target.set(get, { k, to });
   }
-  if (source.size === 0) return false;
-
-  // Rewrite each candidate to read $a, and instrument each copy it relies on with a tee of $a.
-  const used = new Set(source.values());
-  const tees = new Map<LocalGetExpr, Expression>(); // copy's read of $a → its tee
-  const moved = new Map<Expression, [Expression, LocalGetExpr]>(); // new read → [old read, source]
+  if (target.size === 0) return finish(fn, new Set());
   fn.body = mapExpression(fn.body, (e) => {
-    const from = source.get(e);
-    if (from !== undefined) {
-      const r = makeLocalGet(from.var, fn.locals[localOf(from)]!.type);
-      moved.set(r, [e, from]);
-      return r;
-    }
-    if (
-      (e.kind === ExpressionKind.LocalSet || e.kind === ExpressionKind.LocalTee) &&
-      e.value.kind === ExpressionKind.LocalGet && used.has(e.value)
-    ) {
-      const t = makeLocalTee(e.value.var, e.value, fn.locals[localOf(e.value)]!.type);
-      tees.set(e.value, t);
-      return { ...e, value: t };
-    }
-    return e;
+    const t = target.get(e);
+    if (t === undefined) return e;
+    const r = makeLocalGet(t.to.var, fn.locals[localOf(t.to)]!.type);
+    marks(r)[MOVED] = { k: t.k, from: e as LocalGetExpr };
+    return r;
   });
 
-  // A rewrite stands where the copy's tee is all that reaches it; then the tees come out.
+  // A second graph: a copy's moves stand only if each moved read is reached by the one definition
+  // it was moved to rely on; otherwise all of that copy's moves are undone, as upstream's.
   const second = localGraphSummary(fn, LOCAL_GRAPH_MAX_WORDS, tracked);
-  const keep = new Set<Expression>();
-  for (const [r, [, from]] of moved) {
-    const d = second?.reads.get(r);
-    const t = tees.get(from);
-    if (d !== undefined && d.count === 1 && t !== undefined && d.only === t) keep.add(r);
+  const post = nodes();
+  const failed = new Set<number>();
+  for (const [k, reads] of post.moved) {
+    // Moved to the copy's local: the copy reaches it; to the source's: the trivial set does.
+    const wanted = toCopy.has(pre.trivial[k]!) ? post.copy[k] : post.trivial[k];
+    for (const r of reads) {
+      const d = second?.reads.get(r);
+      if (d === undefined || d.count !== 1 || d.only !== wanted) failed.add(k);
+    }
   }
+  return finish(fn, failed);
+}
+
+/** Undoes the failed copies' moves and takes the instrumentation out; whether a read moved. */
+function finish(fn: WasmFunction, failed: ReadonlySet<number>): boolean {
+  let moved = false;
   fn.body = mapExpression(fn.body, (e) => {
-    const m = moved.get(e);
-    if (m !== undefined) return keep.has(e) ? e : m[0];
-    // A tee of the local it reads is ours. 🔧 Matching the read alone also took out a copy that
-    // is itself a tee: bottom-up, the copy's value is that read again once its tee is gone, and a
-    // read of $b the second graph refused was left reading a local nothing wrote (spec
-    // float_exprs, `f32.epsilon` 0 at -O3 / -Oz).
-    if (
-      e.kind === ExpressionKind.LocalTee && e.value.kind === ExpressionKind.LocalGet &&
-      tees.has(e.value) && localOf(e) === localOf(e.value)
-    ) return e.value;
+    const m = marks(e);
+    if (m[MOVED] !== undefined) {
+      if (failed.has(m[MOVED].k)) return m[MOVED].from;
+      moved = true;
+      return makeLocalGet((e as LocalGetExpr).var, (e as LocalGetExpr).type as ValueType);
+    }
+    if (m[TRIVIAL] !== undefined) return (e as LocalTeeExpr).value;
+    if (m[COPY] !== undefined) {
+      const plain = { ...e } as Expression;
+      delete marks(plain)[COPY];
+      return plain;
+    }
     return e;
   });
-  return keep.size > 0;
+  return moved;
 }

@@ -194,6 +194,13 @@ with the value as an arm when it has no side effects and may pass the condition,
 when the rest has none; `optimizeSetIf` (step 52) then sets in one arm. Six -Oz **135,543** (−43),
 -O2 **138,101** (−19), -O3, -Os −43, -O4 −2 (595 under upstream's); corpus -Oz **793,713** (−47),
 -O2 −45, -O3 −132, -O4 −20, -Os −64. Speed unchanged. RUB 13 → −14; left: merge-locals 8.
+**60** (owner: merge-locals' 8): ours had only upstream's second way, read by read. Upstream first
+moves the reads of the copied local that only the copy point reaches to the copy; failing that,
+when the source is still read after it, the copy's reads to the source; a copy whose moves do not
+all hold keeps none. Ported step for step (one graph, the trivial tees, a second graph). Six -Oz
+**135,504** (−39; one round −2, so the gain is in later rounds), -O3 −2, -O4 −40 (635 under
+upstream's); -O2, -Os unchanged (not run there); corpus -Oz **793,500** (−213), -O3 −213, -O4
+−235. Speed unchanged. merge-locals 8 → 0: every upstream -Oz pass now finds ≤ 0 on the six.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
