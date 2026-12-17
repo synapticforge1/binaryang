@@ -2503,6 +2503,7 @@
   "Asyncify",
   "CoalesceLocals",
   "CodeFolding",
+  "CodePushing",
   "ConstantPropagation",
   "DCE",
   "DeadArgumentElimination",

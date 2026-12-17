@@ -511,6 +511,9 @@ const functionPasses = (opts: PassOptions): string[] => [
   // point, as upstream's precompute-propagate loops).
   'PrecomputePropagate',
   'OptimizeInstructions',
+  // A local.set moved past a conditional branch, or into the if arm that reads it: after
+  // precompute, from -O2 or -Oz, as upstream (open-work 63).
+  ...(opts.optimizeLevel >= 2 || opts.shrinkLevel >= 2 ? ['CodePushing'] : []),
   // A read of a copy reads the original where it still holds the value, so
   // CoalesceLocals can drop the copy — before it, at -O3 / -Oz, as upstream
   // places merge-locals (open-work 31, step 15: six -Oz −121, corpus −628;

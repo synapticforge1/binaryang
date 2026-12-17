@@ -33,7 +33,9 @@
   unchanged; `--reorder-globals` and `--reorder-globals-always` added, the first run at -O2+ and
   -Os / -Oz after the last RUME (128+ globals only; six and corpus unchanged); `--once-reduction`
   added, run at -O2+ after the first RUME (six and corpus unchanged; a `return_call` to a once
-  function kept, where upstream's loses the return, binaryen#9540).
+  function kept, where upstream's loses the return, binaryen#9540); `--code-pushing` added, in
+  the function passes from -O2 or -Oz after the first precompute (six -Oz −23, -O2 −112, corpus
+  -Oz −2; speed unchanged).
 
 **Shipped in 4.2.0** (CHANGELOG § 4.2.0; kept here until the next release): the fixes batch,
 reviewed in 11 rounds (the last with no items), gated on win-x64 and linux-x64. The API surface

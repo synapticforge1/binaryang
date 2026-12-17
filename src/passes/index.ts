@@ -79,4 +79,5 @@ import './merge-similar-functions.ts';
 import './duplicate-import-elimination.ts';
 import './reorder-globals.ts';
 import './once-reduction.ts';
+import './code-pushing.ts';
 import './memory-packing.ts';
