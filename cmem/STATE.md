@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: item 31 re-ranked after group 1; next 66 (CoalesceLocals, zig-debug #23), 67 (-O1 as upstream's), owner 12-16
+Updated: 2026-12-16, win-x64: item 31 re-ranked after group 1; 66 closed (no change), next 67 (-O1 as upstream's), owner 12-16
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);

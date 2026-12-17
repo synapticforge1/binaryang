@@ -204,6 +204,12 @@ unported parts score 0 here. Six -O3 ours 136,925 vs 137,934, -O4 137,068 vs 137
 zig-debug +14,503, rust-debug +2,403). Owner: **66** CoalesceLocals' difference, then **67**
 -O1 as upstream's (its function passes at level 1).
 
+**66** (closed, no change): no CoalesceLocals difference. On zig-debug, upstream's and our
+coalesce-locals give the same function; ours run first gives the same −40. It is our -Oz's
+sensitivity to the input's local numbering: our -Oz 34,930 plain, 34,890 coalesced; upstream's
+-Oz 34,925 on both, folding neither. CoalesceLocals first in the function passes: six -Oz +97,
+-O2 +538. Not a gap to upstream; nothing to port.
+
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
 section). Item 2's rule stands: never `-all` against the corpus; `--disable-compact-imports` with it.
