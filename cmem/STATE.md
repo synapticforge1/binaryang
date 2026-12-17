@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-17, win-x64: item 31 step 68, StackIR's untargeted blocks (corpus -Oz 793,078, −352); 67 (-O1 as upstream's) gated 32/32
+Updated: 2026-12-17, win-x64: item 31 step 68 (StackIR's untargeted blocks, corpus -Oz 793,078) gated 32/32; opt merges into fix/defects-gaps
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -10,8 +10,8 @@ Updated: 2026-12-17, win-x64: item 31 step 68, StackIR's untargeted blocks (corp
 - Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
 - Working branch: `fix/defects-gaps`, pushed 2026-12-07 (twice; the second carries open-work
   60's scope and tools and the RemoveUnusedBrs fix), not merged; gate 32 / 32 on win-x64
-- Item 31 branch: `opt/below-upstream` (from `fix/defects-gaps` 3e69684a2; owner 2026-12-07),
-  local only, merged AFTER 4.3.0; steps 17–46 (corpus and six -Oz below upstream, now binaryen 134), `scripts/gap/`
+- Item 31 branch: `opt/below-upstream` (from 3e69684a2, local), steps 17–68, `scripts/gap/`. **Owner 12-17:
+  merged INTO `fix/defects-gaps` after step 68's gate (4.3.0 ships it); item 60 then there; one branch**
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,

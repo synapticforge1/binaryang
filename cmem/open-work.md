@@ -61,7 +61,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
 60. ◐ **The gated optimizer, then the nesting limit (owner, 2026-12-07: "a gated solution … option 1
     where optimal and option 2 where necessary"; scoped and PAUSED the same day: "we will pick it
     back up later").** **Resumed (owner 2026-12-17): next after item 31's step 68, done before the
-    4.3.0 release; A1 re-run first (passes changed since 12-07: steps 47–68, item 63 group 1).**
+    4.3.0 release, on `fix/defects-gaps` once `opt/below-upstream` is merged into it; A1 re-run first (passes changed since 12-07: steps 47–68, item 63 group 1).**
     SimplifyLocals' `deepEffects` per set is now at `simplify-locals.ts:339`, `:481`. The probes found that memory and time, not stack, bound deep modules, and
     that the cost sits in a few superlinear passes (hardening.md § "Where -O's memory and time
     go"). **Option 1:** make a costly pass linear where the fix is local and the output stays the
@@ -123,7 +123,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     31". Steps 9–16 (released in 1.13.0 / 1.15.0): [archive](archive/open-work-to-4.1.1.md) § "Item 31,
     steps 9–16". Targets since 10-22: **output size and run speed** (optimizer time is not one); every
     step runs `real_compiler_behaviour.test.ts`. **Resumed 2026-12-07** (owner: before item 60, on its own branch
-    `opt/below-upstream` from `fix/defects-gaps`, merged after 4.3.0): the scripts committed
+    `opt/below-upstream` from `fix/defects-gaps`; owner 12-17: merged into it after step 68, so
+    4.3.0 ships it): the scripts committed
     as `scripts/gap/`; the first ranking on the rebuilt six puts local-cse (435) and
     constraint-analysis (245) first ([optimizer.md](optimizer.md) § "Resumed 2026-12-07").
     **Steps 17–30** (12-07/08; target binaryen 134 from 12-08): corpus -Oz 810,790 → 801,560, six
