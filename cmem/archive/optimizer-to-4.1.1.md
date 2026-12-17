@@ -336,7 +336,7 @@ and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a 
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
 **797,212** (−900), six -Oz **136,543**. Speed rechecked 12-11 (41 → 44, and step by step): unchanged. -O1 too: −1,717.
 
-## Steps 45–56 (moved from optimizer.md 2026-12-16)
+## Steps 45–57 (moved from optimizer.md 2026-12-16)
 
 **45:** SimplifyLocals' equivalent locals. Upstream's read-write grows our stack code (−1,675 was −21).
 **46:** LocalCSE structural keys need ConstraintAnalysis's tee fact (else zig-debug +36).
@@ -383,3 +383,14 @@ unchanged (tinygo-optz on JSC flips sign run to run). Kept: upstream's new-slot 
 slot's number as a local's (`getCopies(found, actual)`), and its one-byte slot sums wrap.
 Not practical (before 56): ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);
 rse 34 (copy value numbering, a 487-line CFG port; corpus 4) — ported in step 57.
+**57** (owner: rse): its 28 (zig-releasefast #1 20, rust 8) were upstream's whole pass, which we
+lacked. Ported RedundantSetElimination (`--rse`): values flow over the CFG to a fixed point (a
+constant by its literal, a copy as its source's fallthrough, a merge of different values a new
+one; upstream's unique deferred queue), and a set of the value already held goes (a drop; a tee
+its value). At upstream's slot, just before the final Vacuum; bounded by locals × blocks as
+CoalesceLocals. Not ported: its GC re-pointing of a ref get to a refined local (no subtype check
+in the passes). Shared now: `passes/value-numbering.ts` (cached by expression) and
+`ir/fallthrough.ts` (ConstraintAnalysis' helper, with upstream's non-throwing `try` and its
+`canReorder` for `br_if`; six unchanged by these). Six -Oz **135,661** (−28), -O2 **138,197**
+(−28), -O3, -Os −28, -O4 −60 (510 under upstream's); corpus -Oz **793,793** (−2), -O2 −4, -Os +3.
+rse 28 → 0. Speed unchanged.

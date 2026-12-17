@@ -120,18 +120,7 @@ beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not L
 -Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
 **-O4 (12-11, owner):** upstream's Flatten + SimplifyLocalsNoTeeNoStructure + LocalCSE after each
 SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
-**Steps 45–56** (to 2026-12-15; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt, NS sinks control flow, -O4 CoalesceLocals, SSANoMerge): moved to the archive.
-**57** (owner: rse): its 28 (zig-releasefast #1 20, rust 8) were upstream's whole pass, which we
-lacked. Ported RedundantSetElimination (`--rse`): values flow over the CFG to a fixed point (a
-constant by its literal, a copy as its source's fallthrough, a merge of different values a new
-one; upstream's unique deferred queue), and a set of the value already held goes (a drop; a tee
-its value). At upstream's slot, just before the final Vacuum; bounded by locals × blocks as
-CoalesceLocals. Not ported: its GC re-pointing of a ref get to a refined local (no subtype check
-in the passes). Shared now: `passes/value-numbering.ts` (cached by expression) and
-`ir/fallthrough.ts` (ConstraintAnalysis' helper, with upstream's non-throwing `try` and its
-`canReorder` for `br_if`; six unchanged by these). Six -Oz **135,661** (−28), -O2 **138,197**
-(−28), -O3, -Os −28, -O4 −60 (510 under upstream's); corpus -Oz **793,793** (−2), -O2 −4, -Os +3.
-rse 28 → 0. Speed unchanged.
+**Steps 45–57** (to 2026-12-15; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt, NS sinks control flow, -O4 CoalesceLocals, SSANoMerge, rse): moved to the archive.
 **58** (owner 12-15: nostructure, then re-rank): nostructure's 6 was already 0 (steps 55–57).
 Re-ranked (one round, six 135,832): simplify-locals 64, merge-locals 8, the rest ≤ 0. The 64 was
 upstream's `optimizeBlockReturn`, which takes the sinkables at each way out and at the end (we
@@ -209,6 +198,13 @@ coalesce-locals give the same function; ours run first gives the same −40. It 
 sensitivity to the input's local numbering: our -Oz 34,930 plain, 34,890 coalesced; upstream's
 -Oz 34,925 on both, folding neither. CoalesceLocals first in the function passes: six -Oz +97,
 -O2 +538. Not a gap to upstream; nothing to port.
+
+**67** (owner 12-16, "yes"): -O1 runs upstream's function passes, its order from `wasm-opt -O1
+--debug` (134): level 1 leaves out pick-load-signs, code-pushing, local-cse, code-folding, rse;
+plain precompute. Six -O1 165,752 → **148,280** (upstream 148,194), corpus -O1 899,161 →
+**842,352**; -Oz / -O2 unchanged. Tried: our -O2 list with level-1 conditions, 148,630.
+Speed (-O1, HEAD vs this): V8 within ±1.2%; JSC rust-release +3.6/+5.7/+2.7% in three runs, inside
+that session's A/A band (−4.4% to +7.4%), the rest both ways. Tests: `o1_pipeline.test.ts`; `reorder_locals.test.ts`' -O1 test no longer checks the order.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

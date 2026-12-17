@@ -656,15 +656,39 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   if (opts.optimizeLevel >= 2) passes.push('DeadArgumentEliminationOptimizing');
 
   if (opts.optimizeLevel === 1) {
-    // DuplicateImportElimination right after the second duplicate-function-elimination, as
-    // upstream's post passes run it at every level (open-work 63, step 61).
+    // Upstream's function passes at -O1, in its order (binaryen 134, `wasm-opt -O1 --debug`;
+    // open-work 31 step 67): what level 1 leaves out of the -O2 list (pick-load-signs,
+    // code-pushing, local-cse, code-folding, rse) left out, plain precompute. Our -O2 list with
+    // upstream's level-1 conditions: six -O1 +350 over this. Not ported: optimize-noreturn.
+    // Then DuplicateFunctionElimination and DuplicateImportElimination, as upstream's post
+    // passes run them at every level (open-work 63, step 61).
     passes.push(
       'DCE',
-      'PickLoadSigns',
+      'RemoveUnusedNames',
+      'RemoveUnusedBrs',
+      'RemoveUnusedNames',
+      'OptimizeInstructions',
+      'Precompute',
+      'SimplifyLocalsNoStructure',
+      'Vacuum',
+      'ReorderLocals',
+      'RemoveUnusedBrs',
+      'CoalesceLocals',
+      'SimplifyLocals',
+      'Vacuum',
+      'ReorderLocals',
+      'CoalesceLocals',
+      'ReorderLocals',
+      'Vacuum',
+      'MergeBlocks',
+      'RemoveUnusedBrs',
+      'RemoveUnusedNames',
+      'MergeBlocks',
+      'Precompute',
+      'OptimizeInstructions',
       'Vacuum',
       'DuplicateFunctionElimination',
       'DuplicateImportElimination',
-      'ReorderLocals',
     );
   }
   if (opts.optimizeLevel >= 2) {

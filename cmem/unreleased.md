@@ -191,6 +191,8 @@
   `--dae` made upstream's whole pass (result removal, operands localized, the unprofitable rule)
   and `--dae-optimizing` added, run at -O2+ in --dae's slot before the function passes (six -Oz
   −14, -O2 +1 owner-accepted, corpus −69; upstream's slot six -O2 +106).
+- **Output change (67, open-work 31):** -O1 runs upstream's function passes at level 1 in its
+  order (it ran none); six -O1 165,752 → 148,280 (upstream 148,194), corpus -O1 899,161 → 842,352.
 - **Behaviour (wasm-opt CLI as upstream 134, owner 12-11):** -O flags are steps among named passes
   at their own levels (`passes` takes `-O1`…`-Oz`); -ol/-s levels only; --skip-pass; binaryen
   feature flags (input validation); `--x=v`; KEY@VALUE; --dae alias; unknown short + upstream-only

@@ -4,6 +4,11 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `-O1` runs upstream's function passes at level 1, in upstream's order.** It ran
+  none before. As upstream's level 1: `--pick-load-signs`, `--code-pushing`, `--local-cse`,
+  `--code-folding` and `--rse` are left out and `--precompute` is the plain one. Smaller -O1
+  output: six 165,752 → 148,280 (upstream 148,194), corpus 899,161 → 842,352 bytes. -O2 and
+  above, -Os and -Oz are unchanged.
 - **Output change. `--dae` is upstream's whole dead-argument-elimination, and `-O2` and above
   run `--dae-optimizing` where they ran `--dae` (before the function passes); added:
   `--dae-optimizing` (`DeadArgumentEliminationOptimizing`).** As upstream's: a result no caller

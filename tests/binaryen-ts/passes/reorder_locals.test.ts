@@ -103,9 +103,9 @@ describe('ReorderLocals', () => {
 });
 
 describe('ReorderLocals in the -O1 pipeline', () => {
-  // As upstream runs it at every level: at -O1 it is the one pass that drops an unused local
-  // and groups the rest by type (corpus -O1 −1,717).
-  it('drops an unused local and groups the rest by type', async () => {
+  // As upstream runs it at every level. Since -O1 runs upstream's function passes (open-work 31,
+  // step 67) CoalesceLocals runs too and decides the order, so only the dropped local is checked.
+  it('drops an unused local', async () => {
     const before = wat2wasm(
       `(module
       (func (export "f") (param i32) (result i32)
@@ -120,7 +120,6 @@ describe('ReorderLocals in the -O1 pipeline', () => {
     new PassRunner(m, { optimizeLevel: 1 }).addDefaultOptimizationPasses().run();
     const types = m.functions[0]!.locals.slice(1).map((l) => l.type);
     expect(types).not.toContain(ValType.I64);
-    expect(types.indexOf(ValType.F64)).toBe(types.length - 1);
     await same(before, writeWasm(m));
   });
 });
