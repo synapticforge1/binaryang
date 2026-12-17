@@ -9,7 +9,7 @@
 /**
  * @module passes/reorder-globals
  *
- * ReorderGlobals (open-work 63, group 1; upstream's `reorder-globals`): the globals
+ * ReorderGlobals (open-work 63, group 1, step 62; upstream's `reorder-globals`): the globals
  * sorted by how often `global.get` and `global.set` name them, the most used first, so that more
  * references take a one-byte index; each global still after the globals its initializer reads.
  *

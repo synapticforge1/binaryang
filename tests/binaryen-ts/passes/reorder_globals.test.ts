@@ -3,7 +3,7 @@
 // Copyright 2026 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 //
-// The reorder-globals pass (open-work 63): `src/passes/reorder-globals.ts`. Upstream's
+// The reorder-globals pass (open-work 63, step 62): `src/passes/reorder-globals.ts`. Upstream's
 // eighteen modules for `--reorder-globals-always`, each with the order `wasm-opt` 134 gives (its
 // comments dropped, its text on one line); then the 128-global threshold, imported globals among
 // other imports, a module behaving as before, and the schedule.

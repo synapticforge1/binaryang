@@ -42,7 +42,7 @@ import { join } from 'node:path';
 export const BASELINE = new URL('./optimize-size-baseline.json', import.meta.url);
 
 /** What binaryen is told it may use: everything the corpus modules use, compact imports off. */
-const FEATURES = [
+export const FEATURES = [
   'sign-ext',
   'threads',
   'mutable-globals',

@@ -4,7 +4,7 @@
 // Copyright 2026 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 //
-// The code-pushing pass (open-work 63, group 1): `src/passes/code-pushing.ts`. Checked against
+// The code-pushing pass (open-work 63, step 64): `src/passes/code-pushing.ts`. Checked against
 // `wasm-opt --code-pushing` 134 on upstream's lit files function for function: the same but for
 // the `call.without.effects` intrinsic (supported nowhere here), calls under exception handling
 // (which may throw there; here, as upstream without it, they do not) and a fixed-up local's type

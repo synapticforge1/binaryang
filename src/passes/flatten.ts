@@ -91,7 +91,7 @@ import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import type { ExprType } from '../ir/ir.ts';
 import { None, Unreachable, type ValType } from '../ir/types.ts';
 import type { ValueType } from '../ir/gc-types.ts';
-import { mapChildrenShallow } from '../ir/walk.ts';
+import { mapChildrenShallow, walkExpression } from '../ir/walk.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { requireName, type Var, varIndex } from '../ir/ir.ts';
 import { ExternalKind } from '../core/binary.ts';
@@ -523,8 +523,15 @@ function flattenValueSwitch(sw: SwitchExpr, ctx: Ctx): Flat {
   const n = arityOf(requireName(sw.defaultTarget, 'target'), ctx);
   const v = branchValues(sw, n, ctx);
   const cond = flattenOperands([sw.condition], ctx);
-  const sets = [...new Set([...targets, defaultTarget])].flatMap((name) =>
-    setsOf(name === ctx.frame?.label ? ctx.frame : targetTemps(name, ctx), v.values)
+  // 🔧 Each target's sets get their OWN copy of the values (a temp's `local.get` or a constant),
+  // as upstream builds a new get per target. One object in two sets let a later pass rewrite both
+  // at once: at -O4, SimplifyLocalsNoStructure sank a call into that one get, and the spec's
+  // left-to-right `br_table` ran its left operand twice (open-work 31, step 54).
+  const sets = [...new Set([...targets, defaultTarget])].flatMap((name, k) =>
+    setsOf(
+      name === ctx.frame?.label ? ctx.frame : targetTemps(name, ctx),
+      k === 0 ? v.values : v.values.map((x) => structuredClone(x)),
+    )
   );
   const bare = makeSwitch(targets, defaultTarget, cond.values[0]!);
   return { pre: [...v.pre, ...cond.pre, ...sets, bare], value: makeUnreachable() };
@@ -796,14 +803,32 @@ export class FlattenPass implements Pass {
     'hoisted into its own local, operands become trivial, and control flow ' +
     "routes values through temp locals. Port of Binaryen's --flatten.";
   readonly requiresNonNullableLocalFixups = true;
+  /**
+   * Leave a function this port cannot flatten ({@link canFlatten}) as it is, instead of refusing
+   * the module. Set by the -O4 pipeline (`pass.ts`): upstream's -O4 crashes on such a module
+   * ("UNREACHABLE executed at Flatten.cpp", version 134, a `try_table`); ours optimizes it, the
+   * function unflattened. An explicit `--flatten` still refuses, as upstream's does.
+   */
+  skipUnsupported = false;
 
   run(module: WasmModule, _options: PassOptions): void {
     const callResultTypes = buildCallResultTypes(module);
     const tagParams = buildTagParams(module);
     for (const func of module.functions) {
+      if (this.skipUnsupported && !canFlatten(func)) continue;
       flattenFunction(func, callResultTypes, tagParams);
     }
   }
+}
+
+/** Whether this port flattens `func`: no `try_table`, `br_on_*` or legacy `catch_ref` in it. */
+export function canFlatten(func: WasmFunction): boolean {
+  let ok = true;
+  walkExpression(func.body, (e) => {
+    if (e.kind === ExpressionKind.TryTable || e.kind === ExpressionKind.BrOn) ok = false;
+    else if (e.kind === ExpressionKind.Try && e.catches.some((c) => c.isRef)) ok = false;
+  });
+  return ok;
 }
 
 registerPass(FlattenPass);

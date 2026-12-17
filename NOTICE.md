@@ -66,6 +66,12 @@ file is a port, `// Based on WebAssembly/binaryen` where it was written against 
 source, shares a Binaryen component's name and role, or carries code from binaryen-ts (an earlier
 port of Binaryen) with no single upstream counterpart.
 
+## Test material in the repository
+
+The repository, not the published packages, also holds compiled test modules made with
+Emscripten, Rust, Zig and TinyGo, which carry those toolchains' runtime and library code. Their
+notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+
 ## Original Contributions
 
 The `wasm2ts` module and all other additions with no upstream counterpart are original work:

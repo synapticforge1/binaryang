@@ -24,6 +24,12 @@
  *   through;
  * - a `br_table` whose index is a constant → a `br` to the target it picks.
  *
+ * A value known behind local writes — `(local.tee $l (i64.const C))`, or a
+ * block of such writes ending in a constant — folds too, the writes kept
+ * before the result (open-work 31 step 25; upstream evaluates with local
+ * writes allowed and keeps the children that write, divergence PC1). It is
+ * what inlining leaves: a constant argument teed into the callee's local.
+ *
  * What a constant flows through — locals — is ConstantPropagation's; what a
  * condition becomes once known is this pass's. Unreachable code a taken branch
  * leaves behind is DCE's. `v128` operators are not evaluated (E1's limit).
@@ -36,12 +42,15 @@
 import {
   asStatement,
   blockOf,
+  type ConstExpr,
   type Expression,
   ExpressionKind,
   labelName,
   type Literal,
+  makeBlock,
   makeBreak,
   makeConst,
+  makeLocalSet,
   makeNop,
   type RegionExpr,
 } from '../ir/expressions.ts';
@@ -129,6 +138,42 @@ function _index(e: Expression): number | undefined {
 
 const _removable = (e: Expression): boolean => !hasSideEffects(deepEffects(e));
 
+/**
+ * A value known as a constant once some local writes are done (upstream
+ * Precompute evaluates with local writes allowed and keeps the children that
+ * write): a constant; `(local.tee $l v)` of such a value; an unlabeled block
+ * of plain `local.set`s ending in one. `stmts` are the writes, in order.
+ */
+function _settled(e: Expression): { stmts: Expression[]; value: ConstExpr } | undefined {
+  switch (e.kind) {
+    case ExpressionKind.Const:
+      return { stmts: [], value: e };
+    case ExpressionKind.LocalTee: {
+      const v = _settled(e.value);
+      if (v === undefined) return undefined;
+      return { stmts: [...v.stmts, makeLocalSet(e.var, makeConst(v.value.value))], value: v.value };
+    }
+    case ExpressionKind.Block: {
+      if (e.label !== '' || e.children.length < 2) return undefined;
+      const last = _settled(e.children[e.children.length - 1]!);
+      if (last === undefined) return undefined;
+      const stmts = e.children.slice(0, -1);
+      if (
+        !stmts.every((s) => s.kind === ExpressionKind.LocalSet && _settled(s.value) !== undefined)
+      ) {
+        return undefined;
+      }
+      return { stmts: [...stmts, ...last.stmts], value: last.value };
+    }
+  }
+  return undefined;
+}
+
+/** `value` after the writes `stmts`: the value alone when there are none. */
+function _after(stmts: Expression[], value: Expression): Expression {
+  return stmts.length === 0 ? value : makeBlock([...stmts, value], null, value.type as BlockResult);
+}
+
 function _precompute(e: Expression, constants: ReadonlyMap<string | number, Literal>): Expression {
   switch (e.kind) {
     case ExpressionKind.GlobalGet: {
@@ -137,18 +182,36 @@ function _precompute(e: Expression, constants: ReadonlyMap<string | number, Lite
     }
 
     case ExpressionKind.Unary: {
-      if (e.value.kind !== ExpressionKind.Const) return e;
+      if (e.value.kind !== ExpressionKind.Const) {
+        const v = _settled(e.value);
+        if (v === undefined) return e;
+        const lit = foldedLiteral(e.opcode, evalUnary(e.opcode, v.value.value));
+        return lit === null ? e : _after(v.stmts, makeConst(lit));
+      }
       const lit = foldedLiteral(e.opcode, evalUnary(e.opcode, e.value.value));
       return lit === null ? e : makeConst(lit);
     }
 
     case ExpressionKind.Binary: {
-      if (e.left.kind !== ExpressionKind.Const || e.right.kind !== ExpressionKind.Const) return e;
+      if (e.left.kind !== ExpressionKind.Const || e.right.kind !== ExpressionKind.Const) {
+        const l = _settled(e.left);
+        const r = l === undefined ? undefined : _settled(e.right);
+        if (l === undefined || r === undefined) return e;
+        const lit = foldedLiteral(e.opcode, evalBinary(e.opcode, l.value.value, r.value.value));
+        return lit === null ? e : _after([...l.stmts, ...r.stmts], makeConst(lit));
+      }
       const lit = foldedLiteral(e.opcode, evalBinary(e.opcode, e.left.value, e.right.value));
       return lit === null ? e : makeConst(lit);
     }
 
     case ExpressionKind.If: {
+      if (e.condition.kind !== ExpressionKind.Const) {
+        // A condition known behind local writes: the writes first, then the arm it takes.
+        const c = _settled(e.condition);
+        if (c === undefined) return e;
+        const folded = _precompute({ ...e, condition: c.value }, constants);
+        return makeBlock([...c.stmts, folded], null, e.type as BlockResult);
+      }
       const taken = _condition(e.condition);
       if (taken === undefined) return e;
       const arm: RegionExpr | null = taken ? e.ifTrue : e.ifFalse;

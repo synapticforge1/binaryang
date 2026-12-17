@@ -31,7 +31,8 @@
  * `isRelevant` rule (`_isRelevant`).
  *
  * **Where**: along straight-line code, in evaluation order — the available set
- * is cleared at a loop's start, around each `if` arm, at the end of every
+ * is cleared at a loop's start, before an `if`'s `else` arm and after the `if` (its `then`
+ * arm sees what its condition computed), at the end of every
  * block (a branch may arrive there without the first evaluation), and around
  * a `try`'s body and each of its handlers. A branch in between is no obstacle:
  * a later occurrence it skips is simply not reached.
@@ -51,6 +52,7 @@ import { isValType, type ValType } from '../ir/types.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { mapChildrenShallow, visitChildren, walkExpression } from '../ir/walk.ts';
 import { varIndex } from '../ir/ir.ts';
+import { structuralJson } from '../ir/structural-json.ts';
 import {
   type Effects,
   hasSideEffects,
@@ -67,8 +69,8 @@ export class LocalCSEPass implements Pass {
     'Common subexpression elimination: an expression computed again reuses the first result through a local.';
   readonly requiresNonNullableLocalFixups = true;
 
-  run(module: WasmModule, options: PassOptions): void {
-    for (const fn of module.functions) _cseFunction(fn, options.shrinkLevel);
+  run(module: WasmModule, _options: PassOptions): void {
+    for (const fn of module.functions) _cseFunction(fn);
   }
 }
 
@@ -97,11 +99,11 @@ function shallowKey(e: Expression): string {
     if (isExpr(v) || (Array.isArray(v) && v.some(isExpr))) continue;
     own[k] = v;
   }
-  return JSON.stringify(own, (_, v) => (typeof v === 'bigint' ? `${v}n` : v));
+  return structuralJson(own);
 }
 
 /** One straight-line walk of `fn`, then the rewrite. */
-function _cseFunction(fn: WasmFunction, shrinkLevel: number): void {
+function _cseFunction(fn: WasmFunction): void {
   const keys = new Map<Expression, string | null>();
   const effects = new Map<Expression, Effects>();
   const available = new Map<string, { first: Expression; effects: Effects }>();
@@ -116,8 +118,9 @@ function _cseFunction(fn: WasmFunction, shrinkLevel: number): void {
   const visitSteps = function* (e: Expression): Generator<Expression, void, void> {
     switch (e.kind) {
       case ExpressionKind.If:
+        // The `then` arm is entered only from the condition, so what the condition computed is
+        // still available there (upstream's `connectAdjacentBlocks`); the `else` arm is not.
         yield e.condition;
-        clear();
         yield e.ifTrue;
         clear();
         if (e.ifFalse !== null) yield e.ifFalse;
@@ -170,7 +173,7 @@ function _cseFunction(fn: WasmFunction, shrinkLevel: number): void {
     const key = keyable ? `${e.kind}${shallowKey(e)}(${(childKeys as string[]).join(',')})` : null;
     keys.set(e, key);
 
-    if (key !== null && _isRelevant(e, shrinkLevel)) {
+    if (key !== null && _isRelevant(e)) {
       const hit = available.get(key);
       if (hit !== undefined) {
         // A later occurrence: reused whole, so what was found INSIDE it is moot.
@@ -215,8 +218,9 @@ function _cseFunction(fn: WasmFunction, shrinkLevel: number): void {
   const visitRecursive = (e: Expression): void => {
     switch (e.kind) {
       case ExpressionKind.If:
+        // The `then` arm is entered only from the condition, so what the condition computed is
+        // still available there (upstream's `connectAdjacentBlocks`); the `else` arm is not.
         visitChild(e.condition);
-        clear();
         visitChild(e.ifTrue);
         clear();
         if (e.ifFalse !== null) visitChild(e.ifFalse);
@@ -269,7 +273,7 @@ function _cseFunction(fn: WasmFunction, shrinkLevel: number): void {
     const key = keyable ? `${e.kind}${shallowKey(e)}(${(childKeys as string[]).join(',')})` : null;
     keys.set(e, key);
 
-    if (key !== null && _isRelevant(e, shrinkLevel)) {
+    if (key !== null && _isRelevant(e)) {
       const hit = available.get(key);
       if (hit !== undefined) {
         // A later occurrence: reused whole, so what was found INSIDE it is moot.
@@ -345,22 +349,25 @@ function _writesOrMoves(e: Effects): boolean {
 
 /**
  * Whether a repeated expression is WORTH caching — upstream's `isRelevant`
- * (`WebAssembly/binaryen/src/passes/LocalCSE.cpp:344`), ported rule for rule.
+ * (`WebAssembly/binaryen/src/passes/LocalCSE.cpp:344`), but for its size rule:
  *
  * - never a `local.get`: that is what CSE rewrites INTO;
  * - never a constant: it would undo constant propagation;
- * - when shrinking, only size ≥ 3 (two copies → 6 nodes, and a tee + get
- *   replacing one copy is then not a loss);
- * - otherwise size ≥ 2.
+ * - size ≥ 2 at every level. Upstream asks size ≥ 3 when shrinking (two copies
+ *   → 6 nodes, and a tee + get replacing one copy is then not a loss; "TODO:
+ *   investigate size 2"). Measured here (open-work 31 step 18, divergence
+ *   CS1): size 2 at -Oz saves the six real-compiler modules 320 bytes and the
+ *   corpus 145, run speed unchanged — a repeated `(i32.load offset=N
+ *   (local.get $sp))`, a debug build's frame reads, is the common case.
  *
  * (cmem/divergences.md C1: the port once had no such rule, and cached bare
  * reads and constants.)
  */
-function _isRelevant(expr: Expression, shrinkLevel: number): boolean {
+function _isRelevant(expr: Expression): boolean {
   if (expr.kind === ExpressionKind.LocalGet || expr.kind === ExpressionKind.Const) return false;
   let size = 0;
   walkExpression(expr, () => size++);
-  return shrinkLevel > 0 ? size >= 3 : size >= 2;
+  return size >= 2;
 }
 
 /** Levels the recursive twin walks before the steps take over. */

@@ -881,3 +881,88 @@ LOWERED through a landing block; and the first `-O2` run exposed a CFG defect of
 **Item 50 closed 2026-11-30** (same direction): CL7's last part — every section of
 `wasm-objdump -x`, upstream's lines — is done; CL12 stays DESIGN as decided. The record:
 [divergences-open.md](../divergences-open.md), row CL7.
+
+## Closed 2026-12-07: item 51, verbatim, then how it closed
+
+51. **The last Deno uses on this machine** (owner, 2026-10-28: "migrating everything to bun").
+    Done the same day ([bun-migration.md](../bun-migration.md) § "B8"): the publish dry runs,
+    `deno doc` (api-surface, the `./ir` test) and the smoke's Deno leg run Deno from npm
+    (`bun x deno@2.9.6`), proved with Deno off the PATH; and the `comparison` suite PORTED to
+    `node:test` and Bun, no Deno at all (same 24 names and results, scripts' output identical).
+    Then (owner: "fix the four files. yes the CI should use npm's deno leg"): the pin is ONE
+    constant, `scripts/deno.ts` (`DENO`, `denoCommand`; run as a launcher from command lines), and
+    `tests/wabt-ts/scripts/deno_pin.test.ts` refuses a `deno@<version>` anywhere else (a planted
+    copy failed it); CI installs no Deno — the gates job's `setup-deno` is gone, and the runtimes
+    matrix's Deno leg runs `bun scripts/deno.ts run -A` (cli-smoke itself on Deno, the same hash).
+    publish.yml keeps `setup-deno`: its `deno publish` runs directly, for provenance. **Open,
+    option only:** `@deno/doc` (WASM) for `deno doc` with no Deno binary, only if every surface hash
+    holds.
+
+**Closed 2026-12-07 (owner: "yes close it").** The `@deno/doc` option is dropped: `bun x deno`
+already runs `deno doc` with no installed Deno, and Deno cannot leave in any case while
+binaryang is on JSR — `deno publish` (type check and provenance) and the runtimes matrix's Deno
+leg (the README's Deno instructions) stay until the owner retires Deno as a consumer runtime or
+JSR offers a publish path without it.
+
+## Item 31, steps 9–16 (moved from open-work.md 2026-12-14)
+
+**State 2026-10-20, after step 15 — RELEASED in 1.13.0:** six 140,032 (+0.69% over
+upstream's 139,068; 140,028 before the Local2Stack fix, `065f8dd54`), corpus 811,099
+(+0.14%); -O2 2.1% BELOW upstream. Step 9: the control diff (step 8's "next")
+found upstream's WRITER dropping code after terminators that our DCE never visited (blocks in
+operands) or never judged dead (constructs that never reach their `end`); fixed in DCE. Step
+10: Vacuum moves a named block's head out (upstream merge-blocks; 161 → 16). Step 11:
+CodeFolding folds the tails before a block's branches (code-folding 285 → 0). Step 12:
+SimplifyLocals gives a block its result from sets (simplify-locals 268 → 87; its `if` form
+measured worse, not kept). Step 13: RemoveUnusedBrs drops branches that flow to their target
+(remove-unused-brs 310 → 224; the first gate caught an `unwind.wast` regression, fixed before
+merging). Step 14: RemoveUnusedBrs sends a block's branches to the parent it ends, and merges
+adjacent `br_if`s on `i32.or` (remove-unused-brs 224 → 125). Step 15 (resumed 2026-10-20,
+owner: "lets pickup where we left off", then "yes" to the plan): the new MergeLocals pass —
+ssa-nomerge's top shape was a reused local hiding a copy (merge-locals 72 → 2, ssa-nomerge
+325 → 249); `localGraph` on bitsets, so -Oz time is unchanged; the first gate caught a
+wrong-output defect (a tee copy removed), fixed before merging. Step 8's own six figure
+(141,857) does not reproduce: 141,905 (optimizer.md 🔧). **Next: the ranked passes** (scratch
+`gap/passrank17.log`): ssa-nomerge 249, simplify-locals-nostructure 142, remove-unused-brs
+125, simplify-locals 119. A new session copies
+the scratch scripts first (cmem/local/environment.md, "Optimizer measurement scripts"; add
+`six-run.ts`, `commit-bisect.ts`, `timeit.ts`'s `LEVEL=`) and re-derives the six / corpus
+baseline before quoting it. **Every step now also runs** `real_compiler_behaviour.test.ts`
+(in `bun run test`): a step that only measures the six never runs them.
+**State 2026-10-22, after step 16 (RELEASED in 1.15.0):** owner, "proceed with item 31";
+the targets are now **output size and output run speed** ("The goal is smaller file and
+faster run"; optimizer time is not one). Step 16, the new SSANoMerge: six 139,857 (+0.57%),
+corpus 811,071 (+0.13%), run speed unchanged (scratch `gap/speed.ts`, V8 and
+JavaScriptCore). 
+
+## Item 31, steps 17–30 (moved from open-work.md 2026-12-16)
+
+**Step 17:** Vacuum's drop of a tee is a set — six -Oz 138,383 (+0.554%), corpus 810,790
+    (+0.099%). **Step 18:** LocalCSE size 2 when shrinking (CS1) — six -Oz 138,063 (+0.321%),
+    corpus 810,645 (+0.081%). **Step 19:** SimplifyLocals moves the stack's values (SL1) —
+    corpus -Oz 809,312 (−0.083%, below upstream), six unchanged. **Step 20:** a two-value call
+    goes where its values are read; window counts for reused locals — corpus 809,018 (−0.120%).
+    Corpus ranking less its 848 floor (upstream's StackIR): inlining-optimizing 2,325,
+    remove-unused-brs 1,828, optimize-instructions 1,299 ([optimizer.md](optimizer.md)).
+    **Step 21** (owner's pick, inlining): upstream 133's trivial-instruction rule — corpus
+    807,938 (−0.253%), six -Oz 138,057 (+0.317%). The inlining gap's other 937: spilling
+    `pop` arguments to inline them measured −73 at -Oz, +837 at -O3, dropped — the bytes are
+    upstream's post-inline re-optimization ([optimizer.md](optimizer.md)). **Step 22**
+    (remove-unused-brs): five upstream rules (RB1), a wrong `select` fixed — corpus 807,654. **Step 23** (owner:
+    finish remove-unused-brs): the loop whose exit is partway down, wider `select`s within
+    upstream's cost, and three smaller rules — corpus 806,577 (−0.421%), six -Oz 137,983; that
+    pass's gap → 200. **Step 24** (owner: optimize-instructions, then post-inline
+    re-optimization): upstream's boolean, select, comparison, power-of-two and local-bits rules
+    (OI1) — corpus 804,436 (−0.685%), six -Oz 137,451 (−0.124%, below upstream); that pass's
+    gap 1,811 → 89. **Step 25** (post-inline): Precompute folds through a tee of a constant
+    (PC1) — corpus 803,854 (−0.757%); the inlining gap 866 → 486, the rest the dropped `pop`-
+    argument inlining. **Re-ranked** (2026-12-08, corpus, less the floor):
+    remove-unused-module-elements 830, local-cse 491, inlining-optimizing 486, code-folding 332,
+    vacuum 217, remove-unused-brs 205, reorder-locals 203 (optimizer.md has the rest).
+    **Step 26:** unused imported functions removed — corpus 803,188 (−0.839%).
+    **Step 27:** local-cse reuses the condition's values in the `then` arm — corpus 802,566 (−0.916%), six -Oz 137,272
+    (−0.254%). **Step 28:** code-folding writes a block's shared branch value once — corpus
+    802,356 (−0.942%). **Step 29:** vacuum's empty arms and drops — corpus 802,131 (−0.970%), six
+    -Oz 137,232 (−0.283%). **Target → binaryen 134** (owner, 2026-12-08; baseline re-recorded:
+    corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Step 30:** CoalesceLocals declares no
+    local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).

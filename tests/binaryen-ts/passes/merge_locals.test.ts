@@ -1,10 +1,12 @@
 // Copyright (c) 2026 Jon Marcum
 // Licensed under the MIT License. See LICENSE-MIT in the repository root.
 
-// MergeLocals, open-work 31 step 15: after a copy `local.set $b (local.get $a)`, a read of `$b`
-// that only the copy feeds reads `$a`, where `$a` still holds the copied value. The shape that
-// pays is Zig's debug output: a local reused for several values, copied, then compared with the
-// original in a check that guards a panic — always false, so -Oz drops the check.
+// MergeLocals, open-work 31 steps 15 and 60, upstream's: after a copy `local.set $b (local.get
+// $a)`, the reads of `$a` that only the copy point feeds read `$b`; failing that, the reads of `$b`
+// that only the copy feeds read `$a`, where `$a` still holds the copied value; a copy whose moves
+// do not all hold keeps none. The shape that pays is Zig's debug output: a local reused for
+// several values, copied, then compared with the original in a check that guards a panic — always
+// false, so -Oz drops the check.
 //
 // Each case RUNS the module before and after. The controls are what the pass must refuse: `$a`
 // written between the copy and the read (also on one arm only), a read `$b`'s other write can also
@@ -61,12 +63,45 @@ const PANIC_CHECK = `(module
     (local.get 2)))`;
 
 describe('a read of a copy reads the original', () => {
-  it('the reused local: the read after the copy reads $a', async () => {
+  it("the reused local: the original's read after the copy reads the copy", async () => {
     const { before, after, text } = run(PANIC_CHECK, ['MergeLocals']);
-    // The check and the `i32.sub` read local 0 now (with the `i32.add` and the copy: five); local
-    // 2 is read by the `i32.mul`, before the copy, and at the end.
-    expect(count(text, 'local.get 2')).toBe(2);
-    expect(count(text, 'local.get 0')).toBe(5);
+    // As upstream's `wasm-opt --merge-locals`: the check compares local 2 with itself; local 0 is
+    // read by the `i32.add` and the copy only.
+    expect(text).toMatch(/i32\.ne\s*\(local\.get 2\)\s*\(local\.get 2\)/);
+    expect(count(text, 'local.get 2')).toBe(5);
+    expect(count(text, 'local.get 0')).toBe(2);
+    await same(before, after, INPUTS);
+  });
+
+  it("failing that, the copy's read after it reads the original", async () => {
+    // The original's read at the end is also fed by the `9` on one arm: the copy's read moves
+    // instead, upstream's other way ("this extends $y's live range").
+    const { before, after, text } = run(
+      `(module
+        (func (export "f") (param i32 i32) (result i32) (local i32)
+          (local.set 2 (local.get 0))
+          (local.set 1 (i32.mul (local.get 2) (local.get 1)))
+          (if (local.get 1) (then (local.set 0 (i32.const 9))))
+          (i32.add (local.get 0) (local.get 1))))`,
+      ['MergeLocals'],
+    );
+    expect(count(text, 'local.get 2')).toBe(0);
+    await same(before, after, INPUTS);
+  });
+
+  it("a copy keeps none of its moves when one does not hold, as upstream's", async () => {
+    // Both reads of local 0 after the copy would read local 2; the second may not (local 2 is
+    // written between), so the first stays too.
+    const { before, after, text } = run(
+      `(module
+        (func (export "f") (param i32 i32) (result i32) (local i32)
+          (local.set 2 (local.get 0))
+          (local.set 1 (i32.add (local.get 0) (local.get 1)))
+          (local.set 2 (i32.const 7))
+          (i32.add (local.get 0) (i32.add (local.get 2) (local.get 1)))))`,
+      ['MergeLocals'],
+    );
+    expect(count(text, 'local.get 0')).toBe(3);
     await same(before, after, INPUTS);
   });
 
@@ -86,7 +121,9 @@ describe('a read of a copy reads the original', () => {
           (i32.add (local.get 2) (local.get 1))))`,
       ['MergeLocals'],
     );
-    expect(count(text, 'local.get 2')).toBe(1); // the drop's, before the copy
+    // Nothing reads local 0 after the copy, so nothing moves (upstream's too): both reads of local
+    // 2 stay. A tee counts as a copy all the same: the next case.
+    expect(count(text, 'local.get 2')).toBe(2);
     await same(before, after, INPUTS);
   });
 

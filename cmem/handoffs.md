@@ -1,8 +1,9 @@
 # Handoffs — correspondence with the sibling repositories
 
 > Summary: the convention for coordinating with the sibling repositories, and the lessons the
-> correspondence paid for. No letter is open; every sent, answered or closed letter is in
-> [archive/handoffs-to-4.1.1.md](archive/handoffs-to-4.1.1.md). Last verified 2026-11-20.
+> correspondence paid for. No letter is open; one draft waits for the owner to send (§ "Drafts
+> for the owner to send"); every sent, answered or closed letter is in
+> [archive/handoffs-to-4.1.1.md](archive/handoffs-to-4.1.1.md). Last verified 2026-12-15.
 
 **The convention, and it is live:** nothing is ever written into a sibling repository from this one
 — not `../binaryen-ts/`, `../wabt-ts/` or `../wasmtk/`. A change another repo owns is drafted here
@@ -45,3 +46,32 @@ pricing it; results get attributed to the property in view. These are the ones f
 - **Two verdicts, not one** (§ 12): their four `try` rows mixed malformed (parse) with invalid
   (validation). Upstream wabt parses `catch` after `catch_all` and the engine rejects it, so only
   three were parser bugs. Asking each oracle per row is what separated them.
+
+## Drafts for the owner to send
+
+**H37 (the final review standard), drafted 2026-12-15** — the workspace counts binaryang "all but
+H37": the work was done, the answer bullet never sent. For the letter's § Answers, as one bullet:
+
+- **binaryang, 2026-12-15:** done, all six work items, on `origin/main` (`72fcae3e0`). **(a)**
+  `49a8514dc`: `cmem/review-process.md` rewritten from the standard, with the two new slots
+  (§ "Licence inventory and notices", § "Outputs that can carry user facts"); the support matrix in
+  `cmem/platforms.md` (amendment 1), the slot file pointing to it. **(b)** `c2fa54945`: `.gitignore`
+  has `/cmem/review-issues.md`; `49a8514dc`: `scripts/check-privacy.ts` fails if it, `cmem/local/`
+  or `.claude/` is tracked. **(c)** `49a8514dc`: the OPEN issues left the tracked `open-work.md` for
+  `review-issues.md` § "Carried" (round 3's hardening queue C-H2 … C-H6, round 4's fidelity gates
+  C-R2-1 / 2 / 5). **(d)** `49a8514dc`, hardened in `4689b9935`, `f25c62e70`, `688e7aa01`:
+  `scripts/release/release-run.ts` first refuses without a completed review that covers what it
+  ships. A review is agent work a script cannot run, so the script reads its recorded completion
+  (`bun run review:record <commit>`, the gitignored `cmem/local/review-complete`; only the
+  release files and `cmem/` may change after it), then runs `bun run gate --release`. **(e)**
+  `49a8514dc`: `ci.yml` deleted; `publish.yml`'s checks job only reads the version; every gate,
+  the test suites included, runs locally in `bun run gate` (`scripts/gate.ts`, 32 steps today).
+  **(f)** `49a8514dc`: `cmem/working-rules.md` § "The review words", the seven words. **Open:**
+  § 12's "Tested on" line is on none of 4.1.1, 4.1.2 or 4.2.0's release pages; it is added at the
+  next release, 4.3.0 (binaryang open-work 59).
+
+**The workspace's reflog question (its open-work, "binaryang, to confirm in its session"), checked
+2026-12-15:** all four are superseded on `main` or a deliberate throwaway; nothing is lost when the
+reflog expires. `fb01312bf` → `a682fc149` (same `GIT_*` filter, test and CHANGELOG wording);
+`504047ee1` → `9f5074f2d` + `d719dee07`; `0c9372318` → `730bd40d1` (fuller; item since closed);
+`371ed605d` is the planted change that proved the previous-tests gate fails ("throwaway").

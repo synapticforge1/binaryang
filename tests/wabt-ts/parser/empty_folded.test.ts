@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+//
 // Bug D repro: empty-folded ops should consume preceding stack values.
 // `(local.set $x)` with no children should pop 1 from the surrounding stack.
 

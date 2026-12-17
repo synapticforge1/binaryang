@@ -4,23 +4,32 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
-- **Output change. `--dead-argument-elimination` is upstream's whole pass, and `-O2` and above
-  run its optimizing form where they ran it before the function passes; added:
-  `--dae-optimizing` (`DeadArgumentEliminationOptimizing`), upstream's names `--dae` and
-  `--dae-optimizing`, and `PassRunner.addDefaultFunctionOptimizationPasses()`.** As upstream's:
-  a result no caller uses is removed (each `return`'s value dropped); an operand with side
-  effects is moved to a local before the call, so the parameter can still go (not an operand
-  that reaches into the stack beneath it, which our IR keeps there: that parameter stays); a
-  change upstream finds unprofitable is not made; dae-optimizing re-optimizes the functions it
-  changed. Six -Oz 138,387 → 138,359 (−28), -O2 139,753 → 139,743 (−10), corpus -Oz 810,804 →
-  810,163 (−641) bytes.
+- **Output change. From `-O2`, and at `-Os` / `-Oz`, a `block` no branch names is written without
+  its `block` and `end`, as upstream's writer does (StackIR `removeUnneededBlocks`); added:
+  `Module.optimizeStackBlocks` and the writer option `stackBlocks`.** `Module.optimizeStack` (-O3,
+  -Os, -Oz) now includes it. Six -Oz 135,470 → 135,464 (−6), -O2 137,946 → 137,940 (−6), corpus
+  -Oz 793,430 → 793,078 (−352), -O2 795,860 → 795,635 (−225) bytes; -O4 unchanged (its output
+  has no such block).
+- **Output change. `-O1` runs upstream's function passes at level 1, in upstream's order.** It ran
+  none before. As upstream's level 1: `--pick-load-signs`, `--code-pushing`, `--local-cse`,
+  `--code-folding` and `--rse` are left out and `--precompute` is the plain one. Smaller -O1
+  output: six 165,752 → 148,280 (upstream 148,194), corpus 899,161 → 842,352 bytes. -O2 and
+  above, -Os and -Oz are unchanged.
+- **Output change. `--dae` is upstream's whole dead-argument-elimination, and `-O2` and above
+  run `--dae-optimizing` where they ran `--dae` (before the function passes); added:
+  `--dae-optimizing` (`DeadArgumentEliminationOptimizing`).** As upstream's: a result no caller
+  uses is removed (each `return`'s value dropped); an operand with side effects is moved to a
+  local before the call, so the parameter can still go (not an operand that reaches into the
+  stack beneath it, which our IR keeps there: that parameter stays); a change upstream finds
+  unprofitable is not made; dae-optimizing re-optimizes the functions it changed. Six -Oz 135,484 → 135,470 (−14),
+  -O2 137,945 → 137,946 (+1, accepted by the owner), corpus -Oz 793,499 → 793,430 (−69) bytes.
+  Upstream runs dae-optimizing after the function passes; there it costs six -O2 +106.
 - **Output change. `-O2` and above, and `-Oz`, run `--code-pushing` in the function passes after
   the first `--precompute-propagate` and `--optimize-instructions`, as upstream does; added:
   `--code-pushing` (`CodePushing`).** A `local.set` whose value has no side effect, and whose local
   is read only after it, moves past a conditional branch to the path that reads it, or into the
   one arm of an `if` that reads it, so the other paths do not compute it. Smaller output on the
-  six benchmark modules and the corpus: six -Oz 138,410 → 138,387 (−23), -O2 139,865 → 139,753
-  (−112), corpus -Oz 810,806 → 810,804 (−2) bytes.
+  six benchmark modules and the corpus: six -Oz 135,504 → 135,484 (−20), -O2 138,101 → 137,945 (−156), corpus -Oz 793,500 → 793,499 (−1) bytes.
 - **Output change. `-O2` and above run `--once-reduction` after the first
   `--remove-unused-module-elements`, as upstream does; added: `--once-reduction`
   (`OnceReduction`).** A function that runs its body only the first time (an `if` on a global it
@@ -35,16 +44,301 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   name them take fewer bytes: upstream's order (use counts, a global before the initializers
   that read it, imports first). The six benchmark modules and the corpus are unchanged (none has
   128 globals).
-- **Output change. `-O1` and above run `--duplicate-import-elimination` in the global post
-  passes, where upstream runs it; added: `--duplicate-import-elimination`
+- **Output change. `-O1` and above run `--duplicate-import-elimination` after
+  `--duplicate-function-elimination`, as upstream does; added: `--duplicate-import-elimination`
   (`DuplicateImportElimination`).** A function imported again under the same module and field
   name, with the same type, is replaced by the first import everywhere it is referenced. The six
   benchmark modules and the corpus are unchanged (none repeats an import).
+- **Output change. `--merge-locals` works as upstream's does:** after a copy from one local to
+  another, the reads of the original that follow it read the copy, and only when that is not
+  possible the copy's reads read the original (before, only the second); a copy keeps all of its
+  changes or none. The six benchmark modules −39 bytes at `-Oz`, −40 at `-O4`; the corpus −213
+  at `-Oz` and `-O3`. Run speed unchanged.
+- **Output change. `--remove-unused-brs` turns a block that starts with a dropped `br_if` to
+  itself into an `if` (or a `select`), as upstream's does.** Before, only a `br_if` without a
+  value was. The six benchmark modules −43 bytes at `-Oz`, −19 at `-O2`; the corpus −47 at
+  `-Oz`, −132 at `-O3`. Run speed unchanged.
+- **Output change. `--simplify-locals` gives a block a result in more cases, as upstream's
+  does:** the `local.set` at each way out of the block need no longer come right before it,
+  only be free to move there, and a `br_if` out of the block counts as a way out (its value
+  becomes a `local.tee`). The six benchmark modules −75 bytes at `-Oz`, −77 at `-O2`; the
+  corpus −33 at `-Oz`. Run speed unchanged.
+- **Output change. `-O2` and above run `--rse` before the final `--vacuum`, as upstream does;
+  added: `--rse` (`RedundantSetElimination`).** A `local.set` that writes the value its local
+  already holds is removed. The six benchmark modules −28 bytes at `-Oz` and `-O2`; the corpus
+  −2 at `-Oz` (+3 at `-Os`). Run speed unchanged.
+- **Output change. `--coalesce-locals` chooses which locals share a slot as upstream's does:**
+  copies weigh each pair of locals (one on a loop back edge more, an `if` arm that reads a local
+  counts), the most-copied locals are placed first, each in the slot it shares the most copies
+  with, and of two orders the one removing more copies is kept. Its result no longer depends on
+  how the locals happen to be numbered. `-Oz` output on the six benchmark modules −76 bytes,
+  `-O2` −188; the corpus −75 at `-Oz`. Run speed unchanged.
+- **Output change. `--coalesce-locals` merges locals that hold the same value, as upstream's
+  does:** a copy through a `local.tee`, two locals given the same constant, and a constant zero
+  beside a local still at its default no longer keep separate locals. This undoes a size loss at
+  `-O4` from `--simplify-locals-nostructure` (the six benchmark modules +1,684 bytes; now 469
+  below binaryen's `-O4`), and `-O2` and above shrink: the six −398 bytes at `-Oz`, −170 at
+  `-O2`; the corpus −510 at `-Oz`. Run speed unchanged.
+- **Output change. `-O2` and above run `--simplify-locals-nostructure` where upstream does,**
+  before the locals are coalesced, in every round of function passes: the six benchmark modules'
+  `-Oz` output −13 bytes, the corpus −516; `-O2` +77 on the six. Run speed unchanged.
+- **Fixed: `-O4` could run an operand of a `br_table` that carries a value twice.**
+  `--flatten` gave every target of such a `br_table` the same value object, and a later pass
+  that rewrote it rewrote it for every target. With `--simplify-locals-nostructure` in the
+  pipeline, the spec testsuite's `left-to-right` `br_table` called its left operand twice at
+  `-O4`. Each target now gets its own copy, as upstream's `--flatten` does.
+- **Output change. `--simplify-locals` moves a value that holds control flow, as upstream's
+  does:** a `local.set` whose value is a block, a loop or an `if`, or holds a branch, now sinks
+  into the `local.get` that reads it, where nothing between them stops it. `-Oz` output is
+  smaller on real compiler output (the six benchmark modules −93 bytes, `-O2` −121; the corpus
+  −1,509). **Added: `--simplify-locals-nostructure`**, upstream's variant that sinks but gives
+  no block or `if` a result.
+- **Output change. `--simplify-locals` gives an `if` a result, and `--remove-unused-brs`
+  simplifies a set of one, as upstream's do:** an `if` whose arms end by setting one local is
+  set once, with the values as its results; one without an `else` gets an `else` that reads
+  the local back; and a set of an `if` with a `br` arm becomes a `br_if` and a set, one with
+  an arm that reads the local back an `if` without an `else`. `-O4` output on the corpus is
+  2,787 bytes smaller (it was 4,931 above `-O3`, now 1,710); `-Oz` on the six benchmark
+  modules −11 bytes, on the corpus +3.
+- **Output change. `--merge-blocks` does the rest of what upstream's does:** a block at a later
+  operand gives its leading children to the list when they may run before the operands evaluated
+  before it; a block in a list merges into it (a labelled one up to its first branch to it); a
+  dropped block takes the drop inside, its branches' values becoming drops; and a block among a
+  `throw`'s operands is lifted up to the first operand with side effects. `-Oz` output is smaller
+  on real compiler output (the six benchmark modules −24 bytes, `-O2` −46; the corpus −135).
+- **Output change. New passes `--simplify-globals` and `--simplify-globals-optimizing`, as
+  upstream's, and every `-O` level runs one near its end:** a global nothing reads loses its
+  writes, an immutable or never-written global's constant value replaces its reads, a global
+  written once with a constant at the start is folded into its initializer, and a global that only
+  copies an imported one reads the import instead. The optimizing form (at `-O2` and up, `-Os`,
+  `-Oz`) reoptimizes each function it changed. `-Oz` output on the corpus is 220 bytes smaller;
+  the six benchmark modules are unchanged.
+- **Added: `PassRunner.addDefaultFunctionOptimizationPasses()`**, as upstream's: the function
+  passes of the runner's levels, which the optimizing passes re-run on what they changed.
+- **Output change. `--vacuum` (and every `-O` level, which runs it) turns a dropped
+  `local.tee` into a `local.set`**, as upstream's Vacuum does: one byte less each, and the
+  passes after it see a plain set. `-Oz` output is smaller on real compiler output (the six
+  benchmark modules −27 bytes; the 421 corpus modules −16); `-O2` unchanged there.
+- **Output change. `-Os` and `-Oz` reuse a repeated two-instruction expression**, such as a
+  repeated `(i32.load offset=N (local.get $sp))`, through a local, as `-O2` already did. Upstream
+  binaryen's `-Os` / `-Oz` do not (a deliberate difference): the six benchmark modules' `-Oz` is
+  320 bytes smaller, the corpus 145, with run speed unchanged.
+- **Output change. `--memory-packing` packs modules with passive segments or instructions
+  that name a segment, as upstream's does:** a passive segment nothing copies from goes, and a
+  passive segment is split around long runs of zeros, its `memory.init`s becoming copies of the
+  pieces and `memory.fill`s of the zeros. Unlike upstream's, every trap stays as it was: a
+  `memory.init` that may trap, and its segment, are left as they are. No change in size on the six
+  benchmark modules or the corpus, which hold no passive segment.
+- **Output change. `--code-folding` folds what several places end with before the same
+  `return_call`, as before a `return`, and a `try` no longer stops it outright:** as upstream's,
+  only a tail item that may throw (a call, `throw`, `throw_ref` or `rethrow`) stays inside a
+  function or block holding a `try`. The corpus's `-Oz` is 2 bytes smaller.
+- **Output change. `--remove-unused-brs` treats a loop whose body is one named block as
+  upstream does:** the loop rules apply to that block's statements, and a `br_if` out of the block
+  with statements after it, its only branch, becomes an `if` holding them. No change in size on
+  the six benchmark modules or the corpus.
+- **Output change. `--local-cse` sees equal code that a pass built as equal, and
+  `--constraint-analysis` knows what an `if` or `br_if` on `local.tee $c (comparison)`
+  proves:** the comparison, and `$c` is 1 where it holds and 0 where it does not (upstream
+  keeps only `$c != 0`). LocalCSE can now reuse an `if`'s condition inside its arm without
+  losing the folds that followed from it. `optimize()`'s `-Oz` is 6 bytes smaller on the six
+  benchmark modules and 108 on the corpus; `-O2` on the six 7.
+- **Output change. `--simplify-locals` (and `-O2` and up) passes a multi-value call's results
+  straight to their consumers**: `call $f; local.set; local.set; local.get; local.get; f64.add`
+  becomes `call $f; f64.add` where nothing else is emitted between, and a call whose two
+  values are read together moves to that read, past constants and other code it may pass, even
+  where the code reuses the locals. The 421 corpus modules' `-Oz` is 1,627 bytes smaller (`-O3`
+  2,237), now below upstream binaryen's; the six benchmark modules make no multi-value calls and
+  are unchanged.
+- **Output change. `-O2`, `-Os` and `-Oz` inline a function whose body is one instruction on
+  its parameters in order** (such as `(f64.gt (local.get 0) (local.get 1))`), as upstream
+  binaryen 133 does at every level: the call is never smaller, and constant arguments fold. The
+  corpus's `-Oz` is 1,080 bytes smaller; the six benchmark modules' 6 (`-O2` 14); `-O3`, which
+  inlined these already, is unchanged.
+- **Output change. `--remove-unused-brs` (and the `-O` levels, which run it) takes five more of
+  upstream binaryen's rules**: three or more `br_if`s testing one value against nearby constants
+  become one `br_table`; a `br_table`'s entries that only repeat its default go from its end,
+  and from its start when that saves bytes; `if c (then (br $l v))` becomes `drop (br_if $l v
+  c)`; `if c1 (then (br_if $l c2))` becomes one `br_if` on a `select`; and an `if` choosing
+  between two constants becomes a `select` also when its condition holds a multi-value call.
+  The corpus's `-Oz` is 284 bytes smaller (`-O3` 358); the six benchmark modules' `-Oz` 69
+  (`-O2` 71).
+- **Output change. `--remove-unused-brs` removes the block around a loop whose exit is a `br_if`
+  partway down its body**: `block $out (loop $in A (br_if $out c) B (br $in)))` becomes `loop $in
+  A (if !c (then B (br $in)))`, the form of every `while` loop that tests its condition after
+  some work. It also turns an `if` of any two side-effect-free arms into a `select`, joins an
+  `if` that holds only another `if` into one, drops a block that ends `(br $self v)`, and makes
+  a `br_table` with one entry besides its default a `br_if`. Below `-Oz`, code that now runs
+  unconditionally is limited by upstream binaryen's cost rule. The corpus's `-Oz` is 1,077 bytes
+  smaller (`-O2` 1,081, `-O3` 1,196); the six benchmark modules' 5; run speed unchanged.
+- **Output change. `--optimize-instructions` (and `-O2` and up) takes many more of upstream
+  binaryen's rules**: a condition drops what only changes which non-zero value it is (`x != 0`,
+  `0 - x`); `select` between 0 and 1 becomes its condition (or its `eqz`), and over 0 / 1
+  values an `and` or `or`; `eqz a & eqz b` becomes `eqz (a | b)`, and `a != 0 | b != 0`
+  one test; comparisons against 0, -1, 1 and the signed limits take their shorter or constant
+  form; `x + 5 == 7` becomes `x == 2`, `eqz (x - y)` `x == y`; multiplying, dividing or taking
+  the remainder by a power of two becomes a shift or a mask; a signed operation on a value that
+  cannot be negative (including a local only ever given such values) becomes unsigned. The
+  corpus's `-Oz` is 2,141 bytes smaller (`-O2` 2,110, `-O3` 2,238, `-Os` 2,113); the six
+  benchmark modules' `-Oz` 532 (`-O2` 501), now below upstream binaryen's; run speed unchanged.
+- **Output change. `--precompute` (and `-O2` and up) computes a value that is constant once a
+  local is written**, such as `(i32.wrap_i64 (i64.shr_u (local.tee $x (i64.const …)) (i64.const
+  52)))`, keeping the write; an `if` on such a value takes its arm. Inlining leaves this shape
+  when a constant argument meets the callee's arithmetic. The corpus's `-Oz` is 582 bytes
+  smaller (`-O2` 574, `-O3` 844); the six benchmark modules are unchanged.
+- **Output change. `--local-cse` (and `-O2` and up) reuses in an `if`'s `then` arm a value its
+  condition computed**, as upstream binaryen does: the arm is entered only from the condition.
+  Every allocator's grow check (`memory.size` shifted, compared, then computed again) is the
+  common case. The corpus's `-Oz` is 622 bytes smaller (`-O2` 748, `-O3` 634); the six
+  benchmark modules' `-Oz` 179 (`-O2` 166); run speed unchanged.
+- **Output change. `--remove-unused-module-elements` (and every `-O` level, which runs it)
+  removes an imported function nothing references**, as upstream binaryen does: no call,
+  `ref.func`, table entry, export or start function names it. The optimized module asks the
+  host for that many fewer imports; an import object that still supplies them works unchanged.
+  The corpus is 666 bytes smaller at every level (most often an unused WASI `proc_exit`); the
+  six benchmark modules are unchanged.
+- **Output change. `--code-folding` (and `-O2` and up) writes once the value every way out of a
+  block carries**, as upstream binaryen does: a block whose `br`s and fall-through all end with
+  the same value (such as `(local.get $p)`) gives none, and the value follows it; a block that
+  is a statement's first operand runs before that statement. The corpus's `-Oz` is 210 bytes
+  smaller (`-O2` 230, `-O3` 210, `-Os` 210); the six benchmark modules are unchanged.
+- **Output change. `--vacuum` (and every `-O` level, which runs it) takes upstream binaryen's
+  empty-arm and drop rules**: an `if`'s empty `else` is not written (one byte, which the
+  printed text never showed); an empty `then` with an `else` becomes the `else` under the
+  inverted condition; an `if` with nothing in either arm is its condition, dropped only if it
+  has effects; and a dropped value that nothing needed (no trap, write or branch) goes. The
+  corpus's `-Oz` is 225 bytes smaller (`-O2` 225, `-O3` 224, `-Os` 225, `-O1` 8); the six
+  benchmark modules' `-Oz` 40 (`-O2` 38); run speed unchanged.
+- **Output change. `--coalesce-locals` (and `-O2` and up) no longer declares a local the code never
+  names**, as upstream binaryen's ReorderLocals does not: such a local kept a slot of its type,
+  a new one if the function had none. The corpus's `-Oz` is 571 bytes smaller (`-O2` 529,
+  `-O3` 546, `-Os` 571); the six benchmark modules' `-Oz` 28 (`-O2` 20); run speed unchanged.
+- **Output change. New pass `--constraint-analysis`, run by `-O3`, `-Os` and `-Oz`**, a port
+  of upstream binaryen 134's: what the conditions a function branches on prove about its locals
+  is followed through its control flow, and a comparison those facts decide becomes its result,
+  a read of a local known to hold a constant becomes the constant, and code no path reaches
+  becomes `unreachable` (`if (x == 10) { … x != 0 … }` reads `1`). The corpus's `-Oz` is 444
+  bytes smaller; the six benchmark modules' `-Oz` 353; `-O2` unchanged; run speed unchanged.
+- **Output change. Inlining takes a call whose first operands are values a multi-value call left
+  on the stack**, as upstream binaryen does: `(call $f (pop) (pop) (local.get $l))` after
+  `(local.set $l (call $g))` was never inlined, since a `pop` cannot enter the inlined body's
+  block; those values now go to locals just before the statement. The corpus's `-Oz` and `-Os`
+  are 123 bytes smaller, `-O2` 175; `-O3`, which also inlines small helpers at such calls, is
+  786 bytes larger and still 0.96% under upstream's; the six benchmark modules are unchanged.
+  So is a call whose operands are one multi-value call's results, `(call $h (call $g …))`: 12
+  bytes more at `-Oz`.
+- **Output change. New pass `--duplicate-function-elimination`, run at every level**, a port of
+  upstream binaryen 134's: of functions with the same type, locals and body, the first is kept
+  and every call, `ref.func`, table element, export and start function naming another names it;
+  repeated while it finds any. It runs first and again after inlining, where upstream places it.
+  The corpus's `-Oz` is 890 bytes smaller (`-O1` 1,317, `-O2` 1,131, `-O3` 1,072, `-Os`
+  1,136); the six benchmark modules' `-Oz` 121, `-O2` 125; run speed unchanged.
+- **Output change. `--remove-unused-module-elements` removes a table nothing uses**, as upstream
+  binaryen does: a table the module alone can see that no live instruction names, with its
+  element segments and the functions only they held (a one-slot table holding a trapping stub,
+  left by some compilers). Not when a segment could trap at instantiation, nor a table before
+  one kept, nor when removing its segments would renumber one an instruction names, nor while a
+  `ref.func` names a function only those segments declare. The corpus's `-Oz` is 150 bytes
+  smaller; the six benchmark modules unchanged.
+- **Output change. New pass `--directize`, run before each inlining round and last**, a port of
+  upstream binaryen 134's: a `call_indirect` of a constant slot, in a table nothing outside the
+  module sees and nothing in it changes, becomes the direct `call` of the function there, or the
+  trap it would be (a slot past the end, an empty one, a function of another type). Only in a
+  module whose types are all plain function types. The corpus's `-Oz` is 241 bytes smaller
+  (`-O3` 360); the six benchmark modules unchanged.
+- **Output change. New pass `--merge-blocks`, run by `-O2` and up**, as upstream binaryen's
+  places it (after code-folding and again after remove-unused-brs): a block a statement evaluates
+  first gives its leading statements to the list the statement stands in, and the copies it
+  forced go (an inlined function's wrapper, mostly). The corpus's `-Oz` is 1,357 bytes smaller
+  (`-O2` 1,208, `-O3` 1,613, `-Os` 1,310); the six benchmark modules' `-Oz` 84, `-O2` 70; run
+  speed unchanged.
+- **Output change. `--remove-unused-brs` makes a `br_table` with few entries besides its
+  default plain branches**, as upstream binaryen's does: one of only its default is a `drop` of
+  the index and a `br`, one with a single other entry a `br_if` and a `br`, and (when
+  shrinking) one of 13 or more entries whose only others are its first and last two `br_if`s on
+  a new local. The corpus's `-Oz` is 78 bytes smaller (`-O2` and `-O3` 48); the six benchmark
+  modules unchanged.
+- **Output change. `--remove-unused-brs` removes a `br` carrying several values that ends
+  its own block**, letting the values fall through, as it already did for one value. The corpus
+  is 17 bytes smaller at every level from `-O2`; the six benchmark modules unchanged.
+- **Output change. `--ssa-nomerge` numbers the locals it adds in the order their sets end
+  in the function**, as upstream binaryen's does (it numbered them grouped by the local they came
+  from), which lets `--coalesce-locals` pack them tighter. The corpus's `-Oz` is 100 bytes smaller
+  (`-O3` 96, `-Os` 181); the six benchmark modules' `-Oz` 24; run speed unchanged.
+- **Output change. `--remove-unused-brs` puts a loop's going round again behind the branch
+  out before it**, as upstream binaryen's `optimizeLoop` does: the code after an `if` whose arm
+  branches out of the loop moves into its other arm, so that branch can flow out and go; and the
+  pass sweeps a function again while this fires. The corpus's `-Oz` is 36 bytes smaller; the six
+  benchmark modules' `-Oz` and `-O2` 5; run speed unchanged.
+- **Output change. New pass `--reorder-locals`, run after each `--coalesce-locals`
+  and, at `-O1`, once**, a port of upstream binaryen's: a function's locals sorted by how often they
+  are used, the unused dropped, then grouped by type as upstream's binary writer lays them out (so
+  each type is one entry of the declaration list). The corpus's `-Oz` is 900 bytes smaller (`-O2`
+  874, `-O3` 902, `-O1` 1,717); the six benchmark modules' `-Oz` 74, `-O2` 60.
+- **Output change. `--merge-blocks` moves a loop's tail out of the loop**, as upstream
+  binaryen's does: the statements after the last one that branches back run once, after the loop,
+  so they follow it. The six benchmark modules' `-Oz` and `-O2` are 2 bytes smaller; the corpus
+  unchanged.
+- **Output change. `--remove-unused-brs` removes an `unreachable` after a loop that never
+  falls through**, at the end of a block without a result. The six benchmark modules' `-Oz` and
+  `-O2` are 22 bytes smaller; the corpus unchanged.
+- **Output change. `-Oz` runs its passes three times**, each run after the first on the last
+  one's output read back, or fewer when a run changes nothing (`wasm-opt -Oz` and `wasmOpt`).
+  The `optimize()` methods of the API and of the binaryen.js-style module run `-Oz` three times
+  too, on the module itself, since a caller may hold it (new: `optimizeRoundsInPlace`): the six
+  benchmark modules 118 bytes smaller than one run, 32 more than read back.
+  `--converge` reads each round back too. The six benchmark modules' `-Oz` is 173 bytes smaller,
+  the corpus's 285 (now 0.73% and 1.54% below upstream binaryen 134's); run speed unchanged;
+  `-Oz` takes about 2.5 times as long.
+- **Output change. The passes that look for equal code find it whatever order a node's fields
+  were made in**: CodeFolding, DuplicateFunctionElimination, MergeSimilarFunctions, Directize,
+  RemoveUnusedModuleElements, SimplifyLocals and DeadArgumentElimination compared nodes by their
+  JSON, so a node one pass built and the same node from the reader could differ. The six benchmark
+  modules' `-O2` is 23 bytes smaller.
+- **Output change. `--simplify-locals` (and every `-O` level from `-O2`) reads a copy's
+  value from whichever local is read more**, as upstream's does: after `local.set $x (local.get
+  $y)`, along straight-line code, reads of `$y` read `$x` when `$x` has more reads (or the
+  other way), and the copy becomes a `local.tee` at its first read; a copy into a local that
+  already holds the value goes. The six benchmark modules' `-Oz` is 42 bytes smaller (`-O2`
+  52), the corpus's 168 (`-O4` 1,633); run speed unchanged.
+- **Behaviour change. `wasm-opt` reads its command line as upstream's does.**
+  - **Order:** each `-O` flag runs its level's passes where it stands among the passes named, at
+    its own levels: `--vacuum -O2` runs vacuum, then `-O2` (it ran vacuum only), and `-O2 -O2`
+    runs `-O2` twice. `-O` is `-Os`, as upstream.
+  - **Levels:** `-ol N` / `--optimize-level N` and `-s N` / `--shrink-level N` set the levels the
+    named passes and later `-O` flags take, and run nothing alone (they read `N` as the input).
+  - **New options:** `--skip-pass` / `-sp`; upstream's feature flags (`--enable-simd`,
+    `--disable-exception-handling`, `-all`, `--mvp-features`, …), which set the features the
+    input may use; `--name=value` for any option; upstream's spellings `-n` /
+    `--no-validation`, `-cw`, `-pa`, `--debuginfo`, `-q` / `--quiet`; `--dae`.
+  - **`--pass-arg KEY@VALUE`**, upstream's form, works (it set nothing); `KEY=VALUE` still does.
+  - **Refused, where they were skipped:** an unknown short option (`unknown option -x`), an
+    upstream option binaryang does not implement (`-tnh`, `--fast-math`, source maps, …), and a
+    second input file.
+  - **Library:** `WasmOptOptions.passes` takes `-O1` … `-Oz` entries;
+    `PassOptions.passesToSkip`, `WasmOptOptions.features`, `resolvePassName`, and a levels
+    argument to `PassRunner.addDefaultOptimizationPasses` are new.
+- **Output change. `-O4` runs upstream's -O4 passes**: before, it ran `-O3`'s and nothing more.
+  Each run of the function passes now starts with `--flatten`, then
+  `--simplify-locals-notee-nostructure` (new pass: a set moves only into its one read, never as a
+  `local.tee`, and no block gets a result), then `--local-cse`, as upstream binaryen 134 does at
+  `-O4`. A function `--flatten` cannot flatten (one with `try_table` or `br_on_*`) is optimized
+  unflattened, where upstream's `-O4` crashes. Output is valid and computes the same; `-O4` code is a little larger than `-O3`'s (the
+  corpus 0.8%, the six benchmark modules 0.07%), with run speed the same, and `-O4` takes about
+  a third longer than `-O3`.
 - **Fix. A function written without `(type …)` gets the type the text format gives it**, a
   final function type with no supertype: `wat2wasm` (and every tool that reads text) gave it an
   earlier `(type $t (sub (func …)))` with the same signature, a type still open to subtypes, so
   a `call_indirect` or `ref.cast` against the function's type could pass or trap where it
   should not. Only modules declaring such non-final function types are affected. Through 4.2.0.
+- **Fix. `--remove-unused-brs` no longer turns an `if` into a `select` when its condition leaves
+  a value for later code**: in stack code such as `call $two; if (result i32) … end; i32.add`
+  (a two-value call whose first value the `i32.add` uses), the `select` took that value as an
+  arm, and the optimized module computed a different result. Through 4.2.0.
+- **Fix. `--simplify-locals` no longer moves a multi-value call under an operand pushed before
+  its local's read**: in hand-written stack code (`call $two; local.set 3; local.get 1;
+  local.get 3; f64.mul; …; local.set 2`) the call's first value went above `local.get 1`, and
+  the optimized module computed a different result.
 - **Output change. Fixed: the optimizer could change what a GC module computes.** Its control-flow graph had no
   edge for `br_on_null`, `br_on_non_null`, `br_on_cast` or `br_on_cast_fail`, so a local set
   before one of them and read only where it branches to looked dead from that set:

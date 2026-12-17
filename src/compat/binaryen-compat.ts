@@ -121,7 +121,13 @@ import {
 import type { ExprType, TypeEntry } from '../ir/ir.ts';
 import { None, Unreachable, ValType } from '../ir/types.ts';
 import { AbstractHeapType, isRefType, type ValueType } from '../ir/gc-types.ts';
-import { createPass, listPasses as _listPasses, PassRunner } from '../passes/index.ts';
+import {
+  createPass,
+  listPasses as _listPasses,
+  optimizeRoundsInPlace,
+  OZ_ROUNDS,
+  PassRunner,
+} from '../passes/index.ts';
 import {
   type BlockResult,
   requireName,
@@ -1569,12 +1575,19 @@ export class Module {
    * in place.
    */
   optimize(): void {
-    const runner = new PassRunner(this._inner, {
-      optimizeLevel: _optimizeLevel as 0 | 1 | 2 | 3 | 4,
-      shrinkLevel: _shrinkLevel as 0 | 1 | 2,
-      debugInfo: _debugInfo,
-    });
-    runTyped(this, 'optimize()', () => runner.addDefaultOptimizationPasses().run());
+    // At shrink level 2 (-Oz), OZ_ROUNDS rounds, as `wasm-opt -Oz` (owner, 2026-12-11); in
+    // place, since the caller's expression and function handles point into this module.
+    runTyped(this, 'optimize()', () =>
+      optimizeRoundsInPlace(
+        this._inner,
+        {
+          optimizeLevel: _optimizeLevel as 0 | 1 | 2 | 3 | 4,
+          shrinkLevel: _shrinkLevel as 0 | 1 | 2,
+          debugInfo: _debugInfo,
+        },
+        (runner) => runner.addDefaultOptimizationPasses(),
+        _shrinkLevel >= 2 ? OZ_ROUNDS : 1,
+      ));
   }
 
   /**

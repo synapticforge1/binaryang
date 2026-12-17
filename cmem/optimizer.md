@@ -1,13 +1,12 @@
 # The size gap to upstream `wasm-opt -Oz` — open-work item 2, closed
 
 The size gap to upstream `wasm-opt -Oz`: the method, the decisions kept, the browser measurement, the current baseline and the lessons.
-Last verified 2026-11-25.
+Last verified 2026-12-09.
 
-**Now (2026-11-25, shipped in 4.2.0): corpus -Oz 810,806 bytes, +0.101% over binaryen 133's
-809,986** (Inlining's upstream `inlinedInto` rule, 58c7e3c52; was 811,071, +0.134%); the six
-real-compiler modules -Oz 138,410 (+0.573%), -O2 139,865 (−2.09%). Since 2026-12-08 the baseline is
-binaryen 134 (owner; Scoop updated it): the same output is corpus +0.171% over 809,424, six -Oz
-+0.772% over 137,349, -O2 unchanged. These are the size ratchet's
+**Now (2026-12-09, branch `opt/below-upstream`, step 31): corpus -Oz 801,116 bytes, −1.026%,
+BELOW binaryen 134's 809,424**; the six real-compiler modules -Oz 136,851 (−0.363%, below
+upstream's 137,349), -O2 139,050 (−2.66%). Target: binaryen 134 since 2026-12-08 (owner); steps
+before 30 were measured against 133. Shipped in 4.2.0: corpus 810,806 (+0.101%), six -Oz 138,410 (+0.573%). These are the size ratchet's
 baseline (`scripts/optimize-size-baseline.json`, gate step `optimize-corpus`): growth fails, and
 so does a gain until it is recorded (`--update-baseline`).
 
@@ -19,7 +18,7 @@ is `git show 058d5ca6e:cmem/open-work.md` (item 2, lines 63–409).
 
 § What landed, in order, with its commit and corpus -Oz bytes: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
 § Open-work 30: the gaps on real compiler output (2026-10-13 → closed 2026-10-15): moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md) (its "What is left" list too)
-§ Open-work 31, steps 1–16 (the step tables and each "After step" ranking except the last): moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
+§ Open-work 31, steps 1–16 (step tables, rankings but the last), the 12-07 corpus rankings, steps 17–30: moved to [archive/optimizer-to-4.1.1.md](archive/optimizer-to-4.1.1.md)
 
 ## The method
 
@@ -57,60 +56,13 @@ is `git show 058d5ca6e:cmem/open-work.md` (item 2, lines 63–409).
   (the spill makes every stack value a local first) and 6b's block-parameter guard
   (`lowerBlockParams` runs first). A rule against branches to an arm's other labels was dropped
   as dead: a label is in scope only inside its own construct.
-- **Not built**, each measured as small or absent on this corpus: upstream's loop flip (4 shapes),
-  CodeFolding's tails before several `br`s to one block and `return` tails, MemoryPacking for
-  passive or bulk-memory segments, `rse` (not in upstream's -Oz either), SimplifyGlobals (the
-  immutable-global fold took its measurable part), merge-blocks' rest.
+- **Not built** until step 57: `rse`. 🔁 2026-12-15: this said "not in upstream's -Oz either";
+  upstream runs it at -O2+ / -Os+, after its late propagation, before the final vacuum. The rest
+  of this list was ported faithfully in steps 47–51 (owner 12-14), below.
 
 ## Real compiler output, in three browsers (2026-10-13, open-work 28.6)
 
-`bun benches/browser-opt/measure.ts`. One workload (Mandelbrot, an LCG fill, a sort, FNV;
-`run(300) -> i32`) from rustc nightly, Zig 0.16 and TinyGo 0.43, unoptimized and optimized: six
-committed modules (`benches/browser-opt/modules`, made by `build.ts`). binaryang's `wasmOpt` ran IN a
-module Web Worker in Chrome 154, Firefox 155 and Safari's engine (WebKit 26.6), through Playwright;
-upstream `wasm-opt` 133 made the reference on the host, with `--strip-dwarf` (it dies on zig-debug's
-DWARF otherwise: "Fatal: TODO: DW_LNE_define_file"). Medians of 5, a fresh instance per run.
-
-**Code bytes** (everything outside custom sections). The debug builds are mostly DWARF, which
-binaryang keeps, as upstream does by default (rust-debug `-O2` without `-g`: 1,636,434 bytes), so
-total size compares debug info. Sizes are the same in every browser; the percentage is ours against
-upstream at the same level.
-
-| module          | original | ours -O2 | upstream -O2 |      | ours -Oz | upstream -Oz |      |
-| --------------- | -------: | -------: | -----------: | ---: | -------: | -----------: | ---: |
-| rust-debug      |   51,752 |   43,844 |       42,857 | +2.3% |   43,919 |       42,316 | +3.8% |
-| rust-release    |   19,836 |   17,879 |       17,578 | +1.7% |   17,876 |       17,524 | +2.0% |
-| zig-debug       |   64,910 |   47,237 |       40,436 | +16.8% |   47,335 |       36,113 | +31.1% |
-| zig-releasefast |   20,408 |   20,048 |       19,112 | +4.9% |   20,048 |       18,883 | +6.2% |
-| tinygo-opt1     |   12,996 |   12,958 |       12,930 | +0.2% |   12,958 |       12,848 | +0.9% |
-| tinygo-optz     |   11,389 |   11,382 |       11,392 | −0.1% |   11,382 |       11,384 | 0.0% |
-
-🔧 2026-10-26: the modules this table measured were REPLACED (open-work 44 — they embedded the
-build machine's paths): rust-debug and rust-release are a later nightly's output (originals
-50,286 / 19,856 code bytes), and the Zig files carry no DWARF any more, so their total size is
-their code bytes. The table stays as the 2026-10-13 record; today's -Oz / -O2 totals are under
-§ "Open-work 31", "State 2026-10-26".
-
-**binaryang's optimize time in the browser, -O2** (Chrome / Firefox / Safari, ms): rust-debug
-321 / 551 / 384; rust-release 85 / 182 / 100; zig-debug 712 / 1,662 / 871; zig-releasefast
-137 / 379 / 172; tinygo-opt1 90 / 171 / 76; tinygo-optz 60 / 98 / 60. -Oz within 15% of these.
-
-**What it shows:**
-
-- **Correct everywhere:** 4 optimized variants × 6 modules × 3 engines, every checksum equal to
-  the original's.
-- **No run-time speedup, from anyone's optimizer:** the workload's time is the same within the
-  timer's resolution (Firefox and Safari clamp to 1 ms) for the original, ours and upstream's, even
-  for the debug builds (Chrome, rust-debug: 11.0 / 11.0 / 10.8 ms). The engines' optimizing tiers
-  already do the work. `WebAssembly.compile` is under 2 ms for every variant. What optimizing in the
-  page buys here is BYTES (smaller to cache and pass on), not speed. That is the measurement behind
-  28.6's decision.
-- **Two gaps the corpus did not show** (item 2 closed at 1.86% of upstream -Oz on the corpus):
-  binaryang's `-Oz` is no smaller than its `-O2` on any of the six (upstream's -Oz saves 10.7% on
-  zig-debug), and on zig-debug our -O2 code is 16.8% larger than upstream's. Open-work 30 (closed
-  2026-10-15, below).
-- **Limits:** one workload, a few ms long; the run-time result says "no speedup on this kind of
-  code", not "never".
+In [optimizer-browser.md](optimizer-browser.md): code bytes, optimize time and run speed of the six in Chrome, Firefox and Safari.
 
 ## Open-work 31: below upstream (from 2026-10-15)
 
@@ -144,12 +96,136 @@ before. The corpus was not re-measured (none of its modules changed; 811,071 is 
 claim). **Item 31 resumes from 138,410, not 139,857.** `benches/browser-opt/build.ts` now
 remaps, strips and SCANS, and refuses a module that carries a machine path.
 
+**Resumed 2026-12-07 (owner: item 31 before item 60, on its own branch `opt/below-upstream`,
+from `fix/defects-gaps`).** The scratch scripts were gone (never committed), so the ones needed
+were rebuilt and COMMITTED in step 17: `scripts/gap/` (`passrank.ts`, `passfn.ts`, `six.ts`,
+`emit.ts`, `speed.ts`, `fnwat.ts`; usage in each header). `passrank.ts` reproduces the old
+figures where nothing moved (simplify-locals-nostructure 135 → 139, vacuum 63 → 63). Baselines
+on that tree (gate 32 / 32, win-x64): six -Oz 138,410, -O2 139,865, corpus -Oz 810,806.
+**The first ranking on the rebuilt six** (step 16's was taken before 2026-10-26; control 137
+below ours, ours twice 53 below): local-cse 435 (zig-debug 346, 220 of it one function; rust-debug
+89) · constraint-analysis 245 (debug builds only: a bounds check an earlier check already
+decides, removed, then the address reused) · simplify-locals-nostructure 139 · simplify-locals
+115 · remove-unused-brs 109 · vacuum 63 · rse 32 · ssa-nomerge 31 · merge-blocks 22 ·
+duplicate-function-elimination 20 · reorder-locals 16 · merge-locals 4; optimize-instructions
+−117, dae-optimizing −18. simplify-locals-nostructure by shape: a dropped tee (→ step 17), a
+block value not sunk into a store operand (tinygo-optz), loop-head copies sunk to a tee at the
+first use (zig-releasefast).
+
+**Steps 17–23** (2026-12-07/08; corpus -Oz 810,790 → 806,577), with the corpus FLOOR (848, upstream's StackIR): archive.
+**Steps 24–34** (to 2026-12-09; corpus -Oz 806,577 → 800,091): moved to the archive.
+**Steps 35–42** (to 2026-12-11; corpus -Oz 800,091 → 797,212): moved to the archive.
+**-Oz rounds (12-11; owner "run 3 times minimum"):** fixed point at 3; read back between rounds
+beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not LocalCSE, +42). Six
+-Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
+**-O4 (12-11, owner):** upstream's Flatten + SimplifyLocalsNoTeeNoStructure + LocalCSE after each
+SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
+**Steps 45–57** (to 2026-12-15; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt, NS sinks control flow, -O4 CoalesceLocals, SSANoMerge, rse): moved to the archive.
+**58** (owner 12-15: nostructure, then re-rank): nostructure's 6 was already 0 (steps 55–57).
+Re-ranked (one round, six 135,832): simplify-locals 64, merge-locals 8, the rest ≤ 0. The 64 was
+upstream's `optimizeBlockReturn`, which takes the sinkables at each way out and at the end (we
+took only a set right before a plain `br`, and last) and takes `br_if`s (a tee, the branch
+dropped). Ported. Our extension (a block that never falls through, from its ways alone) is kept
+for plain `br`s only: with `br_if`s, zig-debug +222 (30 dropped result blocks: the tee and the
+block's set wrote one local twice, CoalesceLocals dropped the set, and MergeBlocks takes no tee
+out of a branch, nor does upstream's). Held to upstream: six −51, not −75. Six -Oz **135,586**
+(−75), -O2 **138,120** (−77), -O3, -Os −77, -O4 −83 (593 under upstream's); corpus -Oz
+**793,760** (−33). Speed unchanged (an A/A pair on JSC swings −6 % to +8 %). Re-ranked after:
+remove-unused-brs 13, merge-locals 8, the rest ≤ 0.
+**59** (owner: RUB's 13): net of zig-releasefast #1's 20 (−7 elsewhere), and step 58's: its
+`br_if` form leaves `(local.set $x (block $b (drop (br_if $b (local.get $x) c)) …))`. Upstream's
+`restructureIf` for a dropped `br_if` with a value (ours had only the value-less form): an `if`
+with the value as an arm when it has no side effects and may pass the condition, else a `select`
+when the rest has none; `optimizeSetIf` (step 52) then sets in one arm. Six -Oz **135,543** (−43),
+-O2 **138,101** (−19), -O3, -Os −43, -O4 −2 (595 under upstream's); corpus -Oz **793,713** (−47),
+-O2 −45, -O3 −132, -O4 −20, -Os −64. Speed unchanged. RUB 13 → −14; left: merge-locals 8.
+**60** (owner: merge-locals' 8): ours had only upstream's second way, read by read. Upstream first
+moves the reads of the copied local that only the copy point reaches to the copy; failing that,
+when the source is still read after it, the copy's reads to the source; a copy whose moves do not
+all hold keeps none. Ported step for step (one graph, the trivial tees, a second graph). Six -Oz
+**135,504** (−39; one round −2, so the gain is in later rounds), -O3 −2, -O4 −40 (635 under
+upstream's); -O2, -Os unchanged (not run there); corpus -Oz **793,500** (−213), -O3 −213, -O4
+−235. Speed unchanged. merge-locals 8 → 0: every upstream -Oz pass now finds ≤ 0 on the six.
+**61** (open-work 63, group 1): DuplicateImportElimination, upstream's, after the second DFE at
+every level; DFE's redirecting moved into `replace-functions.ts` (upstream's
+`OptUtils::replaceFunctions`), which both use. Declared types compare by reference, narrower
+than upstream's canonical types (fewer merges, never a wrong one). Six and corpus unchanged.
+
+**62** (open-work 63, group 1): ReorderGlobals and ReorderGlobalsAlways, upstream's, after the
+last RUME from -O2 or -Os. Its four orders (none, counts, counts plus the dependents' counts,
+counts plus 0.095 of the dependents'), each a minimal topological sort; the one with the fewest LEB
+bytes wins. Matches wasm-opt on upstream's 18 lit modules and 40 random ones. Below 128 globals
+nothing moves, so six and corpus unchanged.
+
+**63** (open-work 63, group 1): OnceReduction, upstream's, after the first RUME from -O2, on our
+CFG walker and dominator tree (step 31). Matches wasm-opt on 32 of upstream's lit modules (one
+with legacy `pop` unread). Not ported: `@binaryen.idempotent`. Kept, where upstream's differs: a
+`return_call` to a once function (upstream nops it and loses the return; the owner reported it
+as binaryen#9540, 2026-12-16, with a fix; when upstream fixes it, match the fix). Six and corpus unchanged.
+
+**64** (open-work 63, group 1): CodePushing, upstream's, in the function passes after the first
+PrecomputePropagate and OptimizeInstructions, from -O2 or -Oz. `effects.ts` gains upstream's
+`transfersControlFlow`, `mayNotReturn` and `hasUnremovableSideEffects`. Differs from wasm-opt
+only where our effects do: no `call.without.effects`, and calls never throw, so a set moves past
+a call in a `try` where upstream's stays (safe: a read a throw reaches comes later in the walk,
+or before the set, which makes the local ineligible). six -Oz 135,504 → 135,484 (−20), -O2 138,101 → 137,945 (−156), corpus -Oz 793,500 → 793,499 (−1).
+
+**65** (open-work 63, group 1): DeadArgumentElimination made upstream's whole pass: unused
+results removed (the returns' values dropped), operands with effects localized (ChildLocalizer;
+an unreachable one stands as a block of the callee's result type), upstream's unprofitable rule,
+and `dae-optimizing`, which re-optimizes what changed. A bug found by the ratchet: removing a
+result trusted a body's cached type, stale once the function passes dropped a final `return`;
+the last child decides now. In our pre slot (step 4b) it is dae-optimizing; one round of the six,
+-Oz / -O2: that slot −14 / +1, upstream's slot +103 / +106 (MergeSimilarFunctions on rust-debug),
+both slots +81 / +84. Owner accepted the +1 (12-16). Six -Oz 135,484 → 135,470 (−14), -O2
+137,945 → 137,946 (+1), corpus -Oz 793,499 → 793,430 (−69). Speed unchanged on V8 and JSC.
+Found on the port to `fix/defects-gaps`: localizing set a `br_on` operand to a local, cut from the
+values under it (unwritable; here a later pass hid it). Not localized now when an operand reaches
+the stack (Inlining's rule); `br_on_passthrough.test.ts` runs DAE alone. Sizes unchanged.
+
+**Re-ranked after group 1 (12-16, owner):** coalesce-locals 40 (was 0 at 60), all zig-debug #23:
+four `(if c (then (call $panic a b c) (unreachable)))` fold to one tail (CodeFolding) with
+upstream's choice of locals, not ours; the rest ≤ 1. Re-evaluated: the NS tail (vacuum,
+reorder-locals, RUB) still costs six -Oz +291, -O2 +295; dae at upstream's slot +106; the other
+unported parts score 0 here. Six -O3 ours 136,925 vs 137,934, -O4 137,068 vs 137,877 (ours -O4
+> -O3, upstream's <). Untargeted blocks (StackIR `removeUnneededBlocks`): six 2 (~6 B), corpus
+78 (~234 B). **-O1: ours runs no function passes**, six 165,752 vs upstream 148,194 (+11.8%;
+zig-debug +14,503, rust-debug +2,403). Owner: **66** CoalesceLocals' difference, then **67**
+-O1 as upstream's (its function passes at level 1).
+
+**66** (closed, no change): no CoalesceLocals difference. On zig-debug, upstream's and our
+coalesce-locals give the same function; ours run first gives the same −40. It is our -Oz's
+sensitivity to the input's local numbering: our -Oz 34,930 plain, 34,890 coalesced; upstream's
+-Oz 34,925 on both, folding neither. CoalesceLocals first in the function passes: six -Oz +97,
+-O2 +538. Not a gap to upstream; nothing to port.
+
+**67** (owner 12-16, "yes"): -O1 runs upstream's function passes, its order from `wasm-opt -O1
+--debug` (134): level 1 leaves out pick-load-signs, code-pushing, local-cse, code-folding, rse;
+plain precompute. Six -O1 165,752 → **148,280** (upstream 148,194), corpus -O1 899,161 →
+**842,352**; -Oz / -O2 unchanged. Tried: our -O2 list with level-1 conditions, 148,630.
+Speed (-O1, HEAD vs this): V8 within ±1.2%; JSC rust-release +3.6/+5.7/+2.7% in three runs, inside
+that session's A/A band (−4.4% to +7.4%), the rest both ways. Tests: `o1_pipeline.test.ts`; `reorder_locals.test.ts`' -O1 test no longer checks the order.
+
+**68** (owner 12-16): StackIR `removeUnneededBlocks`. The writer leaves out a block no branch
+names (`unneededBlocks`, `stack-ir.ts`); it resolves names as it writes, so depths across it hold.
+Upstream's levels: from -O2 or -Os (`optimizeStackBlocks`); Local2Stack still -O3 / -Os
+(`optimizeStack`, which includes it). Six -Oz **135,464**, -O2 **137,940** (−6 each), -O3 −9;
+corpus -Oz **793,078** (−352), -O2 −225, -O3 −336, -Os −234; -O4 0 (no such block left). Speed
+not timed: two blocks in the six. Kept unlike upstream: a block with params; a depth-written branch.
+
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
 section). Item 2's rule stands: never `-all` against the corpus; `--disable-compact-imports` with it.
 The six real-compiler modules are unaffected (no import-section difference).
 
 ## Lessons
+
+- **Removing a numbered element renumbers the ones after it** (step 35): `table.init`,
+  `elem.drop` and `array.new_elem` name a segment by index; dropping an unused table's segment
+  broke the spec's `table_init.11` at every level. The corpus has no such module: only the
+  gate's spec-behaviour step ran it. Before removing any numbered kind, list what numbers it.
+- **A size measured without validating counts invalid output** (step 32): a scratch -O3 figure
+  for five modules included invalid ones; the corpus run validates every output, so measure there.
 
 - **A written estimate that adds two measurements is wrong** — "propagation ~7.7 KB" assumed
   `precompute-propagate` − `precompute`; they do not add (2026-10-07).
@@ -205,6 +281,10 @@ The six real-compiler modules are unaffected (no import-section difference).
   single run, and that was most of every "prize" in the table. A pipeline that is not idempotent
   says its schedule stops short; the second run's diff names where (here: a constant tree made
   after the last Precompute, a function inlinable only once the round before shrank it).
+- **A pass ranked alone runs at wasm-opt's DEFAULT levels** (open-work 31, step 18): `--<pass>`
+  with no `-O` is shrink 0, so a pass whose rules depend on the level (local-cse's `isRelevant`)
+  is ranked by its speed rule — 435 there, 51 at `--shrink-level=2`. Before building toward a
+  pass's figure, rank it again at the level being matched.
 - **Split a round trip by level before blaming a pass** (open-work 31, step 9): upstream's bare
   read-and-write at -O0, -O2 and -Oz (no passes) told the WRITER (StackIR) from the reader in
   three runs: 0, −321, −405 on zig-debug. Then `wasm-tools print` (not `wasm-dis`, which reads into

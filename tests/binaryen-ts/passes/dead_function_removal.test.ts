@@ -33,7 +33,10 @@ const WAT = `(module
   (start $start_fn)
   (func $callee (param i32) (result i32) (i32.add (local.get 0) (i32.const 1)))
   (func (export "f") (param i32) (result i32)
-    (i32.add (call $callee (local.get 0)) (call_indirect (type 0) (i32.const 0)))))`;
+    (i32.add (call $callee (local.get 0)) (call_indirect (type 0) (i32.sub (local.get 0) (i32.const 4))))))`;
+// The slot is computed from the PARAMETER (`f(4)` reads slot 0), not a constant: of `(i32.const 0)`, Directize makes a direct call
+// (open-work 31, step 36), Inlining takes it, and the table is then rightly unused — the case this
+// file pins is a function that only a table reaches.
 
 function optimize(
   level: { optimizeLevel: 1 | 2 | 3; shrinkLevel: 0 | 1 | 2 },

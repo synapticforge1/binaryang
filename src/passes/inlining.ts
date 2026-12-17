@@ -16,7 +16,8 @@
  *
  * Inlineability heuristics (size = instruction node count in body):
  *
- * - Always inline if `size <= 2` (trivially small).
+ * - Always inline if `size <= 2` (trivially small), or if the body is one instruction on the
+ *   parameters in order (upstream's `TrivialInstruction::Shrinks`).
  * - Inline a single-caller function that is not exported or used globally, at ANY size
  *   (`ONE_CALLER_INLINE_MAX_SIZE` is unbounded, as upstream's default; `--pass-arg
  *   one-caller-inline-max-size@N` bounds it).
@@ -73,6 +74,7 @@ import type { ExprType, Var } from '../ir/ir.ts';
 import { isRef, None, Unreachable, ValType } from '../ir/types.ts';
 import { isRefType, type ValueType } from '../ir/gc-types.ts';
 import {
+  mapChildrenShallow,
   mapExpression,
   mapWithSequences,
   type Sequence,
@@ -80,6 +82,7 @@ import {
   walkExpression,
 } from '../ir/walk.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
+import { pushAll } from '../core/arrays.ts';
 import { slots } from '../ir/derive-types.ts';
 import { MAX_NESTING_DEPTH, nestingDepth } from '../ir/nesting.ts';
 import { optimizeNode } from './optimize-instructions.ts';
@@ -110,6 +113,38 @@ interface FunctionInfo {
   hasLoops: boolean;
   hasCalls: boolean;
   usedGlobally: boolean;
+  /** One instruction on `local.get 0, 1, …` in order: inlined, it is never larger than the call. */
+  shrinks: boolean;
+}
+
+/**
+ * Upstream 133's `TrivialInstruction::Shrinks`: the body is ONE instruction — not a construct —
+ * whose operands are `local.get 0`, `local.get 1`, … in order, each once. Inlining it puts the
+ * instruction where the call was and the arguments where the gets were: about a call's bytes,
+ * and the arguments meet the instruction (constants fold). Upstream inlines these at every
+ * level; it does not ask that every parameter be read (asking it measured the same: corpus -Oz
+ * 807,938 both).
+ */
+function _shrinksInlined(fn: WasmFunction): boolean {
+  const body = fn.body.kind === ExpressionKind.Region ? fn.body.children : [fn.body];
+  if (body.length !== 1) return false;
+  const only = body[0]!;
+  switch (only.kind) {
+    case ExpressionKind.Block:
+    case ExpressionKind.Loop:
+    case ExpressionKind.If:
+    case ExpressionKind.Try:
+    case ExpressionKind.TryTable:
+    case ExpressionKind.Region:
+      return false;
+  }
+  let next = 0;
+  let shrinks = true;
+  visitChildren(only, (c) => {
+    if (c.kind === ExpressionKind.LocalGet && requireIndex(c.var, 'local index') === next) next++;
+    else shrinks = false;
+  });
+  return shrinks;
 }
 
 function buildFunctionInfo(module: WasmModule): Map<string, FunctionInfo> {
@@ -123,6 +158,7 @@ function buildFunctionInfo(module: WasmModule): Map<string, FunctionInfo> {
       hasLoops: false,
       hasCalls: false,
       usedGlobally: false,
+      shrinks: _shrinksInlined(fn),
     });
   }
 
@@ -192,6 +228,9 @@ function isInlineable(
   opts: PassOptions,
 ): boolean {
   if (info.size <= ALWAYS_INLINE_MAX_SIZE) return true;
+  // 🔧 Missing until open-work 31 step 21 (upstream's `TrivialInstruction::Shrinks`): corpus
+  // -Oz 809,018 → 807,938, -O2 / -Os the same, the six -Oz −6 / -O2 −14.
+  if (info.shrinks) return true;
   const oneCallerMax = Number(
     opts.passArgs?.['one-caller-inline-max-size'] ?? ONE_CALLER_INLINE_MAX_SIZE,
   );
@@ -813,8 +852,16 @@ function inlineCallSite(
         ' operands but the function declares ' + callee.sig.params.length + ' params',
     );
   }
-  for (const [i, operand] of call.operands.entries()) {
-    children.push(makeLocalSet(varIndex(remapSlot(mapping, i)), operand));
+  if (isTupleOperandCall(call)) {
+    // The multi-value operand first, its last value to the last parameter; then each earlier
+    // value, top of the stack first, from a `pop` (see `isTupleOperandCall`).
+    for (let i = call.operands.length - 1; i >= 0; i--) {
+      children.push(makeLocalSet(varIndex(remapSlot(mapping, i)), call.operands[i]!));
+    }
+  } else {
+    for (const [i, operand] of call.operands.entries()) {
+      children.push(makeLocalSet(varIndex(remapSlot(mapping, i)), operand));
+    }
   }
 
   // Zero-initialise non-param locals (needed for correctness in loops).
@@ -913,6 +960,125 @@ function takesFromStack(e: Expression): boolean {
 }
 
 /**
+ * Whether a call's operands are ONE multi-value operand's results, whole: `(call $f (pop) (call $g
+ * …))`, `$g` returning two values and `$f` taking them (the reader keeps `$g` as the node for
+ * its LAST value; the `pop`s are its earlier ones). Binaryen inlines such a call, its operand a
+ * tuple. Here the wrapper block evaluates the operand INSIDE it, sets the last parameter from it
+ * and the earlier ones from `pop`s, so every value the operand pushes is on the block's own stack
+ * (open-work 31, step 33: `27_number-parsing`'s one-caller lowercase helper).
+ */
+function isTupleOperandCall(call: CallExpr): boolean {
+  const n = call.operands.length;
+  if (n < 2) return false;
+  for (let i = 0; i < n - 1; i++) {
+    if (call.operands[i]!.kind !== ExpressionKind.Pop) return false;
+  }
+  const last = call.operands[n - 1]!;
+  return slots(typeOf(last)).length === n && !takesFromStack(last);
+}
+
+/** The kinds a statement's first-evaluated operand is followed through (see `spillLeadingPops`). */
+const FIRST_OPERAND_KINDS: ReadonlySet<string> = new Set<string>([
+  ExpressionKind.LocalSet,
+  ExpressionKind.LocalTee,
+  ExpressionKind.GlobalSet,
+  ExpressionKind.Drop,
+  ExpressionKind.Unary,
+  ExpressionKind.Binary,
+  ExpressionKind.Load,
+  ExpressionKind.Store,
+  ExpressionKind.Select,
+  ExpressionKind.Call,
+  ExpressionKind.CallIndirect,
+  ExpressionKind.Return,
+  ExpressionKind.If,
+  ExpressionKind.Break,
+]);
+
+/** How many of a call's operands, from the first, are bare `pop`s. */
+function leadingPops(call: CallExpr): number {
+  let k = 0;
+  while (k < call.operands.length && call.operands[k]!.kind === ExpressionKind.Pop) k++;
+  return k;
+}
+
+/**
+ * Give the leading `pop`s of a call `wants` locals, set just before its statement, so the call
+ * can be inlined (open-work 31, step 32). A multi-value call's earlier results reach the next
+ * statement's call as `pop`s — `(local.set $l (call $g)) (call $f (pop) (pop) (local.get $l))` —
+ * which binaryen, holding the results in a tuple local, inlines; a `pop` cannot enter the
+ * inliner's wrapper block. Only for a call its statement evaluates FIRST (reached through first
+ * operands alone): nothing has been pushed before it, so its `pop`s take exactly the values the
+ * statements before left, and so do the `local.set`s put there. 🔧 Step 21's spill had no such
+ * rule and wrote invalid -O3 modules.
+ */
+function spillLeadingPops(fn: WasmFunction, wants: (call: CallExpr) => boolean): void {
+  const spill = (s: Expression): Expression[] | undefined => {
+    const path: Expression[] = [];
+    let e = s;
+    for (;;) {
+      if (e.kind === ExpressionKind.Call && leadingPops(e) > 0 && wants(e)) break;
+      if (!FIRST_OPERAND_KINDS.has(e.kind)) return undefined;
+      const first = operandsInOrder(e)[0];
+      if (first === undefined) return undefined;
+      path.push(e);
+      e = first;
+    }
+    const call = e as CallExpr;
+    const k = leadingPops(call);
+    const rest = call.operands.slice(k);
+    // Nor where a later operand PUSHES a value the `pop`s take: `(call $f (pop) (f64.add (call
+    // $g …) …))`, `$g` two-valued, its first value the `pop`'s — set before the statement, the
+    // `local.set` would find the stack empty (-O3, twelve corpus math modules). No node of a
+    // later operand may take from the stack or leave more than one value.
+    let stackBound = false;
+    for (const o of rest) {
+      walkExpression(o, (x) => {
+        if (x.kind === ExpressionKind.Pop || slots(typeOf(x)).length > 1) stackBound = true;
+      });
+      if (stackBound) return undefined;
+    }
+    const out: Expression[] = [];
+    const gets: Expression[] = [];
+    const temps: number[] = [];
+    for (let i = 0; i < k; i++) {
+      temps.push(fn.locals.length);
+      fn.locals.push({ type: call.operands[i]!.type as ValueType });
+    }
+    // The top of the stack is the LAST `pop`'s value: set from the last first.
+    for (let i = k - 1; i >= 0; i--) out.push(makeLocalSet(varIndex(temps[i]!), call.operands[i]!));
+    for (let i = 0; i < k; i++) {
+      gets.push(makeLocalGet(varIndex(temps[i]!), call.operands[i]!.type as ValueType));
+    }
+    let rebuilt: Expression = { ...call, operands: [...gets, ...rest] } as CallExpr;
+    let child: Expression = call;
+    for (let i = path.length - 1; i >= 0; i--) {
+      const parent = path[i]!;
+      const from = child;
+      const to = rebuilt;
+      rebuilt = mapChildrenShallow(parent, (c) => (c === from ? to : c));
+      child = parent;
+    }
+    out.push(rebuilt);
+    return out;
+  };
+  fn.body = mapExpression(fn.body, (e) => {
+    if (e.kind !== ExpressionKind.Block && e.kind !== ExpressionKind.Region) return e;
+    let changed = false;
+    const children: Expression[] = [];
+    for (const s of e.children) {
+      const r = spill(s);
+      if (r === undefined) children.push(s);
+      else {
+        changed = true;
+        pushAll(children, r);
+      }
+    }
+    return changed ? { ...e, children } as Expression : e;
+  });
+}
+
+/**
  * Walks `fn.body` bottom-up and replaces eligible `Call` nodes.
  *
  * @returns `true` if at least one call was inlined.
@@ -935,9 +1101,22 @@ function inlineIntoFunction(
   // bottom-up, so which calls are inside a `try` is not known at the call:
   // in a function with any `try`, no `return_call` is inlined.
   let hasTry = false;
+  let hasPop = false;
   walkExpression(fn.body, (x) => {
     if (x.kind === ExpressionKind.Try || x.kind === ExpressionKind.TryTable) hasTry = true;
+    else if (x.kind === ExpressionKind.Pop) hasPop = true;
   });
+
+  // Rebuilds the body's blocks: only where there is a `pop` to spill.
+  if (hasPop) {
+    spillLeadingPops(fn, (call) => {
+      if (call.isReturn) return false;
+      const name = requireName(call.func, 'call target');
+      const callee = inlineable.get(name);
+      return callee !== undefined && name !== fn.name && !inlinedInto.has(name) &&
+        !tailCallUnderTry(callee);
+    });
+  }
 
   fn.body = mapWithSequences(fn.body, (e): Expression | Sequence => {
     if (e.kind !== ExpressionKind.Call) return e;
@@ -967,7 +1146,11 @@ function inlineIntoFunction(
     // call. Inlined, those land inside the wrapper block — "expected 0 elements
     // on the stack for fallthru, found 2" at -O3 for `(call $f (block (result
     // i32 i32 eqref) …) …)` (`proposals/custom-descriptors`, 2026-09-29).
-    if (call.operands.some((o) => takesFromStack(o) || slots(typeOf(o)).length > 1)) return e;
+    // (`spillLeadingPops` gives leading `pop`s locals first, where it can.)
+    if (
+      !isTupleOperandCall(call) &&
+      call.operands.some((o) => takesFromStack(o) || slots(typeOf(o)).length > 1)
+    ) return e;
 
     changed = true;
     // One ACTION, counted as it happens — upstream's `inlinedUses[name]++`.

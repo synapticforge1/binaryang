@@ -3,7 +3,7 @@
 // Copyright 2026 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 //
-// The once-reduction pass (open-work 63, group 1): `src/passes/once-reduction.ts`. After
+// The once-reduction pass (open-work 63, step 63): `src/passes/once-reduction.ts`. After
 // upstream's cases (whose 32 modules this pass matches `wasm-opt --once-reduction` 134 on, call
 // for call; one, with legacy `pop`, this reader does not take): a second call removed
 // where the first dominates it, not where it does not; what a callee certainly does, known to its

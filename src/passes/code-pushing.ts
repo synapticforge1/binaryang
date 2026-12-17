@@ -9,7 +9,7 @@
 /**
  * @module passes/code-pushing
  *
- * CodePushing (open-work 63, group 1; upstream's `code-pushing`): a `local.set` moved
+ * CodePushing (open-work 63, group 1, step 64; upstream's `code-pushing`): a `local.set` moved
  * forward, past a conditional branch out of its block (`br_if`, `br_on_*`, an `if`), or into the
  * one arm of an `if` that reads it, so that it runs only when its value is used:
  *

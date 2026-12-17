@@ -3,7 +3,7 @@
 // Copyright 2026 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 //
-// The duplicate-import-elimination pass (open-work 63, group 1):
+// The duplicate-import-elimination pass (open-work 63, step 61):
 // `src/passes/duplicate-import-elimination.ts`. Upstream's test (calls, table elements and the
 // start function of a repeated import name the first; the same import under another type stays),
 // then an exported import, a `ref.func`, an `exact` import against an inexact one, another module
@@ -158,9 +158,7 @@ test('DIE: an exact import and an inexact one of the same type stay two', () => 
   assertEquals(mod.imports.filter((i) => i.kind === ExternalKind.Func).length, 2);
 });
 
-// Upstream runs it right after the second DuplicateFunctionElimination; this branch has none, so
-// it takes that slot: after -O1's Vacuum, and after the inlining rounds' Vacuum from -O2.
-test('DIE: scheduled after the Vacuum that ends -O1 and the -O2+ inlining rounds', () => {
+test('DIE: scheduled after the second DuplicateFunctionElimination at -O1 and -O2+', () => {
   for (
     const opts of [{ optimizeLevel: 1, shrinkLevel: 0 }, {
       optimizeLevel: 2,
@@ -173,6 +171,6 @@ test('DIE: scheduled after the Vacuum that ends -O1 and the -O2+ inlining rounds
     );
     const at = passes.indexOf('DuplicateImportElimination');
     assert(at > 0, `scheduled at ${JSON.stringify(opts)}`);
-    assertEquals(passes[at - 1], 'Vacuum');
+    assertEquals(passes[at - 1], 'DuplicateFunctionElimination');
   }
 });

@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+//
 // check-cmem.ts — size gate for a project's cmem folder.
 // Run from the repository root:  bun scripts/check-cmem.ts [cmem-dir] [--summary]
 // Exit code 0 when every limit holds, 1 otherwise. No dependencies.

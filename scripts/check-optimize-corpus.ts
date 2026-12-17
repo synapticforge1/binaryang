@@ -1,7 +1,10 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 /**
  * @module scripts/check-optimize-corpus
  *
- * Optimizes every corpus module at -O1, -O2, -O3, -Os and -Oz and VALIDATES the
+ * Optimizes every corpus module at -O1, -O2, -O3, -O4, -Os and -Oz and VALIDATES the
  * result.
  *
  * ## Why this exists
@@ -43,7 +46,8 @@
 
 import { readForPasses } from '../src/ir/prepare.ts';
 import { writeWasm } from '../src/ir/write-wasm.ts';
-import { PassRunner } from '../src/passes/index.ts';
+import { optimizeToConvergence, PassRunner } from '../src/passes/index.ts';
+import { OZ_ROUNDS } from '../src/passes/converge.ts';
 import { formatErrors, hasErrors } from '../src/core/error.ts';
 import { wat2wasm } from '../src/tools/wat2wasm.ts';
 import { featuresNeeded } from '../src/tools/target.ts';
@@ -72,9 +76,29 @@ const LEVELS = [
   ['-O1', { optimizeLevel: 1, shrinkLevel: 0 }],
   ['-O2', { optimizeLevel: 2, shrinkLevel: 0 }],
   ['-O3', { optimizeLevel: 3, shrinkLevel: 0 }],
+  ['-O4', { optimizeLevel: 4, shrinkLevel: 0 }],
   ['-Os', { optimizeLevel: 2, shrinkLevel: 1 }],
   ['-Oz', { optimizeLevel: 2, shrinkLevel: 2 }],
 ] as const;
+
+/**
+ * A level as `wasm-opt` runs it: -Oz (shrink level 2) in OZ_ROUNDS rounds, each on
+ * the last one's bytes read back (owner, 2026-12-11); the other levels once.
+ */
+function optimized(
+  wasm: Uint8Array,
+  opts: (typeof LEVELS)[number][1],
+): Uint8Array {
+  const mod = readForPasses(wasm);
+  if (opts.shrinkLevel >= 2) {
+    return optimizeToConvergence(mod, opts, (r) => r.addDefaultOptimizationPasses(), {
+      minRounds: OZ_ROUNDS,
+      maxRounds: OZ_ROUNDS,
+    }).bytes;
+  }
+  new PassRunner(mod, opts).addDefaultOptimizationPasses().run();
+  return writeWasm(mod);
+}
 
 const files = readdirSync(CORPUS, { withFileTypes: true })
   .map((e) => e.name)
@@ -95,9 +119,7 @@ for (const name of files) {
   const before = new Set(featuresNeeded(r.binary));
   for (const [tag, opts] of LEVELS) {
     try {
-      const mod = readForPasses(r.binary);
-      new PassRunner(mod, opts).addDefaultOptimizationPasses().run();
-      const out = writeWasm(mod);
+      const out = optimized(r.binary, opts);
       bytes.set(tag, (bytes.get(tag) ?? 0) + out.length);
       if (tag === '-Oz') inputs.push({ name, wasm: r.binary, ozBytes: codeBytes(out) });
       // The optimizer must never introduce a feature its input does not need (open-work 34: a
@@ -187,14 +209,10 @@ function sizeRatchet(): void {
     } catch (e) {
       sixProblem = (e as Error).message;
     }
-    const sixLevels = [['-O2', LEVELS[1][1]], ['-Oz', LEVELS[4][1]]] as const;
+    const sixLevels = [['-O2', LEVELS[1][1]], ['-Oz', LEVELS[5][1]]] as const;
     for (const [tag, opts] of sixProblem === undefined ? sixLevels : []) {
       entries[`six ${tag}`] = measure(
-        sixInputs.map((i) => {
-          const mod = readForPasses(i.wasm);
-          new PassRunner(mod, opts).addDefaultOptimizationPasses().run();
-          return { ...i, ours: codeBytes(writeWasm(mod)) };
-        }),
+        sixInputs.map((i) => ({ ...i, ours: codeBytes(optimized(i.wasm, opts)) })),
         tag,
       );
     }

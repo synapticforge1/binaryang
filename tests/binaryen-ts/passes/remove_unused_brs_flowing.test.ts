@@ -143,6 +143,18 @@ describe('branches that go where falling through would', () => {
   // can reach that guard — a void list cannot end in a valued block, and a valueless `br` to a
   // valued block does not validate — so no test here can fail without it (a mutant removing it
   // survives); it stands for a tree a pass builds by hand.
+  it('(br $self a b) ending a two-value block is its values falling through (step 39)', async () => {
+    const { before, after, text } = rub(`(module ${G}
+      (func (export "f") (param i32) (result i32) (local i32)
+        (local.set 1
+          (block $b (result i32 i32)
+            ${BUMP}
+            (br $b (local.get 0) (i32.const 5))))
+        (i32.sub (local.get 1))))`);
+    expect(count(text, '(br ')).toBe(0);
+    await same(before, after, [0, 1, 9]);
+  });
+
   it('a block with a result keeps its branches (control)', async () => {
     const { before, after, text } = rub(`(module ${G}
       (func (export "f") (param i32) (result i32)

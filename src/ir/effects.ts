@@ -396,7 +396,7 @@ export function invalidates(a: Effects, b: Effects): boolean {
 }
 
 // ---------------------------------------------------------------------------
-// Upstream's transfers of control (open-work 63, group 1: CodePushing, DAE)
+// Upstream's transfers of control (open-work 63, steps 64–65: CodePushing, DAE)
 // ---------------------------------------------------------------------------
 
 /** Post-order: each node after its children, in evaluation order. Iterative. */

@@ -13,10 +13,13 @@
  * `Memory64Lowering`), into ./modules64, leaving the six above untouched: the same workload for
  * Rust nightly `wasm64-unknown-unknown` (tier 3: `-Zbuild-std`) and Zig `wasm64-freestanding`,
  * release builds only (Rust's debug build is 7 MB). Each has a 64-bit memory and a 64-bit table.
- * Emscripten (`-O2 -m64`, ./src/c; the same bytes as the deprecated `-sMEMORY64=1`) gives two more: a standalone module, and a PROGRAM
- * with Emscripten's own JS glue (`.cjs`, the package being `"type": "module"`) that grows its
- * memory — the glue is part of what is tested. Emscripten is found through `$EMSDK` (set by
- * `emsdk_env`).
+ * Emscripten (`-O2 -m64`, ./src/c; the same bytes as the deprecated `-sMEMORY64=1`) gives two
+ * more: a standalone module, and a PROGRAM with Emscripten's own JS glue (`.cjs`, the package
+ * being `"type": "module"`) that grows its memory — the glue is part of what is tested.
+ * Emscripten is found through `$EMSDK` (set by `emsdk_env`).
+ *
+ * The committed modules carry each toolchain's runtime and library code; their licenses are in
+ * THIRD-PARTY-NOTICES.md at the repository root. Update it when a toolchain or a module changes.
  *
  *   bun benches/browser-opt/build.ts            # the six 32-bit modules
  *   bun benches/browser-opt/build.ts --wasm64   # the memory64 modules

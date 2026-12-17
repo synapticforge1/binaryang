@@ -3,7 +3,8 @@
 Real producer output, so the bundler is tested against what `wasm-ld --emit-relocs` writes, not
 against our own assembler alone. Each binary sits beside its source; the commands that made them
 (2026-10-08, this machine) are below. Rebuild only to change a fixture; the tests pin behaviour, not
-bytes.
+bytes. The binaries carry Rust standard library, wasi-libc and Zig library code; their licenses are
+in [THIRD-PARTY-NOTICES.md](../../../../../THIRD-PARTY-NOTICES.md).
 
 | binary             | source        | producer                                                   |
 | ------------------ | ------------- | ---------------------------------------------------------- |

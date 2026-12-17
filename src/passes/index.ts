@@ -33,10 +33,16 @@ export {
   listPasses,
   PassRunner,
   registerPass,
+  resolvePassName,
   shrinkPassOptions,
 } from './pass.ts';
 export type { Pass, PassCtor, PassOptions } from './pass.ts';
-export { defaultConvergeOptions, optimizeToConvergence } from './converge.ts';
+export {
+  defaultConvergeOptions,
+  optimizeRoundsInPlace,
+  optimizeToConvergence,
+  OZ_ROUNDS,
+} from './converge.ts';
 export type { ConvergeOptions, ConvergeReport, ConvergeResult, ConvergeStop } from './converge.ts';
 export {
   formatMinifyMap,
@@ -53,6 +59,7 @@ import './optimize-instructions.ts';
 import './remove-unused-brs.ts';
 import './simplify-locals.ts';
 import './coalesce-locals.ts';
+import './redundant-set-elimination.ts';
 import './local-cse.ts';
 import './merge-locals.ts';
 import './ssa-nomerge.ts';
@@ -63,6 +70,7 @@ import './remove-unused-module-elements.ts';
 import './pick-load-signs.ts';
 import './inlining.ts';
 import './remove-unused-names.ts';
+import './constraint-analysis.ts';
 import './strip-eh.ts';
 import './translate-eh.ts';
 import './lower-custom-page-sizes.ts';
@@ -76,8 +84,13 @@ import './asyncify.ts';
 import './minify-imports-and-exports.ts';
 import './code-folding.ts';
 import './merge-similar-functions.ts';
+import './duplicate-function-elimination.ts';
 import './duplicate-import-elimination.ts';
 import './reorder-globals.ts';
 import './once-reduction.ts';
 import './code-pushing.ts';
+import './directize.ts';
+import './merge-blocks.ts';
+import './reorder-locals.ts';
 import './memory-packing.ts';
+import './simplify-globals.ts';

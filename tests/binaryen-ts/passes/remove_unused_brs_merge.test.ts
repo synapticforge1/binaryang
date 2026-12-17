@@ -30,6 +30,7 @@ function rub(wat: string) {
   const before = wat2wasm(wat, { textForm: false, features: allFeatures() }).binary;
   const m = readForPasses(before);
   new PassRunner(m, {}).add('RemoveUnusedBrs').run();
+  m.optimizeStackBlocks = false; // the pass's own blocks, not the writer's (open-work 31 step 68)
   const out = writeWasm(m);
   expect(wasmValidate(out, { features: allFeatures() }).errors.map((e) => e.message)).toEqual([]);
   return { before, after: out, text: wasm2wat(out).text };
@@ -165,7 +166,10 @@ describe('adjacent br_ifs to one label', () => {
           (br_if $l ${EQ(1)})
           (if (call $side) (then (br_if $l ${EQ(7)}))))
         (global.get $g)))`);
-    expect(count(text, 'select')).toBe(0);
+    // The `if` itself becomes `(br_if $l (select (call $side) (i32.const 0) …))`, the call still
+    // first and run as often as before (and, last in its block, a `drop` of that condition); it
+    // is not merged into the `br_if` before it, which would run the call when that one is taken.
+    expect(count(text, 'i32.or')).toBe(0);
     await same(before, after, [0, 1, 7]);
   });
 });

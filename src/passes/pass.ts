@@ -173,6 +173,13 @@ export interface PassOptions {
    * cold code.
    */
   partialInliningIfs: number;
+
+  /**
+   * Passes not to run, by name (any spelling {@link createPass} takes): skipped wherever they are
+   * queued, in a level's pipeline or by name. Upstream's `passesToSkip` (`wasm-opt --skip-pass`).
+   * Default: none.
+   */
+  passesToSkip?: readonly string[];
 }
 
 /** Default pass options matching Binaryen's `-O2` preset. */
@@ -262,37 +269,42 @@ const underRunner = new WeakSet<WasmModule>();
 
 /**
  * Upstream's names for passes registered here under another: `dae` is upstream's name for
- * dead-argument-elimination (`wasm-opt --dae`), `dae-optimizing` its optimizing form (open-work
- * 63). Keys are spelled as {@link createRegisteredPass} normalises: lower case, no `-` or `_`.
+ * dead-argument-elimination (`wasm-opt --dae`), `dae-optimizing` its optimizing form. Keys are
+ * spelled as {@link resolvePassName} normalises: lower case, no `-` or `_`.
  */
 const PASS_ALIASES: Readonly<Record<string, string>> = {
   dae: 'DeadArgumentElimination',
   daeoptimizing: 'DeadArgumentEliminationOptimizing',
+  rse: 'RedundantSetElimination',
 };
 
+/**
+ * The registered name `name` stands for: itself, its kebab-case or other spelling
+ * (`coalesce-locals` for `CoalesceLocals`), or one of upstream's other names (`dae`).
+ *
+ * @throws Error naming the registered passes, when `name` is none of them.
+ */
+export function resolvePassName(name: string): string {
+  if (registry.has(name)) return name;
+  const norm = (n: string): string => n.toLowerCase().replace(/[-_]/g, '');
+  const want = norm(name);
+  const alias = PASS_ALIASES[want];
+  if (alias !== undefined) return alias;
+  for (const key of registry.keys()) if (norm(key) === want) return key;
+  throw new Error(`Unknown pass: "${name}". Registered passes: ${listPasses().join(', ')}.`);
+}
+
 function createRegisteredPass(name: string): Pass {
-  let ctor = registry.get(name) ??
-    registry.get(PASS_ALIASES[name.toLowerCase().replace(/[-_]/g, '')] ?? '');
+  let ctor = registry.get(name);
+  if (!ctor) ctor = registry.get(resolvePassName(name));
   if (!ctor) {
     // Registry names are PascalCase (`CoalesceLocals`); upstream binaryen — which
     // `compat/binaryen` emulates — names the same passes in kebab-case
     // (`coalesce-locals`). A caller following binaryen's own documentation writes
-    // the kebab form, so normalise separators as well as case. Reported by wasmtk
-    // 2026-08-27, who could not bisect a miscompile because every pass name they
-    // tried was rejected.
-    const norm = (n: string): string => n.toLowerCase().replace(/[-_]/g, '');
-    const want = norm(name);
-    for (const [key, value] of registry) {
-      if (norm(key) === want) {
-        ctor = value;
-        break;
-      }
-    }
-  }
-  if (!ctor) {
-    throw new Error(
-      `Unknown pass: "${name}". Registered passes: ${listPasses().join(', ')}.`,
-    );
+    // the kebab form, so `resolvePassName` normalises separators as well as case.
+    // Reported by wasmtk 2026-08-27, who could not bisect a miscompile because
+    // every pass name they tried was rejected.
+    throw new Error(`Unknown pass: "${name}".`);
   }
   return new ctor();
 }
@@ -322,6 +334,8 @@ export class PassRunner {
   private readonly _module: WasmModule;
   private readonly _options: PassOptions;
   private readonly _queue: Pass[] = [];
+  /** A queued pass's own options, when they are not the runner's (a pipeline's levels). */
+  private readonly _levels = new Map<Pass, PassOptions>();
 
   /**
    * Creates a runner bound to a specific module.
@@ -360,12 +374,18 @@ export class PassRunner {
    * Adds the standard optimization passes for the configured {@link PassOptions.optimizeLevel}.
    * Mirrors `PassRunner::addDefaultOptimizationPasses` in Binaryen.
    *
+   * @param levels - The levels to run these passes at, when not the runner's own.
    * @returns `this` for chaining.
    */
-  addDefaultOptimizationPasses(): this {
-    const passes = getDefaultOptimizationPasses(this._options);
-    for (const name of passes) {
-      this._queue.push(createPass(name));
+  addDefaultOptimizationPasses(
+    levels?: Pick<PassOptions, 'optimizeLevel' | 'shrinkLevel'>,
+  ): this {
+    // Levels of their own: upstream's `wasm-opt -O3 --vacuum -Oz` runs each level's pipeline at
+    // that level (`optimization-options.h`), whatever the runner's levels are.
+    const opts = levels === undefined ? this._options : { ...this._options, ...levels };
+    for (const pass of _defaultPasses(getDefaultOptimizationPasses(opts))) {
+      if (levels !== undefined) this._levels.set(pass, opts);
+      this._queue.push(pass);
     }
     return this;
   }
@@ -377,7 +397,7 @@ export class PassRunner {
    * @returns `this` for chaining.
    */
   addDefaultFunctionOptimizationPasses(): this {
-    for (const name of functionPasses(this._options)) this._queue.push(createPass(name));
+    for (const pass of _defaultPasses(functionPasses(this._options))) this._queue.push(pass);
     return this;
   }
 
@@ -439,8 +459,11 @@ export class PassRunner {
         fn.body = stripCodeMetadata(fn.body);
       }
     }
+    // `--skip-pass`: by registered name, so any spelling of it skips the pass.
+    const skip = new Set((this._options.passesToSkip ?? []).map(resolvePassName));
     for (const pass of this._queue) {
-      pass.run(this._module, this._options);
+      if (skip.has(pass.name)) continue;
+      pass.run(this._module, this._levels.get(pass) ?? this._options);
       if (pass.requiresNonNullableLocalFixups) {
         for (const fn of this._module.functions) handleNonDefaultableLocals(fn);
       }
@@ -454,15 +477,19 @@ export class PassRunner {
       if (grown !== undefined) throw new NestingLimitError(`optimizer (after ${pass.name})`, grown);
     }
     this._queue.length = 0;
+    this._levels.clear();
     // Names follow `-g` once a pass has run, as upstream: there is no original
     // left to be faithful to (N1, cmem/names.md). With no pass run this is still
     // a plain read-and-write, which keeps them — the owner's rule, over
     // upstream `wasm-opt`, which strips them even then.
     if (optimized && !this._options.debugInfo) this._module.hasNameSection = false;
     // Upstream's writer optimizes its stack code at these levels (`wasm-stack-opts.cpp`); ours
-    // does when the module says so (open-work 31, `stack-ir.ts`).
+    // does when the module says so (open-work 31, `stack-ir.ts`): untargeted blocks from -O2,
+    // Local2Stack from -O3 or -Os (`optimization-options.h`, `StackIROptimizer::run`).
     if (optimized) {
       this._module.optimizeStack = this._options.optimizeLevel >= 3 ||
+        this._options.shrinkLevel >= 1;
+      this._module.optimizeStackBlocks = this._options.optimizeLevel >= 2 ||
         this._options.shrinkLevel >= 1;
     }
     // The as-written metadata describes an original the passes have replaced
@@ -511,6 +538,20 @@ export class PassRunner {
  *
  * @internal
  */
+/**
+ * A default pipeline's passes, created. -O4's Flatten leaves a function it cannot flatten
+ * unflattened (`flatten.ts`), where upstream's crashes; set by property, as importing FlattenPass
+ * here would be an import cycle. 🔧 SimplifyGlobalsOptimizing's re-run added its passes by name,
+ * so its Flatten refused `br_on` at -O4 (step 50's gate, custom-descriptors).
+ */
+function _defaultPasses(names: readonly string[]): Pass[] {
+  return names.map((name) => {
+    const pass = createPass(name);
+    if (name === 'Flatten') (pass as { skipUnsupported?: boolean }).skipUnsupported = true;
+    return pass;
+  });
+}
+
 /** The function passes of `-O2` and above, in order. */
 const functionPasses = (opts: PassOptions): string[] => [
   // Each value of a reused local in its own local, first, as upstream places
@@ -521,6 +562,10 @@ const functionPasses = (opts: PassOptions): string[] => [
   // time — PrecomputePropagate works over the extra locals until they coalesce —
   // and the owner's targets are output size and run speed (unchanged, measured).
   ...(opts.optimizeLevel >= 3 || opts.shrinkLevel >= 1 ? ['SSANoMerge'] : []),
+  // -O4 only, where upstream places it: "if we are willing to work very very hard, flatten the IR
+  // and do opts that depend on flat IR" — LocalCSE after Flatten, once SimplifyLocals (no tees, no
+  // block results) has dropped the redundant locals Flatten adds. Upstream's own -O4 extra.
+  ...(opts.optimizeLevel >= 4 ? ['Flatten', 'SimplifyLocalsNoTeeNoStructure', 'LocalCSE'] : []),
   'DCE',
   'PickLoadSigns',
   'Vacuum',
@@ -534,14 +579,20 @@ const functionPasses = (opts: PassOptions): string[] => [
   'PrecomputePropagate',
   'OptimizeInstructions',
   // A local.set moved past a conditional branch, or into the if arm that reads it: after
-  // precompute, from -O2 or -Oz, as upstream (open-work 63).
+  // precompute, from -O2 or -Oz, as upstream (open-work 63, step 64).
   ...(opts.optimizeLevel >= 2 || opts.shrinkLevel >= 2 ? ['CodePushing'] : []),
+  // Sets sunk into their reads, with no block or `if` results yet, before CoalesceLocals — where
+  // upstream places simplify-locals-nostructure (open-work 31, step 54, the owner's call: faithful;
+  // six -Oz +11, corpus -Oz −516). Upstream follows it with vacuum, reorder-locals and
+  // remove-unused-brs; here those cost six -Oz +245, so they are left out.
+  'SimplifyLocalsNoStructure',
   // A read of a copy reads the original where it still holds the value, so
   // CoalesceLocals can drop the copy — before it, at -O3 / -Oz, as upstream
   // places merge-locals (open-work 31, step 15: six -Oz −121, corpus −628;
   // again before the second CoalesceLocals, 0).
   ...(opts.optimizeLevel >= 3 || opts.shrinkLevel >= 2 ? ['MergeLocals'] : []),
   'CoalesceLocals',
+  'ReorderLocals',
   'SimplifyLocals',
   'LocalCSE',
   // Again, as upstream schedules it after simplify-locals: the reads and
@@ -549,6 +600,7 @@ const functionPasses = (opts: PassOptions): string[] => [
   // 2, step 4a: corpus -Oz −2.9 KB; moving it here instead of running it
   // twice keeps only −2.3 KB).
   'CoalesceLocals',
+  'ReorderLocals',
   // And again: SimplifyLocals sank constants into their uses, so a tree of
   // constants, or an `if` on one, is there to fold only now (open-work 31,
   // step 8; the next -Oz run used to find them).
@@ -556,6 +608,10 @@ const functionPasses = (opts: PassOptions): string[] => [
   // What both arms of an `if` end with, written once — after the locals
   // settle, as upstream places code-folding (open-work 2, step 6c).
   'CodeFolding',
+  // A block a statement evaluates first gives its leading children to the statement's list —
+  // an inlined callee's wrapper, mostly — where upstream places merge-blocks, before
+  // remove-unused-brs (open-work 31, step 37).
+  'MergeBlocks',
   // And the branches folding leaves: a terminating tail becomes `br
   // $folding-inner`, so `if (c) (then (call $panic …) (unreachable))` is now
   // `if (c) (then (br …))`, a `br_if`. Upstream runs remove-unused-brs after
@@ -564,11 +620,23 @@ const functionPasses = (opts: PassOptions): string[] => [
   // The labels its threading left unnamed, so Vacuum can splice their blocks
   // (upstream: remove-unused-names after this remove-unused-brs).
   'RemoveUnusedNames',
+  // And again, for the blocks remove-unused-brs left, as upstream.
+  'MergeBlocks',
+  // What the conditions branched on prove about locals, folded — where upstream places
+  // constraint-analysis, after the branches settle (open-work 31, step 31).
+  ...(opts.optimizeLevel >= 3 || opts.shrinkLevel >= 1 ? ['ConstraintAnalysis'] : []),
+  // A set of the value its local already holds, removed — where upstream places rse: "after all
+  // coalesce-locals, and before a final vacuum" (it lengthens live ranges; open-work 31, step 57).
+  'RedundantSetElimination',
   'Vacuum',
 ];
 
 function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   const passes: string[] = [];
+
+  // Identical functions merged, first of the global pre-passes as upstream ("fast, and saves
+  // work later"), and again after inlining (open-work 31, step 34).
+  passes.push('DuplicateFunctionElimination');
 
   // RemoveUnusedModuleElements where upstream schedules it: once BEFORE the
   // function passes from -O2 ("a global cleanup before anything heavy",
@@ -580,20 +648,51 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   if (opts.optimizeLevel >= 2) passes.push('RemoveUnusedModuleElements');
   // Calls to run-once functions that certainly ran already, removed: upstream's pre-passes from
   // -O2, after remove-unused-module-elements (and memory-packing, which runs last here; open-work
-  // 63).
+  // 63, step 63).
   if (opts.optimizeLevel >= 2) passes.push('OnceReduction');
   // Before the function passes, which then fold in the constants it turns
   // parameters into (open-work 2, step 4b; corpus -Oz −5.3 KB). Upstream runs
   // it after them and re-optimizes what changed: measured, −5.4 KB for four
-  // more passes; both places, −5.6 KB. Since open-work 63 it is upstream's dae-optimizing in this
-  // slot (owner accepted the slot 2026-12-16, measured on opt/below-upstream: upstream's slot
-  // cost six -O2 +106).
+  // more passes; both places, −5.6 KB. Since step 65 (open-work 63) it is upstream's
+  // dae-optimizing in this slot; measured against upstream's slot and both: corpus −69 bytes,
+  // six -Oz −14, six -O2 +1 (owner accepted 2026-12-16); upstream's slot, six -O2 +106.
   if (opts.optimizeLevel >= 2) passes.push('DeadArgumentEliminationOptimizing');
 
   if (opts.optimizeLevel === 1) {
-    // DuplicateImportElimination where upstream's post passes run it at every level, after the
-    // second duplicate-function-elimination, which this branch does not have (open-work 63).
-    passes.push('DCE', 'PickLoadSigns', 'Vacuum', 'DuplicateImportElimination');
+    // Upstream's function passes at -O1, in its order (binaryen 134, `wasm-opt -O1 --debug`;
+    // open-work 31 step 67): what level 1 leaves out of the -O2 list (pick-load-signs,
+    // code-pushing, local-cse, code-folding, rse) left out, plain precompute. Our -O2 list with
+    // upstream's level-1 conditions: six -O1 +350 over this. Not ported: optimize-noreturn.
+    // Then DuplicateFunctionElimination and DuplicateImportElimination, as upstream's post
+    // passes run them at every level (open-work 63, step 61).
+    passes.push(
+      'DCE',
+      'RemoveUnusedNames',
+      'RemoveUnusedBrs',
+      'RemoveUnusedNames',
+      'OptimizeInstructions',
+      'Precompute',
+      'SimplifyLocalsNoStructure',
+      'Vacuum',
+      'ReorderLocals',
+      'RemoveUnusedBrs',
+      'CoalesceLocals',
+      'SimplifyLocals',
+      'Vacuum',
+      'ReorderLocals',
+      'CoalesceLocals',
+      'ReorderLocals',
+      'Vacuum',
+      'MergeBlocks',
+      'RemoveUnusedBrs',
+      'RemoveUnusedNames',
+      'MergeBlocks',
+      'Precompute',
+      'OptimizeInstructions',
+      'Vacuum',
+      'DuplicateFunctionElimination',
+      'DuplicateImportElimination',
+    );
   }
   if (opts.optimizeLevel >= 2) {
     pushAll(passes, functionPasses(opts));
@@ -613,25 +712,38 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
     // three rounds over one; a fourth, −71 bytes, not kept). Upstream's
     // inlining-optimizing iterates the same way.
     for (let round = 0; round < 3; round++) {
-      passes.push('DeadArgumentElimination', 'Inlining');
+      // Directize before each Inlining (open-work 31, step 36): a `call_indirect` of a known slot
+      // becomes a direct call, which this round can inline. Upstream runs it once, last.
+      passes.push('DeadArgumentElimination', 'Directize', 'Inlining');
       pushAll(passes, functionPasses(opts));
       passes.push('Vacuum');
     }
-    // DuplicateImportElimination, as upstream's post passes run it: before
-    // merge-similar-functions, where the second duplicate-function-elimination
-    // is (not on this branch; open-work 63).
-    passes.push('DuplicateImportElimination');
     // Functions that differ only in constants, merged — at -Oz, after inlining
     // reduced the functions, as upstream's global post passes place it
     // (open-work 30, step 4).
+    // "Optimizations show more functions as duplicate": upstream's post passes, before
+    // merge-similar-functions.
+    // Then DuplicateImportElimination, as upstream's post passes (open-work 63, step 61).
+    passes.push('DuplicateFunctionElimination', 'DuplicateImportElimination');
     if (opts.shrinkLevel >= 2) passes.push('MergeSimilarFunctions');
   }
   if (opts.shrinkLevel >= 1) {
     passes.push('Vacuum');
   }
+  // Upstream's post passes, after merge-similar-functions (open-work 31 step 50): the optimizing
+  // form from -O2 or -Oz, the plain one below.
+  if (opts.optimizeLevel >= 1) {
+    passes.push(
+      opts.optimizeLevel >= 2 || opts.shrinkLevel >= 2
+        ? 'SimplifyGlobalsOptimizing'
+        : 'SimplifyGlobals',
+    );
+  }
+  // And last, where upstream's post passes place it, at every level.
+  if (opts.optimizeLevel >= 1) passes.push('Directize');
   if (opts.optimizeLevel >= 1) passes.push('RemoveUnusedModuleElements');
   // The most-used globals first, after the dead ones are gone: from -O2 or -Os, after
-  // remove-unused-module-elements, as upstream's post passes (open-work 63).
+  // remove-unused-module-elements, as upstream's post passes (open-work 63, step 62).
   if (opts.optimizeLevel >= 2 || opts.shrinkLevel >= 1) passes.push('ReorderGlobals');
   // The data segments as the fewest bytes that build the same image, in the
   // post passes at every level as upstream runs memory-packing (open-work 2,

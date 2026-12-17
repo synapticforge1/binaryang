@@ -52,25 +52,17 @@ bind — the plan from here is item 60 ("The gated optimizer, then the nesting l
 
 ## Defects and gaps — the owner's first
 
-51. **The last Deno uses on this machine** (owner, 2026-10-28: "migrating everything to bun").
-    Done the same day ([bun-migration.md](bun-migration.md) § "B8"): the publish dry runs,
-    `deno doc` (api-surface, the `./ir` test) and the smoke's Deno leg run Deno from npm
-    (`bun x deno@2.9.6`), proved with Deno off the PATH; and the `comparison` suite PORTED to
-    `node:test` and Bun, no Deno at all (same 24 names and results, scripts' output identical).
-    Then (owner: "fix the four files. yes the CI should use npm's deno leg"): the pin is ONE
-    constant, `scripts/deno.ts` (`DENO`, `denoCommand`; run as a launcher from command lines), and
-    `tests/wabt-ts/scripts/deno_pin.test.ts` refuses a `deno@<version>` anywhere else (a planted
-    copy failed it); CI installs no Deno — the gates job's `setup-deno` is gone, and the runtimes
-    matrix's Deno leg runs `bun scripts/deno.ts run -A` (cli-smoke itself on Deno, the same hash).
-    publish.yml keeps `setup-deno`: its `deno publish` runs directly, for provenance. **Open,
-    option only:** `@deno/doc` (WASM) for `deno doc` with no Deno binary, only if every surface hash
-    holds.
+None open. (51, the last Deno uses on this machine, CLOSED 2026-12-07 with its `@deno/doc`
+option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md) § "Closed
+2026-12-07".)
 
 ## Optimizer and IR
 
 60. ◐ **The gated optimizer, then the nesting limit (owner, 2026-12-07: "a gated solution … option 1
     where optimal and option 2 where necessary"; scoped and PAUSED the same day: "we will pick it
-    back up later").** The probes found that memory and time, not stack, bound deep modules, and
+    back up later").** **Resumed (owner 2026-12-17): next after item 31's step 68, done before the
+    4.3.0 release, on `fix/defects-gaps` once `opt/below-upstream` is merged into it; A1 re-run first (passes changed since 12-07: steps 47–68, item 63 group 1).**
+    SimplifyLocals' `deepEffects` per set is now at `simplify-locals.ts:339`, `:481`. The probes found that memory and time, not stack, bound deep modules, and
     that the cost sits in a few superlinear passes (hardening.md § "Where -O's memory and time
     go"). **Option 1:** make a costly pass linear where the fix is local and the output stays the
     same. **Option 2, a gate:** a pass marked costly is skipped on any function nested deeper than
@@ -88,7 +80,7 @@ bind — the plan from here is item 60 ("The gated optimizer, then the nesting l
     - **B. Option 1 where optimal.** (B1) ✅ 1271c3df7 (not pushed): RemoveUnusedBrs' label set is a
       shared chain (was copied per level): 4,000 nested `if` 482 → 35 MB, 2,000 89 → 9 MB; in the
       test clone fmt, lint, types, twins and the pass tests hold (873; the one failure is memory64
-      off in a bare `bun test`, testing.md); the full gate still to run. Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
+      off in a bare `bun test`, testing.md); the full gate 32 / 32 on win-x64 (2026-12-07). Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
       4,000). (B2) the three recursive paths the shapes found: constant expressions in
       `wasm-objdump` (1,264, Node 22) and the validator (2,272), `i64.add128` in the optimizer
       (3,200) — make them iterative (stages 1–4's method). (B3) each pass from A1 whose fix is
@@ -128,39 +120,57 @@ bind — the plan from here is item 60 ("The gated optimizer, then the nesting l
     step attributed first, gated and merged on its own, the behaviour gates unchanged, the
     real-compiler six AND the corpus measured. Start: six modules -Oz 145,859 (+4.9% over upstream
     133's 139,020), corpus -Oz 822,964 (+1.60% over 809,986). Progress: optimizer.md § "Open-work
-    31". **State 2026-10-20, after step 15 — RELEASED in 1.13.0:** six 140,032 (+0.69% over
-    upstream's 139,068; 140,028 before the Local2Stack fix, `065f8dd54`), corpus 811,099
-    (+0.14%); -O2 2.1% BELOW upstream. Step 9: the control diff (step 8's "next")
-    found upstream's WRITER dropping code after terminators that our DCE never visited (blocks in
-    operands) or never judged dead (constructs that never reach their `end`); fixed in DCE. Step
-    10: Vacuum moves a named block's head out (upstream merge-blocks; 161 → 16). Step 11:
-    CodeFolding folds the tails before a block's branches (code-folding 285 → 0). Step 12:
-    SimplifyLocals gives a block its result from sets (simplify-locals 268 → 87; its `if` form
-    measured worse, not kept). Step 13: RemoveUnusedBrs drops branches that flow to their target
-    (remove-unused-brs 310 → 224; the first gate caught an `unwind.wast` regression, fixed before
-    merging). Step 14: RemoveUnusedBrs sends a block's branches to the parent it ends, and merges
-    adjacent `br_if`s on `i32.or` (remove-unused-brs 224 → 125). Step 15 (resumed 2026-10-20,
-    owner: "lets pickup where we left off", then "yes" to the plan): the new MergeLocals pass —
-    ssa-nomerge's top shape was a reused local hiding a copy (merge-locals 72 → 2, ssa-nomerge
-    325 → 249); `localGraph` on bitsets, so -Oz time is unchanged; the first gate caught a
-    wrong-output defect (a tee copy removed), fixed before merging. Step 8's own six figure
-    (141,857) does not reproduce: 141,905 (optimizer.md 🔧). **Next: the ranked passes** (scratch
-    `gap/passrank17.log`): ssa-nomerge 249, simplify-locals-nostructure 142, remove-unused-brs
-    125, simplify-locals 119. Pushed and released with 1.13.0 (2026-10-20). A new session copies
-    the scratch scripts first (cmem/local/environment.md, "Optimizer measurement scripts"; add
-    `six-run.ts`, `commit-bisect.ts`, `timeit.ts`'s `LEVEL=`) and re-derives the six / corpus
-    baseline before quoting it. **Every step now also runs** `real_compiler_behaviour.test.ts`
-    (in `bun run test`): a step that only measures the six never runs them.
-    **State 2026-10-22, after step 16 (RELEASED in 1.15.0):** owner, "proceed with item 31";
-    the targets are now **output size and output run speed** ("The goal is smaller file and
-    faster run"; optimizer time is not one). Step 16, the new SSANoMerge: six 139,857 (+0.57%),
-    corpus 811,071 (+0.13%), run speed unchanged (scratch `gap/speed.ts`, V8 and
-    JavaScriptCore). **Next** (`gap/passrank19.log`): simplify-locals-nostructure 135,
-    simplify-locals 117, remove-unused-brs 109, vacuum 63. **Paused** there (owner: "update the
-project memory files, then pause until later today"); resume by attributing
-simplify-locals-nostructure per function (`passfn.ts <module> simplify-locals-nostructure`),
-after re-deriving the six (138,410 since the 2026-10-26 rebuild of the modules, item 44; 139,857
-before it) and corpus (811,071).
+    31". Steps 9–16 (released in 1.13.0 / 1.15.0): [archive](archive/open-work-to-4.1.1.md) § "Item 31,
+    steps 9–16". Targets since 10-22: **output size and run speed** (optimizer time is not one); every
+    step runs `real_compiler_behaviour.test.ts`. **Resumed 2026-12-07** (owner: before item 60, on its own branch
+    `opt/below-upstream` from `fix/defects-gaps`; owner 12-17: merged into it after step 68, so
+    4.3.0 ships it): the scripts committed
+    as `scripts/gap/`; the first ranking on the rebuilt six puts local-cse (435) and
+    constraint-analysis (245) first ([optimizer.md](optimizer.md) § "Resumed 2026-12-07").
+    **Steps 17–30** (12-07/08; target binaryen 134 from 12-08): corpus -Oz 810,790 → 801,560, six
+    -Oz 138,383 → 137,204 (archive § "Item 31, steps 17–30").
+    **Steps 31–37:** constraint-analysis, inlining at `pop`s, DFE, RUME tables, directize,
+    MergeBlocks, RUB, SSA numbering, RUB loops, ReorderLocals, loop tail, dead unreachable (optimizer.md;
+    steps to 44); -Oz in 3+ rounds (12-11). **45:** equivalent locals — corpus 796,759 (−1.565%),
+    six -Oz 136,304 (−0.761%). **46:** LocalCSE keys + tee fact (in place: corpus −108, six −6).
+    **Owner 12-14:** port optimizer.md's "Not built" faithfully, steps 47–51 ("we won't know until
+    we have a faithful port"). **47:** loop flip (0 bytes). **48:** CodeFolding's
+    return_call tails, try item by item (corpus −2). **49:** MemoryPacking's
+    segment splitting, our trap rules (MP1; 0 bytes). **50:** SimplifyGlobals (corpus −220).
+    **51:** merge-blocks' rest (six -Oz −24, corpus −135). **Re-evaluated 12-14** (after 51): in place
+    +18 six / +3 corpus (was 32 / 111); -O4 > -O3 six +288, corpus +4,931 (upstream's -O4 −57);
+    ssa-nomerge 43; rse 30. **52** (owner: -O4 first): SimplifyLocals' if forms (one-armed too,
+    owner: faithful, all levels) + RUB optimizeSetIf: corpus -O4 −2,787, six -Oz −11, corpus -Oz +3.
+    **-O4's rest (12-14):** upstream's own -O4 is above its -O3 on the corpus too (+1,451; ours
+    +1,710; ours 12,082 below upstream's -O4); six: ours +256, upstream −57 (ours +69 over its
+    -O4). zig-debug's rest is CoalesceLocals' choice of locals: Flatten's shape gives three panic
+    calls different locals, so CodeFolding cannot fold them (no rule missing). **53** (owner: nostructure next): its 82 was
+    our sink refusing a value with control flow: six -Oz −93, -O2
+    −121, corpus −1,509; nostructure 82 → 16. **54** (owner: upstream's slot): scheduled, six
+    -Oz −13, -O2 +77, corpus −516 (not -O1, whose list has no SimplifyLocals); fixed Flatten sharing a `br_table`'s value. **55–60:** CoalesceLocals' value numbering,
+    its slot order; rse; SL block return; RUB's dropped br_if; MergeLocals (six -O4 −635 vs upstream;
+    every -Oz pass ≤ 0 on the six). **61–65:** item 63's group 1. **Re-ranked 12-16**
+    (optimizer.md): coalesce-locals 40. **Next (owner 12-16, "yes and yes"):** **66**
+    CoalesceLocals' choice of locals (closed: numbering, not a gap), **67** -O1 runs upstream's function passes
+    (done: six -O1 165,752 → 148,280, upstream 148,194). **68** StackIR `removeUnneededBlocks` (done: corpus -Oz −352).
+
+61. ⏸ **A wider corpus from `ProgrammingLanguageExamples` (owner, 2026-12-14: "when we have
+    upstreams full pass port in place").** Build new wasm files from the examples in the sibling
+    folder `../ProgrammingLanguageExamples` and check the optimizer on
+    them, beside the six and the corpus. Waits on two things: the full upstream pass port, and the
+    owner readying the examples ("not ready yet").
+63. ◐ **Upstream's passes we lack (owner, 2026-12-16).** By name, 40 of upstream's 172 (and 8 test
+    passes). Group 1, in upstream's -O pipelines for any module: `code-pushing`, `once-reduction`,
+    `duplicate-import-elimination`, `reorder-globals`, `dae-optimizing` — **in this release (4.3.0)**.
+    Group 2, feature-gated in the pipelines (multivalue: `tuple-optimization`; GC: `heap2local`,
+    `optimize-casts`, `local-subtyping`, `heap-store-optimization`, `global-refining`, `gsi`; GC
+    closed-world: 8 more), and group 3, the ~110 run only when named (lowering, JS/Emscripten,
+    instrumentation, printing, strip, opt-in optimizers) — **in the next release, for the GC
+    languages** (item 61). On the six and the corpus each scores 0 (no GC, no multivalue there).
+    Group 1 as item 31's steps, each gated: **61** duplicate-import-elimination, **62**
+    reorder-globals, **63** once-reduction, **64** code-pushing, **65** dae-optimizing.
+62. ⏸ **Pass order by kind (owner, 12-14).** Precompute first; then, each step, the kind with the
+    most bytes saved per compute cost, and so on, at every -O level. After 61's examples are ready.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

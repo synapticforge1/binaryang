@@ -43,6 +43,16 @@ const leb = (v: number): number[] => {
   } while (v);
   return o;
 };
+/** A non-negative `v` as a SIGNED LEB128, as `i32.const` reads its immediate. */
+const sleb = (v: number): number[] => {
+  const o: number[] = [];
+  for (;;) {
+    const b = v & 0x7f;
+    v >>>= 7;
+    if (v === 0 && (b & 0x40) === 0) return [...o, b];
+    o.push(b | 0x80);
+  }
+};
 const section = (id: number, body: number[]) => [id, ...leb(body.length), ...body];
 /** One exported `() -> ()` function: `locals` i32 locals, and `code` as its body (before `end`). */
 function fn(locals: number, code: number[] = []): Uint8Array {
@@ -96,11 +106,21 @@ describe('security round 2 — CoalesceLocals is bounded by the input, not by th
     expect(m.functions[0]!.locals.length).toBeLessThanOrEqual(1);
   });
 
-  it('places locals nothing references in the lowest slot of their type, a new one if none', () => {
-    // params i32, f64; locals i64 i32 f64 i64, none used: i32 → param 0's slot, f64 → param 1's,
-    // the i64s share one new slot.
+  it('declares no slot for a local the body never names (open-work 31 step 30)', () => {
+    // params i32, f64; locals i64 i32 f64 i64, none named: only the params are left. They took
+    // the lowest slot of their type, or a new one (the i64s), as upstream's ReorderLocals does not.
     const m = readWat(
       '(module (func (export "f") (param i32 f64) (local i64 i32 f64 i64)))',
+    );
+    coalesce(m);
+    expect(m.functions[0]!.locals.map((l) => l.type)).toEqual([ValType.I32, ValType.F64]);
+  });
+
+  it('a local named only where the CFG does not reach keeps a slot, the lowest of its type', () => {
+    // Local 2 (i64) is read after a return: no action names it, the body does. Local 3 is never
+    // named and goes; local 2 opens the i64 slot.
+    const m = readWat(
+      '(module (func (export "f") (param i32 f64) (local i64 i64) (return) (drop (local.get 2))))',
     );
     coalesce(m);
     expect(m.functions[0]!.locals.map((l) => l.type)).toEqual([
@@ -120,10 +140,14 @@ describe('security round 2 — CoalesceLocals is bounded by the input, not by th
     expect(m.functions[0]!.locals.length).toBe(1);
   });
 
-  /** All `n` locals live at once: each set, then each read and dropped. */
+  /**
+   * All `n` locals live at once, each holding a DIFFERENT value: each set to its own constant, then
+   * each read and dropped. (Set to one constant they hold one value, and CoalesceLocals' value
+   * numbering — upstream's, open-work 31 step 55 — rightly gives them one slot.)
+   */
   const allLive = (n: number) => {
     const code: number[] = [];
-    for (let i = 0; i < n; i++) code.push(0x41, 0, 0x21, ...leb(i));
+    for (let i = 0; i < n; i++) code.push(0x41, ...sleb(i), 0x21, ...leb(i));
     for (let i = 0; i < n; i++) code.push(0x20, ...leb(i), 0x1a);
     return fn(n, code);
   };

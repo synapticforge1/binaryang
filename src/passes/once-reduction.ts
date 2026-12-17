@@ -9,7 +9,7 @@
 /**
  * @module passes/once-reduction
  *
- * OnceReduction (open-work 63, group 1; upstream's `once-reduction`): a "once" function
+ * OnceReduction (open-work 63, group 1, step 63; upstream's `once-reduction`): a "once" function
  * is guarded by a global so that its work runs one time,
  *
  *   (func $foo (if (global.get $foo$once) (then (return))) (global.set $foo$once (i32.const 1)) …)

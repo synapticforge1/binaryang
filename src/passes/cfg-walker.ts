@@ -7,11 +7,10 @@
  * @module passes/cfg-walker
  *
  * Upstream's `CFGWalker`: a function body's basic blocks, built while walking it, block for block
- * and edge for edge as binaryen builds them (ported from `opt/below-upstream`, where it was written
- * for open-work 31 step 31). An analysis over the CFG's shape (OnceReduction's dominator tree)
- * gets upstream's result only on upstream's graph, so this is a port, not `cfg.ts` (whose graph,
- * made for liveness, orders and merges blocks differently, and which CoalesceLocals' output
- * depends on).
+ * and edge for edge as binaryen builds them (open-work 31 step 31, stage 2). An analysis that
+ * flows values around the CFG in a fixed order (ConstraintAnalysis) gets upstream's result only
+ * on upstream's graph, so this is a port, not `cfg.ts` (whose graph, made for liveness, orders
+ * and merges blocks differently, and which CoalesceLocals' output depends on).
  *
  * What upstream guarantees, and so this does:
  *

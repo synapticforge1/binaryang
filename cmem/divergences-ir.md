@@ -1,7 +1,8 @@
 # Divergences — DESIGN rows: the IR, the passes and constant folding
 
-Decisions to keep where binaryen-ts represents or processes something differently from upstream binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3).
-Last verified 2026-11-20. The register, its classes and the checklist are in [divergences.md](divergences.md).
+Decisions to keep where binaryen-ts represents or processes something differently from upstream
+binaryen, and the folding rules (R1, R2, E1, E2, B1, V1, S2, K2, K3, H1, U1, R18, F1–F3, CS1, SL1, RB1, OI1, PC1).
+Last verified 2026-12-08. The register, its classes and the checklist are in [divergences.md](divergences.md).
 
 ## DESIGN rows
 
@@ -152,3 +153,91 @@ Last verified 2026-11-20. The register, its classes and the checklist are in [di
     deterministic choice), and a relaxed operator is NEVER folded by a pass, so no program sees the
     choice at compile time; `simd_differential.test.ts` pins the fused result on cases that tell one
     rounding from two
+- **id:** CS1
+  - vs: binaryen
+  - what differs: LocalCSE reuses a repeated expression of size 2 at EVERY level; upstream's
+    `isRelevant` asks size ≥ 3 when shrinking (-Os / -Oz; "TODO: investigate size 2") and size ≥ 2
+    with a cost only when not. The case it finds: a debug build's repeated frame read,
+    `(i32.load offset=N (local.get $sp))`, with no write between
+  - class: DESIGN
+  - status / authority: open-work 31 step 18, 2026-12-07 (owner's item-31 goal: smaller than
+    upstream, judged by output size and run speed). Measured: six -Oz 138,383 → 138,063 (−320),
+    corpus -Oz 810,790 → 810,645 (−145), -Os the same −145 / −259; run speed unchanged (V8, JSC).
+    Do not port upstream's size-3 rule back over it unless a measurement shows size 2 costing
+    bytes. `local_cse_size2.test.ts`; `passes.test.ts` (C1's row, its shrinking case moved)
+- **id:** SL1
+  - vs: binaryen
+  - what differs: SimplifyLocals moves a multi-value call's values by the STACK's rules: a set of
+    a `pop` (an earlier value) sinks into its local's first get, and a set of the call into its
+    local's one get, when nothing is emitted before that get in its statement and the
+    statements between leave the stack alone; a bare `pop` stops no other sink. Upstream has no
+    `pop`s outside a catch: it reads a multi-value call into a tuple local and sinks its
+    `tuple.extract`s, which reaches about the same code by another road
+  - class: DESIGN
+  - status / authority: open-work 31 step 19, 2026-12-07. Consequence of R1 and the stack-faithful
+    reader (multi-value producers stay with sibling `pop`s, `spill-stack-values.ts`). Measured:
+    corpus -Oz 810,645 → 809,312 (−1,333), six unchanged. Step 20 widened it: a two-value
+    call whose values one consumer reads together moves there as `(… (pop) (call) …)`
+    (upstream keeps `call; local.set; local.get`), and for a local the code reuses, a set's
+    readers are its window's gets (`_readsOf`); corpus → 809,018. `simplify_locals_stack.test.ts`
+- **id:** RB1
+  - vs: binaryen
+  - what differs: RemoveUnusedBrs drops a `br_table`'s LEADING default entries (shifting the
+    index with `i32.sub`) only when there are more than the shift costs (3, or 4 from 64);
+    upstream's `optimizeSwitch` always does, counting on a later fold. Trailing ones go in both.
+    And an `if`-to-`select` (or to `drop (br_if …)`) asks that the condition be sealed (it takes
+    no value from before it and leaves one), which lets a condition holding a multi-value call
+    with its own `pop`s through; upstream has no such `pop`s. Step 23: leading entries also go
+    when the index already adds a constant, which takes the shift. Its
+    `select`s and merged `if`s weigh what now runs unconditionally on a slice of upstream's
+    `CostAnalyzer` (`_tooCostly`: reads, constants, arithmetic, comparisons, `select`; anything
+    else too costly), not the whole model. And the loop exit further down a body
+    (`(block $out (loop $in A (br_if $out c) B (br $in)))` → `(loop $in A (if !c (then B (br
+    $in))))`) is one direct rule; upstream reaches it in rounds (`sinkBlocks`, `optimizeLoop`,
+    flowing branches)
+  - class: DESIGN
+  - status / authority: open-work 31 step 22, 2026-12-08. Measured: always trimming made corpus
+    -Oz 3 bytes smaller but six -Oz and -O2 6 larger; the threshold makes all three smaller.
+    Step 23 (2026-12-08): porting `optimizeLoop` and running the rules twice each cost bytes
+    (corpus +267 / +8, six -O2 +66 / +70), so the direct rule stands.
+    `remove_unused_brs_tables.test.ts`
+- **id:** OI1
+  - vs: binaryen
+  - what differs: OptimizeInstructions ports a PART of upstream's pass (step 24): conditions
+    (`optimizeBoolean`), integer comparisons and arithmetic with a constant, `select` between 0
+    and 1 and over 0 / 1 values, `and` / `or` of two like tests, powers of two, signed to
+    unsigned, the bits a local holds (`LocalScanner`), `eqz` of a difference, `wrap` / `extend`
+    and reinterpret pairs. Not ported: the order of two non-constant operands (by node kind and
+    local index; size-neutral), float rules, sign-extension rules, memory offset folding,
+    `optimizeTernary`, the GC rules. A result known whatever the operand is keeps the operand
+    as `(block (drop x) r)`, refused around a `pop` or a branch; and `if (block S… c)` becomes
+    `(block S… (if c))` in this pass (upstream leaves that to MergeBlocks, ours did not fold it)
+  - class: DESIGN
+  - status / authority: open-work 31 step 24, 2026-12-08: what upstream's pass still found on
+    our corpus -Oz went 1,811 → 89. The hoist measured −413 once the dropped-operand form
+    existed (+26 without it). `optimize_instructions_upstream.test.ts`
+- **id:** PC1
+  - vs: binaryen
+  - what differs: Precompute folds through local WRITES only where they are a tee of a known
+    value or a block of such sets (`_settled`), and keeps them as `local.set`s before the
+    result; upstream runs its interpreter with any local or global write allowed and keeps the
+    writing children as `drop`s. An `if` on such a condition folds with the writes first
+    (upstream gives up on an `if` whose evaluation wrote)
+  - class: DESIGN
+  - status / authority: open-work 31 step 25, 2026-12-08: the shape inlining leaves; the
+    inlining-optimizing gap 866 → 486, the rest the `pop`-argument inlining dropped in step 21.
+    `precompute_through_writes.test.ts`
+
+- **id:** MP1
+  - vs: binaryen
+  - what differs: MemoryPacking's segment splitting keeps every trap as it was. Upstream rewrites
+    a `memory.init` that must trap, or of an active segment, as a check and `unreachable` (the
+    trap's kind changes from out of bounds), and splits a `memory.init` with any destination, so
+    one running off the end writes its first pieces before it traps. Ours leaves such a
+    `memory.init` and its segment as they are, splits a passive segment only when each
+    `memory.init` of it has constant operands copying in bounds of the segment and the memory's
+    initial size, and checks a dropped segment before a leading `memory.fill` with a load that
+    traps out of bounds. The image packing (all segments active) runs first, as before
+  - class: DESIGN
+  - status / authority: open-work 31 step 49, 2026-12-14, owner: "port with our rules. we want
+    to see the trap". `memory_packing_segments.test.ts`

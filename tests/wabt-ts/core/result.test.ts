@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 import { describe, it } from 'node:test';
 import { assertEquals } from '@std/assert';
 import { combineResults, failed, Result, succeeded } from '../../../src/core/result.ts';

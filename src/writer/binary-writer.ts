@@ -163,7 +163,7 @@ import { blockTypeOf, BrOnOp, localNameEntries } from '../ir/ir.ts';
 import { isFuncIdxElemSegment } from '../ir/elem-form.ts';
 import { isRealName } from '../ir/made-up-names.ts';
 import { encodeTextForm, hasWrittenForms, TEXT_FORM_SECTION } from '../ir/text-form.ts';
-import { stackOmissions } from '../passes/stack-ir.ts';
+import { stackOmissions, unneededBlocks } from '../passes/stack-ir.ts';
 import { pushAll } from '../core/arrays.ts';
 
 // ---------------------------------------------------------------------------
@@ -517,7 +517,8 @@ class BodyWriter implements ExprVisitorDelegate {
 
   /**
    * The current body's `local.set` / `local.get` nodes written WITHOUT their opcode (open-work
-   * 31: Local2Stack, `passes/stack-ir.ts`); empty unless the writer was asked for `stackIR`.
+   * 31: Local2Stack, `passes/stack-ir.ts`), and its `block`s written without `block` and `end`
+   * (step 68, unneeded blocks); empty unless the writer was asked for `stackIR` / `stackBlocks`.
    */
   omit: ReadonlySet<unknown> = new Set();
 
@@ -661,13 +662,17 @@ class BodyWriter implements ExprVisitorDelegate {
   }
 
   // --- Block structures ---
+  // A block in `omit` no branch names: its instructions are written in its place, with no label
+  // of its own in scope (open-work 31 step 68, `passes/stack-ir.ts`).
   beginBlockExpr(e: BlockExpr): Result {
+    if (this.omit.has(e)) return Result.Ok;
     this.noteLabel(e.label);
     this.s.writeU8(Opcode.Block);
     writeBlockType(this.s, this.declaredBlockType(e));
     return Result.Ok;
   }
-  endBlockExpr(_e: BlockExpr): Result {
+  endBlockExpr(e: BlockExpr): Result {
+    if (this.omit.has(e)) return Result.Ok;
     this.popLabel();
     this.s.writeU8(Opcode.End);
     return Result.Ok;
@@ -1410,12 +1415,20 @@ class BinaryWriter {
 
   private readonly writeTextForm: boolean;
   private readonly stackIR: boolean;
+  private readonly stackBlocks: boolean;
 
-  constructor(m: Module, writeDebugNames: boolean, writeTextForm: boolean, stackIR = false) {
+  constructor(
+    m: Module,
+    writeDebugNames: boolean,
+    writeTextForm: boolean,
+    stackIR = false,
+    stackBlocks = false,
+  ) {
     this.m = m;
     this.writeDebugNames = writeDebugNames;
     this.writeTextForm = writeTextForm;
     this.stackIR = stackIR;
+    this.stackBlocks = stackIR || stackBlocks;
     this.s = new MemoryStream(4096);
     this.bodyWriter = new BodyWriter(this.s, m.fidelity);
     this.visitor = new ExprVisitor(withMetadataTargets(this.bodyWriter));
@@ -1816,7 +1829,9 @@ class BinaryWriter {
     // Body
     this.bodyWriter.beginFunctionBody(func.bodyFrameLabel);
     this.bodyWriter.codeBody = { funcIndex, start };
-    this.bodyWriter.omit = this.stackIR ? stackOmissions(func) : new Set();
+    const omit = this.stackIR ? stackOmissions(func) : new Set<unknown>();
+    if (this.stackBlocks) { for (const b of unneededBlocks(func)) omit.add(b); }
+    this.bodyWriter.omit = omit;
     this.visitor.visitExprList(func.body.children);
     this.bodyWriter.omit = new Set();
     this.bodyWriter.codeBody = undefined;
@@ -2324,6 +2339,13 @@ export interface WriteBinaryOptions {
    */
   stackIR?: boolean;
   /**
+   * Write a `block` no branch names without its `block` and `end` (open-work 31 step 68:
+   * upstream's StackIR `removeUnneededBlocks`, `passes/stack-ir.ts`). Default `false`; `stackIR`
+   * includes it. `writeWasm` turns it on for a module an optimizing run at -O2 has marked
+   * (`Module.optimizeStackBlocks`).
+   */
+  stackBlocks?: boolean;
+  /**
    * Write the `name` custom section from the IR's names. Default: **`true`**.
    *
    * wabt-ts keeps names: `wat2wasm` output must disassemble back to the names
@@ -2361,5 +2383,6 @@ export function writeBinaryIr(m: Module, opts: WriteBinaryOptions = {}): Uint8Ar
     opts.writeDebugNames ?? true,
     opts.writeTextForm ?? true,
     opts.stackIR ?? false,
+    opts.stackBlocks ?? false,
   ).write();
 }

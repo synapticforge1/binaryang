@@ -11,8 +11,9 @@
  *
  * Every reference to a function, pointed at another (upstream's `OptUtils::replaceFunctions`):
  * calls and `ref.func`s in function bodies, global and table initializers and element segments,
- * exports and the start function. The caller removes the functions replaced. Used by
- * DuplicateImportElimination (open-work 63).
+ * exports and the start function. The caller removes the functions replaced. Shared by
+ * DuplicateFunctionElimination (open-work 31 step 34, where it was written) and
+ * DuplicateImportElimination (step 61).
  *
  * @license MIT
  */

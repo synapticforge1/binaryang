@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 /**
  * The compatibility gate's floor (workspace letter H6; `scripts/release/api-surface.ts`): which bump
  * a surface difference demands. Pure: two hand-made surfaces, no `deno doc`, no git. Each rule is

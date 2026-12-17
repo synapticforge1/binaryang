@@ -21,9 +21,7 @@
  * (never a wrong merge; a binary's own type section is deduplicated by its producers).
  *
  * Upstream runs it in the global post passes, right after the second
- * duplicate-function-elimination, at every level; so does this, in that slot (at -O1 after the
- * Vacuum, at -O2 and above after the inlining rounds): this branch has no
- * duplicate-function-elimination.
+ * duplicate-function-elimination, at every level; so does this.
  *
  * Reference: `WebAssembly/binaryen/src/passes/DuplicateImportElimination.cpp`
  *

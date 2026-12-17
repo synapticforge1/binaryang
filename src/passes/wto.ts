@@ -7,8 +7,7 @@
  * @module passes/wto
  *
  * A Weak Topological Ordering (Bourdoncle 1993) of a reducible CFG's reachable blocks, and the
- * worklist that runs a forward dataflow analysis in that order (written on `opt/below-upstream`
- * for open-work 31 step 31; here for OnceReduction's dominator tree).
+ * worklist that runs a forward dataflow analysis in that order (open-work 31 step 31, stage 2).
  * Elements run left to right; a cycle `(h …)` repeats until its head `h` is not re-queued, so an
  * inner loop settles on each round of an outer one before values leave it.
  *

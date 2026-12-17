@@ -1,3 +1,6 @@
+// Copyright (c) 2026 Jon Marcum
+// Licensed under the MIT License. See LICENSE-MIT in the repository root.
+
 /**
  * @module binaryen-ts/tests/passes/passes_test
  *
@@ -1019,6 +1022,8 @@ test("LocalCSE: caches only what upstream's isRelevant would (divergence C1)", (
   // size >= 3 when shrinking, size >= 2 when not. The port cached a bare
   // local.get and a constant too — teeing a read only to read the tee back —
   // which is what grew -Oz output once regions exposed single-instruction bodies.
+  // Divergence CS1 (open-work 31 step 18): size >= 2 when shrinking too, measured
+  // smaller on the six real-compiler modules and the corpus.
   const newLocals = (repeated: () => Expression, shrinkLevel: 0 | 2): number => {
     const mod = emptyModule();
     mod.functions.push({
@@ -1044,7 +1049,7 @@ test("LocalCSE: caches only what upstream's isRelevant would (divergence C1)", (
     assertEquals(newLocals(add, shrink), 1, `size 3 is cached (shrink ${shrink})`);
   }
   assertEquals(newLocals(eqz, 0), 1, 'size 2 is cached when not shrinking');
-  assertEquals(newLocals(eqz, 2), 0, 'size 2 is not cached when shrinking');
+  assertEquals(newLocals(eqz, 2), 1, 'size 2 is cached when shrinking too (CS1)');
 });
 
 // ---------------------------------------------------------------------------

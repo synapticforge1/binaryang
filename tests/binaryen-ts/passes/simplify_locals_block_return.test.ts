@@ -4,9 +4,10 @@
 // SimplifyLocals, open-work 31: a block whose every way out sets one local gets that value as its
 // RESULT, set once (upstream's `optimizeBlockReturn`; six real-compiler modules -Oz −184 bytes).
 // Each case RUNS the module before and after the pass alone and asserts whether the fold happened;
-// the controls are the blocks it must leave: a `br_if` to it, a way out setting another local or
-// none, a shadowed label. And the corpus module that caught the first version's defect, through
-// `wasmOpt` at every level.
+// the controls are the blocks it must leave: a `br_if` into one that never falls through, a way
+// out setting another local or none, a set that may not move to its way out, a shadowed label.
+// Step 58 added upstream's sinkables and its `br_if` form. And the corpus module that caught the
+// first version's defect, through `wasmOpt` at every level.
 
 import { readFileSync } from 'node:fs';
 import { describe, it } from 'node:test';
@@ -64,7 +65,9 @@ const SWITCH = (caseThree: string) =>
 describe('a block whose every way out sets one local', () => {
   it('gets the value as its result, set once', async () => {
     const { before, after, text } = simplify(SWITCH(''));
-    expect(count(text, 'local.set')).toBe(2); // the block's one set, and the default's `-1`
+    // The default's `-1`; the block's own set then sinks into its read, a value with control flow
+    // (step 53, as upstream's canSink).
+    expect(count(text, 'local.set')).toBe(1);
     expect(text).toContain('block (result i32)');
     await same(before, after, [0, 1, 2, 3]);
   });
@@ -76,7 +79,7 @@ describe('a block whose every way out sets one local', () => {
           (if (local.get $v) (then (local.set $r (i32.const 5)) (br $exit)))
           (local.set $r (i32.const 7)))
         (local.get $r)))`);
-    expect(count(text, 'local.set')).toBe(1);
+    expect(count(text, 'local.set')).toBe(0);
     await same(before, after, [0, 1]);
   });
 
@@ -96,7 +99,103 @@ describe('a block whose every way out sets one local', () => {
     await same(before, after, [0, 1, 2]);
   });
 
-  it('a br_if to it stops the fold (control)', async () => {
+  // Step 58: upstream's sinkables. A set need not be the last thing before its way out, only
+  // free to move there; the rust modules' 14 bytes each.
+  it('a set that may sink to its way out is taken', async () => {
+    const { before, after, text } = simplify(`(module
+      (memory 1)
+      (func (export "f") (param $v i32) (result i32) (local $r i32)
+        (block $exit
+          (if (local.get $v)
+            (then (local.set $r (i32.const 5)) (i32.store (i32.const 0) (i32.const 1)) (br $exit)))
+          (local.set $r (i32.const 7))
+          (i32.store (i32.const 0) (i32.const 2)))
+        (i32.add (local.get $r) (i32.load (i32.const 0)))))`);
+    expect(text).toContain('block (result i32)');
+    await same(before, after, [0, 1]);
+  });
+
+  // Upstream's `br_if` form: the value goes to the branch as a tee, which the fall-through path
+  // still reads, and the branch's own value is dropped.
+  it('a br_if way out into a block that falls through', async () => {
+    const { before, after, text } = simplify(`(module
+      (memory 1)
+      (func (export "f") (param $v i32) (result i32) (local $r i32)
+        (i32.store (i32.const 0) (i32.const 40))
+        (block $exit
+          (local.set $r (i32.load (i32.const 0)))
+          (br_if $exit (local.get $v))
+          (local.set $r (i32.add (local.get $r) (i32.const 2))))
+        (local.get $r)))`);
+    expect(text).toContain('block (result i32)');
+    expect(text).toContain('local.tee');
+    await same(before, after, [0, 1]);
+  });
+
+  it('a set that may not pass what follows it stops the fold (control)', async () => {
+    // The load may not move past the store (upstream leaves this block too).
+    const { before, after, text } = simplify(`(module
+      (memory 1)
+      (func (export "f") (param $v i32) (result i32) (local $r i32)
+        (block $exit
+          (if (local.get $v)
+            (then (local.set $r (i32.load (i32.const 0))) (i32.store (i32.const 0) (i32.const 9))
+              (br $exit)))
+          (local.set $r (i32.const 7))
+          (i32.store (i32.const 0) (i32.const 1)))
+        (i32.add (local.get $r) (i32.load (i32.const 0)))))`);
+    expect(text).not.toContain('block (result i32)');
+    await same(before, after, [0, 1]);
+  });
+
+  it('a set that may not pass its br_if condition stops the fold (control)', async () => {
+    // The load may not move past the condition's store; as upstream, which notes the branch
+    // only after its condition.
+    const { before, after, text } = simplify(`(module
+      (memory 1)
+      (func (export "f") (param $v i32) (result i32) (local $r i32)
+        (block $exit
+          (local.set $r (i32.load (i32.const 0)))
+          (br_if $exit (block (result i32) (i32.store (i32.const 0) (i32.const 9)) (local.get $v)))
+          (local.set $r (i32.const 7)))
+        (i32.add (local.get $r) (i32.load (i32.const 0)))))`);
+    // The condition's own block has a result; `$exit` (label @1) must not.
+    expect(text).not.toContain('block (result i32)  ;; label = @1');
+    expect(count(text, 'local.set')).toBe(2);
+    await same(before, after, [0, 1]);
+  });
+
+  it('of two locals set at every way out, the lower index', async () => {
+    const { before, after, text } = simplify(`(module
+      (func (export "f") (param $v i32) (result i32) (local $a i32) (local $b i32)
+        (block $exit
+          (if (local.get $v)
+            (then (local.set $a (i32.const 2)) (local.set $b (i32.const 1)) (br $exit)))
+          (local.set $a (i32.const 4))
+          (local.set $b (i32.const 3)))
+        (i32.sub (local.get $a) (local.get $b))))`);
+    // `$a` (local 1) is the block's result (its set then sinks into the read); `$b` stays set in
+    // both places.
+    expect(text).toContain('block (result i32)');
+    expect(count(text, 'local.set 1')).toBe(0);
+    expect(count(text, 'local.set 2')).toBe(2);
+    await same(before, after, [0, 1]);
+  });
+
+  // Beyond upstream, a block that never falls through still folds when its ways out are plain
+  // `br`s; with a `br_if` among them it does not: its tee and the block's set wrote the local
+  // twice, and zig-debug grew by 222 bytes (step 58).
+  it('a br_if into a block that never falls through stops the fold (control)', async () => {
+    const guarded = simplify(`(module
+      (func (export "f") (param $v i32) (result i32) (local $r i32)
+        (block $exit
+          (local.set $r (i32.const 5))
+          (br_if $exit (local.get $v))
+          (local.set $r (i32.const 7))
+          (br $exit))
+        (local.get $r)))`);
+    expect(guarded.text).not.toContain('block (result i32)');
+    await same(guarded.before, guarded.after, [0, 1]);
     const { before, after, text } = simplify(
       SWITCH('(br_if $exit (i32.eq (local.get $v) (i32.const 3)))'),
     );
