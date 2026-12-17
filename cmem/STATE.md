@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: item 63 group 1 done here (61–65; 65 at 2a9e35e42 32/32) and on fix/defects-gaps (9a4c089c7, 32/32); DAE stack guard 290bc83ba 32/32
+Updated: 2026-12-16, win-x64: item 31 re-ranked after group 1; next 66 (CoalesceLocals, zig-debug #23), 67 (-O1 as upstream's), owner 12-16
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -39,7 +39,7 @@ Updated: 2026-12-16, win-x64: item 63 group 1 done here (61–65; 65 at 2a9e35e4
    prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable, 45 equivalent locals, 46 LocalCSE keys + tee fact; 47–51 the "Not built" ports
 3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
-4. Item 63 (owner 12-16): group 1 in 4.3.0 (here, then fix/defects-gaps), 2–3 next; 65 at --dae's slot (-O2 +1 accepted). Letters: H37, reflog (handoffs.md); C59, H12, H19 wait; "Tested on" first
+4. Item 63 (owner 12-16): group 1 done, gated 32/32 here (DAE guard 290bc83ba) and on fix/defects-gaps (9a4c089c7); 2–3 next. Letters: H37, reflog (handoffs.md); C59, H12, H19 wait; "Tested on" before 4.3.0
 
 ## Pushed
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes

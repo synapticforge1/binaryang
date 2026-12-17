@@ -120,18 +120,7 @@ beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not L
 -Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
 **-O4 (12-11, owner):** upstream's Flatten + SimplifyLocalsNoTeeNoStructure + LocalCSE after each
 SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
-**Steps 45–55** (to 2026-12-15; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt, NS sinks control flow, -O4 CoalesceLocals): moved to the archive.
-**56** (owner: ssa-nomerge): its 25 (step 55; was 43) were all zig-debug #29, and OUR SSANoMerge
-found them too, run on our -Oz output — through a write and read, whose type grouping renumbers
-the locals. CoalesceLocals' slots hung on index order: ported upstream's `pickIndices` (copy
-weights: 2 a copy, a back edge +1, an `if` arm that is a get counts; most-copied first; the
-slot with the most copy weight; natural and reverse orders, the one removing more copies). Six
--Oz **135,689** (−76), -O2 **138,225** (−188), -O3 −139, -Os −191, -O4 +19 (still −450 under
-upstream's); corpus -Oz **793,795** (−75), -O4 −243. ssa-nomerge and coalesce-locals now 0. Speed
-unchanged (tinygo-optz on JSC flips sign run to run). Kept: upstream's new-slot count reads the
-slot's number as a local's (`getCopies(found, actual)`), and its one-byte slot sums wrap.
-Not practical (before 56): ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);
-rse 34 (copy value numbering, a 487-line CFG port; corpus 4) — ported in step 57.
+**Steps 45–56** (to 2026-12-15; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt, NS sinks control flow, -O4 CoalesceLocals, SSANoMerge): moved to the archive.
 **57** (owner: rse): its 28 (zig-releasefast #1 20, rust 8) were upstream's whole pass, which we
 lacked. Ported RedundantSetElimination (`--rse`): values flow over the CFG to a fixed point (a
 constant by its literal, a copy as its source's fallthrough, a merge of different values a new
@@ -204,6 +193,16 @@ both slots +81 / +84. Owner accepted the +1 (12-16). Six -Oz 135,484 → 135,470
 Found on the port to `fix/defects-gaps`: localizing set a `br_on` operand to a local, cut from the
 values under it (unwritable; here a later pass hid it). Not localized now when an operand reaches
 the stack (Inlining's rule); `br_on_passthrough.test.ts` runs DAE alone. Sizes unchanged.
+
+**Re-ranked after group 1 (12-16, owner):** coalesce-locals 40 (was 0 at 60), all zig-debug #23:
+four `(if c (then (call $panic a b c) (unreachable)))` fold to one tail (CodeFolding) with
+upstream's choice of locals, not ours; the rest ≤ 1. Re-evaluated: the NS tail (vacuum,
+reorder-locals, RUB) still costs six -Oz +291, -O2 +295; dae at upstream's slot +106; the other
+unported parts score 0 here. Six -O3 ours 136,925 vs 137,934, -O4 137,068 vs 137,877 (ours -O4
+> -O3, upstream's <). Untargeted blocks (StackIR `removeUnneededBlocks`): six 2 (~6 B), corpus
+78 (~234 B). **-O1: ours runs no function passes**, six 165,752 vs upstream 148,194 (+11.8%;
+zig-debug +14,503, rust-debug +2,403). Owner: **66** CoalesceLocals' difference, then **67**
+-O1 as upstream's (its function passes at level 1).
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

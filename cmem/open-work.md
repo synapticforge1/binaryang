@@ -146,7 +146,10 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     −121, corpus −1,509; nostructure 82 → 16. **54** (owner: upstream's slot): scheduled, six
     -Oz −13, -O2 +77, corpus −516 (not -O1, whose list has no SimplifyLocals); fixed Flatten sharing a `br_table`'s value. **55–60:** CoalesceLocals' value numbering,
     its slot order; rse; SL block return; RUB's dropped br_if; MergeLocals (six -O4 −635 vs upstream;
-    every -Oz pass ≤ 0 on the six). **Next:** item 63's group 1.
+    every -Oz pass ≤ 0 on the six). **61–65:** item 63's group 1. **Re-ranked 12-16**
+    (optimizer.md): coalesce-locals 40. **Next (owner 12-16, "yes and yes"):** **66**
+    CoalesceLocals' choice of locals (zig-debug #23), **67** -O1 runs upstream's function passes
+    (six -O1 +11.8% over upstream). Then, optional: StackIR `removeUnneededBlocks` (corpus ~234 B).
 
 61. ⏸ **A wider corpus from `ProgrammingLanguageExamples` (owner, 2026-12-14: "when we have
     upstreams full pass port in place").** Build new wasm files from the examples in the sibling

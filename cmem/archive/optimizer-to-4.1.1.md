@@ -336,7 +336,7 @@ and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a 
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
 **797,212** (−900), six -Oz **136,543**. Speed rechecked 12-11 (41 → 44, and step by step): unchanged. -O1 too: −1,717.
 
-## Steps 45–55 (moved from optimizer.md 2026-12-16)
+## Steps 45–56 (moved from optimizer.md 2026-12-16)
 
 **45:** SimplifyLocals' equivalent locals. Upstream's read-write grows our stack code (−1,675 was −21).
 **46:** LocalCSE structural keys need ConstraintAnalysis's tee fact (else zig-debug +36).
@@ -372,3 +372,14 @@ collapse: six -O4 137,408 (−469 under upstream's 137,877), -O3 −320, -Os −
 change past the noise (an identical pair swings ±20%). Lesson: a pass-order step measures -O4 too.
 **43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
 **44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
+**56** (owner: ssa-nomerge): its 25 (step 55; was 43) were all zig-debug #29, and OUR SSANoMerge
+found them too, run on our -Oz output — through a write and read, whose type grouping renumbers
+the locals. CoalesceLocals' slots hung on index order: ported upstream's `pickIndices` (copy
+weights: 2 a copy, a back edge +1, an `if` arm that is a get counts; most-copied first; the
+slot with the most copy weight; natural and reverse orders, the one removing more copies). Six
+-Oz **135,689** (−76), -O2 **138,225** (−188), -O3 −139, -Os −191, -O4 +19 (still −450 under
+upstream's); corpus -Oz **793,795** (−75), -O4 −243. ssa-nomerge and coalesce-locals now 0. Speed
+unchanged (tinygo-optz on JSC flips sign run to run). Kept: upstream's new-slot count reads the
+slot's number as a local's (`getCopies(found, actual)`), and its one-byte slot sums wrap.
+Not practical (before 56): ssa-nomerge's 47 (one zig-debug function; its SSA/coalesce choices fold panic tails);
+rse 34 (copy value numbering, a 487-line CFG port; corpus 4) — ported in step 57.
