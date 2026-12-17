@@ -845,6 +845,7 @@
    "Module.memories": "property#89ca8e32aa23",
    "Module.name": "property#90b258461267",
    "Module.optimizeStack": "property#920ce300a149",
+   "Module.optimizeStackBlocks": "property#7b0b7f92b104",
    "Module.sectionMeta": "property#50afbf907eac",
    "Module.start": "property#4f4244dce8b8",
    "Module.tables": "property#80ed0dd6ae30",
