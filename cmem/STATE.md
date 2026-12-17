@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: open-work 63 group 1 ported from opt/below-upstream (owner: 4.3.0); 5 of 5 (to b1e17f355), dae-optimizing; then gate. DAE guard: carry to opt/below-upstream
+Updated: 2026-12-16, win-x64: open-work 63 group 1 ported from opt/below-upstream (owner: 4.3.0), 5 commits to 18cb9afd3, gate 32/32. DAE guard: carry to opt/below-upstream
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -35,7 +35,7 @@ Updated: 2026-12-16, win-x64: open-work 63 group 1 ported from opt/below-upstrea
 2. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
    where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
 3. Letters: H46, C59 answered 2026-12-06; C59, H12, H19 wait; "Tested on" before 4.3.0 (open-work 59)
-4. Open-work 63 group 1 (owner 12-16: "land group 1 on fix/defects-gaps too"): opt/below-upstream's steps 61–65, a commit each; then baseline, gate
+4. Open-work 63 group 1 (owner 12-16: "land group 1 on fix/defects-gaps too"): done here, gated 32/32; release needs the owner's "merge to main" / "release"
 
 ## Pushed
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes
