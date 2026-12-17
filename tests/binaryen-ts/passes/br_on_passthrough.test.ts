@@ -93,6 +93,22 @@ describe('a value under a br_on survives optimization', () => {
   }
 });
 
+// 🔧 DAE's ChildLocalizer (open-work 63) set the `br_on` operand of `$take`'s call to a local,
+// cutting it from the two values under it: the module could not be written. At -O2 a later pass
+// can hide that, so DAE runs alone here.
+describe('DAE leaves a call whose operand reaches into the stack as it is', () => {
+  for (const pass of ['dae', 'dae-optimizing']) {
+    it(`--${pass}: valid, and both paths still return`, async () => {
+      const out = optimize(assemble(PASSTHROUGH), 2, pass);
+      expect(WebAssembly.validate(out as BufferSource)).toBe(true);
+      const { instance } = await WebAssembly.instantiate(out as BufferSource);
+      const run = (name: string) => (instance.exports[name] as () => void)();
+      expect(() => run('falls-through')).not.toThrow();
+      expect(() => run('branches')).not.toThrow();
+    });
+  }
+});
+
 describe('a module that speaks exact types allocates exact', () => {
   const DESC = `(module
     (rec (type $a (descriptor $b) (struct)) (type $b (describes $a) (struct)))

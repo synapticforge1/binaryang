@@ -35,7 +35,11 @@
   added, run at -O2+ after the first RUME (six and corpus unchanged; a `return_call` to a once
   function kept, where upstream's loses the return, binaryen#9540); `--code-pushing` added, in
   the function passes from -O2 or -Oz after the first precompute (six -Oz −23, -O2 −112, corpus
-  -Oz −2; speed unchanged).
+  -Oz −2; speed unchanged); `--dae` made upstream's whole pass (result removal, operands
+  localized unless one reaches into the stack, the unprofitable rule) and `--dae-optimizing`
+  added, run at -O2+ in --dae's first slot (six -Oz −28, -O2 −10, corpus −641; speed unchanged).
+  API additive: `PassRunner.addDefaultFunctionOptimizationPasses()`; `--dae` and
+  `--dae-optimizing` resolve to the registered passes.
 
 **Shipped in 4.2.0** (CHANGELOG § 4.2.0; kept here until the next release): the fixes batch,
 reviewed in 11 rounds (the last with no items), gated on win-x64 and linux-x64. The API surface

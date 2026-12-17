@@ -90,14 +90,17 @@ describe('a parameter nothing reads goes', () => {
     await same(before, after, 'run', INPUTS);
   });
 
-  it('NOT when an operand has an effect (it would be lost)', async () => {
+  // Upstream's ChildLocalizer: an operand with an effect first moves to a local set before the call,
+  // and the parameter goes in the next round, the effect kept. `wasm-opt --dae` (version 134) leaves
+  // `$f` with one parameter too.
+  it('when an operand has an effect, after it moves to a local: the effect stays', async () => {
     const { before, after, params } = dae(`(module
       (global $g (export "g") (mut i32) (i32.const 0))
       (func $bump (result i32) (global.set $g (i32.add (global.get $g) (i32.const 1))) (global.get $g))
       (func $f (param i32 i32) (result i32) (local.get 0))
       (func (export "run") (param i32) (result i32)
-        (call $f (local.get 0) (call $bump))))`);
-    expect(params['$f']).toBe(2);
+        (i32.add (call $f (local.get 0) (call $bump)) (global.get $g))))`);
+    expect(params['$f']).toBe(1);
     await same(before, after, 'run', INPUTS);
   });
 });

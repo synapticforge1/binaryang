@@ -260,8 +260,19 @@ export function createPass(name: string): Pass {
 /** Modules a {@link PassRunner} is running now: their passes were checked at the runner's entry. */
 const underRunner = new WeakSet<WasmModule>();
 
+/**
+ * Upstream's names for passes registered here under another: `dae` is upstream's name for
+ * dead-argument-elimination (`wasm-opt --dae`), `dae-optimizing` its optimizing form (open-work
+ * 63). Keys are spelled as {@link createRegisteredPass} normalises: lower case, no `-` or `_`.
+ */
+const PASS_ALIASES: Readonly<Record<string, string>> = {
+  dae: 'DeadArgumentElimination',
+  daeoptimizing: 'DeadArgumentEliminationOptimizing',
+};
+
 function createRegisteredPass(name: string): Pass {
-  let ctor = registry.get(name);
+  let ctor = registry.get(name) ??
+    registry.get(PASS_ALIASES[name.toLowerCase().replace(/[-_]/g, '')] ?? '');
   if (!ctor) {
     // Registry names are PascalCase (`CoalesceLocals`); upstream binaryen — which
     // `compat/binaryen` emulates — names the same passes in kebab-case
@@ -356,6 +367,17 @@ export class PassRunner {
     for (const name of passes) {
       this._queue.push(createPass(name));
     }
+    return this;
+  }
+
+  /**
+   * Adds the function passes of the runner's levels, in order (upstream
+   * `addDefaultFunctionOptimizationPasses`): what an "optimizing" pass re-runs on what it changed.
+   *
+   * @returns `this` for chaining.
+   */
+  addDefaultFunctionOptimizationPasses(): this {
+    for (const name of functionPasses(this._options)) this._queue.push(createPass(name));
     return this;
   }
 
@@ -563,8 +585,10 @@ function getDefaultOptimizationPasses(opts: PassOptions): string[] {
   // Before the function passes, which then fold in the constants it turns
   // parameters into (open-work 2, step 4b; corpus -Oz −5.3 KB). Upstream runs
   // it after them and re-optimizes what changed: measured, −5.4 KB for four
-  // more passes; both places, −5.6 KB.
-  if (opts.optimizeLevel >= 2) passes.push('DeadArgumentElimination');
+  // more passes; both places, −5.6 KB. Since open-work 63 it is upstream's dae-optimizing in this
+  // slot (owner accepted the slot 2026-12-16, measured on opt/below-upstream: upstream's slot
+  // cost six -O2 +106).
+  if (opts.optimizeLevel >= 2) passes.push('DeadArgumentEliminationOptimizing');
 
   if (opts.optimizeLevel === 1) {
     // DuplicateImportElimination where upstream's post passes run it at every level, after the

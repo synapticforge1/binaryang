@@ -4,6 +4,16 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. `--dead-argument-elimination` is upstream's whole pass, and `-O2` and above
+  run its optimizing form where they ran it before the function passes; added:
+  `--dae-optimizing` (`DeadArgumentEliminationOptimizing`), upstream's names `--dae` and
+  `--dae-optimizing`, and `PassRunner.addDefaultFunctionOptimizationPasses()`.** As upstream's:
+  a result no caller uses is removed (each `return`'s value dropped); an operand with side
+  effects is moved to a local before the call, so the parameter can still go (not an operand
+  that reaches into the stack beneath it, which our IR keeps there: that parameter stays); a
+  change upstream finds unprofitable is not made; dae-optimizing re-optimizes the functions it
+  changed. Six -Oz 138,387 → 138,359 (−28), -O2 139,753 → 139,743 (−10), corpus -Oz 810,804 →
+  810,163 (−641) bytes.
 - **Output change. `-O2` and above, and `-Oz`, run `--code-pushing` in the function passes after
   the first `--precompute-propagate` and `--optimize-instructions`, as upstream does; added:
   `--code-pushing` (`CodePushing`).** A `local.set` whose value has no side effect, and whose local

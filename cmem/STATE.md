@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: open-work 63 group 1 being ported here from opt/below-upstream (owner: 4.3.0); 4 of 5: DIE, reorder-globals, once-reduction (to b7c30ac35), code-pushing
+Updated: 2026-12-16, win-x64: open-work 63 group 1 ported from opt/below-upstream (owner: 4.3.0); 5 of 5 (to b1e17f355), dae-optimizing; then gate. DAE guard: carry to opt/below-upstream
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
