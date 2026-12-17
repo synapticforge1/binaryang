@@ -68,6 +68,7 @@ import {
 } from '../ir/walk.ts';
 import { requireIndex, type ValueType, varIndex } from '../ir/ir.ts';
 import { slots } from '../ir/derive-types.ts';
+import { pushAll } from '../core/arrays.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
 import {
   deepEffects,
@@ -145,18 +146,36 @@ function _onlyLocals(e: Effects): boolean {
 
 interface Sinkable {
   set: LocalSetExpr;
-  /** The value's effects, and the write of the local itself. */
-  effects: Effects;
+  /**
+   * The value's effects, and the write of the local itself; `undefined` while the set is the
+   * newest and nothing has asked for them yet (see `flush` in {@link _sinkRound}).
+   */
+  effects: Effects | undefined;
   /** The value's height as it will stand once its own sinks are done (its root is level 1). */
   height: number;
 }
 
-/** A set whose value the walk is inside: where the value starts and how tall it has grown. */
+/**
+ * A set whose value the walk is inside: where the value starts and how tall it has grown, and
+ * what the walk has learned of the value on its way through, so that nothing walks the value
+ * again at its set (open-work 60, A1: three more walks of every value made a chain of n nested
+ * sets n², and each set's effects held the chain's locals: 2,000 inlined calls, 352 MB).
+ */
 interface OpenValue {
   /** The level of the value's root, as the nesting limit counts levels. */
   base: number;
   /** The deepest level under the root (root = 1), counting the sinks done into it so far. */
   height: number;
+  /** The deepest level of a node in the value as it stands ({@link expressionHeight}). */
+  deepest: number;
+  /** The walk's count of nodes when the value opened: a set counted before it lies outside. */
+  start: number;
+  /** A node of the value has an unknown effect, or is a `pop`. */
+  unknown: boolean;
+  /** A node of the value leaves more than one value ({@link _leavesValues}). */
+  multi: boolean;
+  /** The sets outside the value that were sunk into gets inside it, in the order sunk. */
+  outside: LocalSetExpr[];
 }
 
 /** One pass over `fn`: find every sink, then apply them. True if any. */
@@ -172,8 +191,42 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
   // get → the set it takes the value of; sets that go.
   const sinks = new Map<LocalGetExpr, LocalSetExpr>();
   const sunk = new Set<LocalSetExpr>();
-  const sunkEffects = new Map<LocalSetExpr, Effects>();
   const sinkables = new Map<number, Sinkable>();
+  // A kept set's effects are its value's, its own write, and those of the sets OUTSIDE its value
+  // that were sunk into gets inside it (as rewritten, not as read: the fuzzer's seed 128). A set
+  // sunk from INSIDE the value adds nothing: its value and its own sinks are in the value already.
+  // They are worked out when first asked for: in a chain of nested sets, each taken by the next
+  // get, nothing asks (open-work 60, A1).
+  /** When the walk finished each set: one finished before a value opened lies outside it. */
+  const setOrder = new Map<LocalSetExpr, number>();
+  /** Each kept set's {@link OpenValue.outside}. */
+  const outsideOf = new Map<LocalSetExpr, readonly LocalSetExpr[]>();
+  const effectsDone = new Map<LocalSetExpr, Effects>();
+  const effectsOf = (set: LocalSetExpr): Effects => {
+    const known = effectsDone.get(set);
+    if (known !== undefined) return known;
+    // The sets it depends on, first; a set depends only on sets finished before it, so there is
+    // no cycle, and a chain of them does not spend the call stack.
+    const work: LocalSetExpr[] = [set];
+    while (work.length > 0) {
+      const s = work[work.length - 1]!;
+      if (effectsDone.has(s)) {
+        work.pop();
+        continue;
+      }
+      const deps = outsideOf.get(s)!;
+      const missing = deps.filter((d) => !effectsDone.has(d));
+      if (missing.length > 0) {
+        pushAll(work, missing);
+        continue;
+      }
+      const effects = mergeEffects(deepEffects(s.value), shallowEffects(s));
+      for (const d of deps) mergeEffects(effects, effectsDone.get(d)!);
+      effectsDone.set(s, effects);
+      work.pop();
+    }
+    return effectsDone.get(set)!;
+  };
   // The sets waiting, found by the local their value writes / reads: a node that only touches
   // locals (most of them) asks which waiting sets it conflicts with and goes to those, not
   // through all of them — n sets of n different locals made that n² (20,000 sets: 45 s).
@@ -184,21 +237,38 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     if (at === undefined) m.set(local, at = new Set());
     return at;
   };
+  /** The newest set kept, while its effects are not yet worked out (or indexed). */
+  let fresh: number | undefined;
+  /** Works out and indexes the newest set's effects: before anything compares against them. */
+  const flush = () => {
+    if (fresh === undefined) return;
+    const i = fresh;
+    fresh = undefined;
+    const s = sinkables.get(i)!;
+    const effects = s.effects = effectsOf(s.set);
+    for (const x of effects.localsWritten) indexOf(writing, x).add(i);
+    for (const x of effects.localsRead) indexOf(reading, x).add(i);
+  };
   const drop = (i: number) => {
     const s = sinkables.get(i);
     if (s === undefined) return;
     sinkables.delete(i);
-    for (const x of s.effects.localsWritten) writing.get(x)!.delete(i);
-    for (const x of s.effects.localsRead) reading.get(x)!.delete(i);
+    if (i === fresh) {
+      fresh = undefined;
+      return;
+    }
+    for (const x of s.effects!.localsWritten) writing.get(x)!.delete(i);
+    for (const x of s.effects!.localsRead) reading.get(x)!.delete(i);
   };
   const keep = (i: number, s: Sinkable) => {
+    flush();
     drop(i); // a re-set goes last, as the newest
     sinkables.set(i, s);
-    for (const x of s.effects.localsWritten) indexOf(writing, x).add(i);
-    for (const x of s.effects.localsRead) indexOf(reading, x).add(i);
+    fresh = i;
     if (sinkables.size > MAX_SINKABLES) drop(sinkables.keys().next().value!);
   };
   const clear = () => {
+    fresh = undefined;
     sinkables.clear();
     writing.clear();
     reading.clear();
@@ -206,6 +276,7 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
   /** How many `try` / `try_table` the walk is inside (see the call rule in `visit`). */
   let tryDepth = 0;
   const invalidate = (by: Effects) => {
+    flush();
     if (_onlyLocals(by)) {
       // A waiting set conflicts with a node that only touches locals when its value writes one the
       // node reads or writes, or reads one the node writes ({@link invalidates}, specialised).
@@ -216,7 +287,7 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
       }
       return;
     }
-    for (const [i, s] of sinkables) if (invalidates(s.effects, by)) drop(i);
+    for (const [i, s] of sinkables) if (invalidates(s.effects!, by)) drop(i);
   };
   /**
    * The most sets waiting to sink at once. Every node of the straight line is checked against all
@@ -237,15 +308,21 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
    */
   let level = 0;
   const open: OpenValue[] = [];
+  /** The nodes the walk has reached so far. */
+  let tick = 0;
   const visitSteps = function* (e: Expression): Generator<Expression, void, void> {
+    tick++;
+    const within = open[open.length - 1];
+    if (within !== undefined && slots(typeOf(e)).length > 1) within.multi = true;
     if (e.kind === ExpressionKind.Region) {
       yield* nodeSteps(e);
       return;
     }
     level++;
-    if (e.kind === ExpressionKind.LocalSet) open.push({ base: level + 1, height: 0 });
+    if (within !== undefined && level > within.deepest) within.deepest = level;
+    if (e.kind === ExpressionKind.LocalSet) open.push(_openValue(level + 1, tick));
     yield* nodeSteps(e);
-    if (e.kind === ExpressionKind.LocalSet) _closeValue(open);
+    if (e.kind === ExpressionKind.LocalSet) _closeValue(open, setOrder);
     level--;
   };
   const nodeSteps = function* (e: Expression): Generator<Expression, void, void> {
@@ -304,7 +381,9 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
         }
         sinks.set(e, s.set);
         sunk.add(s.set);
-        sunkEffects.set(s.set, s.effects);
+        if (enclosing !== undefined && setOrder.get(s.set)! < enclosing.start) {
+          enclosing.outside.push(s.set);
+        }
         drop(i);
         // Nothing still waiting needs checking against the value landing here:
         // each was checked against the value's nodes where they stood, and
@@ -318,9 +397,19 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     // A `pop` stops nothing waiting: it emits nothing and has no effect, and what waits is one
     // value that its own instructions push and its get takes, so the stack under it is the
     // same wherever it runs (open-work 31 step 19: a multi-value call's earlier values, standing
-    // as bare `pop`s, kept every set before them in place).
-    if (e.kind === ExpressionKind.Pop) return;
+    // as bare `pop`s, kept every set before them in place). A value that holds one is not kept.
+    if (e.kind === ExpressionKind.Pop) {
+      const within = open[open.length - 1];
+      if (within !== undefined) within.unknown = true;
+      return;
+    }
     const own = shallowEffects(e);
+    // Every node but a structure, a get and a `pop` comes here: those three have neither an unknown
+    // effect nor a `pop` of their own (effects.ts), and a `pop` is marked above.
+    if (own.unknown || own.pop) {
+      const within = open[open.length - 1];
+      if (within !== undefined) within.unknown = true;
+    }
     // Stated outright, though {@link invalidates} would agree: every sinkable
     // writes its local, and a branch conflicts with any effect.
     // 🔧 Inside a `try` a CALL is a branch too: it may throw to a catch in this function, which
@@ -336,23 +425,20 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     }
     if (e.kind === ExpressionKind.LocalSet) {
       const i = requireIndex(e.var, 'local index');
-      const effects = mergeEffects(deepEffects(e.value), own);
+      // Its own value, still open: what the walk learned of it (OpenValue). The sets sunk into it
+      // from outside have neither an unknown effect nor a `pop`: they were kept.
+      const value = open[open.length - 1]!;
+      setOrder.set(e, tick);
       // 🔧 A value that ANOTHER set was sunk into runs that set's value — and,
       // as a tee, its write — wherever this one moves. Its effects are as
       // rewritten, not as read (the fuzzer's seed 128: a tee moved past a get
-      // of its local).
-      walkExpression(e.value, (x) => {
-        const from = x.kind === ExpressionKind.LocalGet ? sinks.get(x) : undefined;
-        if (from !== undefined) mergeEffects(effects, sunkEffects.get(from)!);
-      });
+      // of its local): `effectsOf`.
       // A value that leaves values under its own (a multi-value call) moves only by the stack's
       // rules: {@link _stackSinks}.
-      if (
-        !effects.unknown && !effects.pop &&
-        !_leavesValues(e.value)
-      ) {
-        const height = Math.max(expressionHeight(e.value), open[open.length - 1]!.height);
-        keep(i, { set: e, effects, height });
+      if (!value.unknown && !value.multi) {
+        outsideOf.set(e, value.outside);
+        const height = Math.max(value.deepest - value.base + 1, value.height);
+        keep(i, { set: e, effects: undefined, height });
       }
     }
   };
@@ -378,14 +464,18 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
   };
   // <recursive-twin simplify-visit> generated by scripts/nesting/twins.ts — do not edit
   const visitRecursive = (e: Expression): void => {
+    tick++;
+    const within = open[open.length - 1];
+    if (within !== undefined && slots(typeOf(e)).length > 1) within.multi = true;
     if (e.kind === ExpressionKind.Region) {
       nodeRecursive(e);
       return;
     }
     level++;
-    if (e.kind === ExpressionKind.LocalSet) open.push({ base: level + 1, height: 0 });
+    if (within !== undefined && level > within.deepest) within.deepest = level;
+    if (e.kind === ExpressionKind.LocalSet) open.push(_openValue(level + 1, tick));
     nodeRecursive(e);
-    if (e.kind === ExpressionKind.LocalSet) _closeValue(open);
+    if (e.kind === ExpressionKind.LocalSet) _closeValue(open, setOrder);
     level--;
   };
   // </recursive-twin simplify-visit>
@@ -446,7 +536,9 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
         }
         sinks.set(e, s.set);
         sunk.add(s.set);
-        sunkEffects.set(s.set, s.effects);
+        if (enclosing !== undefined && setOrder.get(s.set)! < enclosing.start) {
+          enclosing.outside.push(s.set);
+        }
         drop(i);
         // Nothing still waiting needs checking against the value landing here:
         // each was checked against the value's nodes where they stood, and
@@ -460,9 +552,19 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     // A `pop` stops nothing waiting: it emits nothing and has no effect, and what waits is one
     // value that its own instructions push and its get takes, so the stack under it is the
     // same wherever it runs (open-work 31 step 19: a multi-value call's earlier values, standing
-    // as bare `pop`s, kept every set before them in place).
-    if (e.kind === ExpressionKind.Pop) return;
+    // as bare `pop`s, kept every set before them in place). A value that holds one is not kept.
+    if (e.kind === ExpressionKind.Pop) {
+      const within = open[open.length - 1];
+      if (within !== undefined) within.unknown = true;
+      return;
+    }
     const own = shallowEffects(e);
+    // Every node but a structure, a get and a `pop` comes here: those three have neither an unknown
+    // effect nor a `pop` of their own (effects.ts), and a `pop` is marked above.
+    if (own.unknown || own.pop) {
+      const within = open[open.length - 1];
+      if (within !== undefined) within.unknown = true;
+    }
     // Stated outright, though {@link invalidates} would agree: every sinkable
     // writes its local, and a branch conflicts with any effect.
     // 🔧 Inside a `try` a CALL is a branch too: it may throw to a catch in this function, which
@@ -478,23 +580,20 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     }
     if (e.kind === ExpressionKind.LocalSet) {
       const i = requireIndex(e.var, 'local index');
-      const effects = mergeEffects(deepEffects(e.value), own);
+      // Its own value, still open: what the walk learned of it (OpenValue). The sets sunk into it
+      // from outside have neither an unknown effect nor a `pop`: they were kept.
+      const value = open[open.length - 1]!;
+      setOrder.set(e, tick);
       // 🔧 A value that ANOTHER set was sunk into runs that set's value — and,
       // as a tee, its write — wherever this one moves. Its effects are as
       // rewritten, not as read (the fuzzer's seed 128: a tee moved past a get
-      // of its local).
-      walkExpression(e.value, (x) => {
-        const from = x.kind === ExpressionKind.LocalGet ? sinks.get(x) : undefined;
-        if (from !== undefined) mergeEffects(effects, sunkEffects.get(from)!);
-      });
+      // of its local): `effectsOf`.
       // A value that leaves values under its own (a multi-value call) moves only by the stack's
       // rules: {@link _stackSinks}.
-      if (
-        !effects.unknown && !effects.pop &&
-        !_leavesValues(e.value)
-      ) {
-        const height = Math.max(expressionHeight(e.value), open[open.length - 1]!.height);
-        keep(i, { set: e, effects, height });
+      if (!value.unknown && !value.multi) {
+        outsideOf.set(e, value.outside);
+        const height = Math.max(value.deepest - value.base + 1, value.height);
+        keep(i, { set: e, effects: undefined, height });
       }
     }
   };
@@ -1464,10 +1563,30 @@ function _armSinkables(list: readonly Expression[]): Map<number, number> {
  * Closes the innermost set's value: its grown height reaches the set whose value holds it (a set
  * inside a block that is itself a value — open-work 31 step 53, values with control flow sink).
  */
-function _closeValue(open: OpenValue[]): void {
+function _closeValue(open: OpenValue[], setOrder: ReadonlyMap<LocalSetExpr, number>): void {
   const inner = open.pop()!;
   const outer = open[open.length - 1];
-  if (outer !== undefined && inner.height > 0) {
+  if (outer === undefined) return;
+  if (inner.height > 0) {
     outer.height = Math.max(outer.height, inner.base - outer.base + inner.height);
   }
+  // The inner value lies in the outer one: what the walk learned of it holds there too, but a set
+  // sunk into it from inside the outer value is inside the outer value.
+  if (inner.deepest > outer.deepest) outer.deepest = inner.deepest;
+  outer.unknown ||= inner.unknown;
+  outer.multi ||= inner.multi;
+  for (const s of inner.outside) if (setOrder.get(s)! < outer.start) outer.outside.push(s);
+}
+
+/** A value the walk enters: its root at `base`, after `start` nodes. */
+function _openValue(base: number, start: number): OpenValue {
+  return {
+    base,
+    height: 0,
+    deepest: base - 1,
+    start,
+    unknown: false,
+    multi: false,
+    outside: [],
+  };
 }
