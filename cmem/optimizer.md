@@ -120,17 +120,7 @@ beat in memory (a pass's nodes keyed by field ORDER: `structural-json.ts`, not L
 -Oz **136,346**, corpus **796,927**, six -O2 138,743; speed same; -Oz time ×2.45.
 **-O4 (12-11, owner):** upstream's Flatten + SimplifyLocalsNoTeeNoStructure + LocalCSE after each
 SSANoMerge (was -O3). Corpus +0.8% over -O3, six +0.07%; speed same; time ×1.3.
-**Steps 45–54** (to 2026-12-14; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt, NS sinks control flow): moved to the archive.
-**55** (owner: -O4): step 54 cost six -O4 +1,684 (gap to upstream's -O4 16 → 1,700; -O4 was
-not measured at 54). Flatten's copy `a = t`, once NS sinks `t`'s value, is `a = (tee t …)`; our
-CoalesceLocals counted only a bare get as a copy, so both stayed. Ported upstream's
-`calculateInterferences` value numbering (a get or tee copies its source's number, a constant its
-literal's, a variable starts at its zero; reference constants unique here) and its set-of-tee
-collapse: six -O4 137,408 (−469 under upstream's 137,877), -O3 −320, -Os −308, ratchet six -Oz
-**135,765** (−398), -O2 **138,413** (−170), corpus -Oz **793,870** (−510); -O1 unchanged. Speed: no
-change past the noise (an identical pair swings ±20%). Lesson: a pass-order step measures -O4 too.
-**43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
-**44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).
+**Steps 45–55** (to 2026-12-15; SimplifyLocals, LocalCSE, the "Not built" ports 47–51, -O4 rebuilt, NS sinks control flow, -O4 CoalesceLocals): moved to the archive.
 **56** (owner: ssa-nomerge): its 25 (step 55; was 43) were all zig-debug #29, and OUR SSANoMerge
 found them too, run on our -Oz output — through a write and read, whose type grouping renumbers
 the locals. CoalesceLocals' slots hung on index order: ported upstream's `pickIndices` (copy
@@ -211,6 +201,9 @@ the last child decides now. In our pre slot (step 4b) it is dae-optimizing; one 
 -Oz / -O2: that slot −14 / +1, upstream's slot +103 / +106 (MergeSimilarFunctions on rust-debug),
 both slots +81 / +84. Owner accepted the +1 (12-16). Six -Oz 135,484 → 135,470 (−14), -O2
 137,945 → 137,946 (+1), corpus -Oz 793,499 → 793,430 (−69). Speed unchanged on V8 and JSC.
+Found on the port to `fix/defects-gaps`: localizing set a `br_on` operand to a local, cut from the
+values under it (unwritable; here a later pass hid it). Not localized now when an operand reaches
+the stack (Inlining's rule); `br_on_passthrough.test.ts` runs DAE alone. Sizes unchanged.
 
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import

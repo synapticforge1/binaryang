@@ -63,6 +63,7 @@ import {
 import { type BlockResult, requireIndex, type ValueType, type Var, varIndex } from '../ir/ir.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { structuralJson } from '../ir/structural-json.ts';
+import { operandsInOrder } from '../ir/phantoms.ts';
 import { makeTypeInterner } from '../ir/synthesize-types.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import { branchTargets, mapExpression, walkExpression } from '../ir/walk.ts';
@@ -173,7 +174,7 @@ export class DeadArgumentEliminationPass implements Pass {
           if (calls.length === 1) singleCallerRemovals++;
           removals++;
         }
-        if (failure) callTargetsToLocalize.add(fn.name);
+        if (failure && calls.every(localizable)) callTargetsToLocalize.add(fn.name);
       }
       if (removals === 1 && singleCallerRemovals === 1 && callTargetsToLocalize.size === 0) {
         state.unprofitableRemovalIters++;
@@ -465,6 +466,27 @@ function removeReturns(fn: WasmFunction): void {
     body = { ...body, children: [...body.children.slice(0, -1), makeDrop(lastChild)], type: None };
   }
   fn.body = body;
+}
+
+/**
+ * Whether `e` reaches into the stack it is evaluated on: a `pop`; a `br_on_*`, whose branch
+ * carries the values BENEATH its operands to its label; or several values, the ones beyond the
+ * last read by later `pop`s. Upstream's IR has none of these, so its ChildLocalizer never meets
+ * them; set to a local, such an operand is cut from those values (Inlining's `takesFromStack`).
+ */
+function reachesStack(e: Expression): boolean {
+  return e.kind === ExpressionKind.Pop || e.kind === ExpressionKind.BrOn ||
+    Array.isArray(typeOf(e)) || operandsInOrder(e).some(reachesStack);
+}
+
+/**
+ * Whether a call's operands can be set to locals before it. 🔧 Not when one reaches into the
+ * stack: localized, `(call $take (br_on_cast …) …)` with two values under the `br_on` gave a
+ * module that could not be written (`br_on_passthrough.test.ts`, -O2, on the port to
+ * `fix/defects-gaps`). The parameter then stays, as it did before localizing.
+ */
+function localizable(call: CallNode): boolean {
+  return !call.operands.some(reachesStack);
 }
 
 /** Upstream's `ParamUtils::localizeCallsTo`: each call to these has its operands made locals. */

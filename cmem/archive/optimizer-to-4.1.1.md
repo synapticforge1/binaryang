@@ -336,7 +336,7 @@ and `sinkBlocks` +30 in every form: both left out. 🔧 The gate: a loop WITH a 
 **42:** ReorderLocals ported (we had none; ranked 27 on the six) + type grouping (upstream's WRITER does it):
 **797,212** (−900), six -Oz **136,543**. Speed rechecked 12-11 (41 → 44, and step by step): unchanged. -O1 too: −1,717.
 
-## Steps 45–54 (moved from optimizer.md 2026-12-16)
+## Steps 45–55 (moved from optimizer.md 2026-12-16)
 
 **45:** SimplifyLocals' equivalent locals. Upstream's read-write grows our stack code (−1,675 was −21).
 **46:** LocalCSE structural keys need ConstraintAnalysis's tee fact (else zig-debug +36).
@@ -362,3 +362,13 @@ ported: upstream's vacuum, reorder-locals, RUB right after it (+245 six -Oz), no
 -O1 runs no SimplifyLocals at all). The gate caught a Flatten bug: a value `br_table` gave each
 target's set one shared value object, so NS's sink into it ran a call twice (spec left-to-right
 -O4); each target now gets a copy (a check over the spec modules found none other in 17 min, stopped unfinished).
+**55** (owner: -O4): step 54 cost six -O4 +1,684 (gap to upstream's -O4 16 → 1,700; -O4 was
+not measured at 54). Flatten's copy `a = t`, once NS sinks `t`'s value, is `a = (tee t …)`; our
+CoalesceLocals counted only a bare get as a copy, so both stayed. Ported upstream's
+`calculateInterferences` value numbering (a get or tee copies its source's number, a constant its
+literal's, a variable starts at its zero; reference constants unique here) and its set-of-tee
+collapse: six -O4 137,408 (−469 under upstream's 137,877), -O3 −320, -Os −308, ratchet six -Oz
+**135,765** (−398), -O2 **138,413** (−170), corpus -Oz **793,870** (−510); -O1 unchanged. Speed: no
+change past the noise (an identical pair swings ±20%). Lesson: a pass-order step measures -O4 too.
+**43:** MergeBlocks' loop tail: upstream merge-blocks' six gap 33 → 3, but ours −2 only (reached otherwise).
+**44:** a dead `unreachable` after a loop that never falls through (RUB zig-debug): six **136,519** (−22).

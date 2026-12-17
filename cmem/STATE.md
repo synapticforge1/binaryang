@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: item 63 group 1 done here (61–65); 61–62 at 6a50b869e, 63 at d27e04c7b, 64 at 0feb909b8, 65 at 2a9e35e42, each 32/32
+Updated: 2026-12-16, win-x64: item 63 group 1 done here (61–65; 65 at 2a9e35e42 32/32) and on fix/defects-gaps (9a4c089c7, 32/32); DAE stack guard pending
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);

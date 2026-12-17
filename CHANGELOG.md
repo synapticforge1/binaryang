@@ -8,8 +8,9 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   run `--dae-optimizing` where they ran `--dae` (before the function passes); added:
   `--dae-optimizing` (`DeadArgumentEliminationOptimizing`).** As upstream's: a result no caller
   uses is removed (each `return`'s value dropped); an operand with side effects is moved to a
-  local before the call, so the parameter can still go; a change upstream finds unprofitable is
-  not made; dae-optimizing re-optimizes the functions it changed. Six -Oz 135,484 → 135,470 (−14),
+  local before the call, so the parameter can still go (not an operand that reaches into the
+  stack beneath it, which our IR keeps there: that parameter stays); a change upstream finds
+  unprofitable is not made; dae-optimizing re-optimizes the functions it changed. Six -Oz 135,484 → 135,470 (−14),
   -O2 137,945 → 137,946 (+1, accepted by the owner), corpus -Oz 793,499 → 793,430 (−69) bytes.
   Upstream runs dae-optimizing after the function passes; there it costs six -O2 +106.
 - **Output change. `-O2` and above, and `-Oz`, run `--code-pushing` in the function passes after
