@@ -270,29 +270,65 @@ type Lifted = { head: Expression[]; node: Expression };
  * A block among `e`'s operands, followed through operands, lifted: its leading children and `e`
  * with the block replaced by its last child. `before` holds what is evaluated before `e`'s
  * operands; `first`, that nothing is.
+ *
+ * A loop over an explicit path, not recursion, and one `before` list pushed and popped, not a copy
+ * per level: an operand chain thousands deep neither ran out of the call stack nor copied depth²
+ * entries (open-work 60, A1).
  */
 function _liftFrom(
   e: Expression,
   before: readonly Expression[],
   first: boolean,
 ): Lifted | undefined {
-  if (STRUCTURES.has(e.kind)) return undefined;
-  let ops: Expression[];
-  if (e.kind === ExpressionKind.If) ops = [e.condition];
-  else if (e.kind === ExpressionKind.Throw) {
-    const at = e.operands.findIndex((o) => hasSideEffects(deepEffects(o)));
-    ops = at === -1 ? e.operands : e.operands.slice(0, at);
-  } else ops = operandsInOrder(e);
+  type Frame = { e: Expression; ops: Expression[]; i: number; base: number; first: boolean };
   const acc = [...before];
-  for (const [i, op] of ops.entries()) {
-    const atFirst = first && i === 0;
-    const r = op.kind === ExpressionKind.Block
-      ? _block(op, acc, atFirst)
-      : _liftFrom(op, acc, atFirst);
-    if (r !== undefined) {
-      return { head: r.head, node: mapChildrenShallow(e, (c) => (c === op ? r.node : c)) };
+  const path: Frame[] = [];
+  const enter = (x: Expression, atFirst: boolean): boolean => {
+    if (STRUCTURES.has(x.kind)) return false;
+    let ops: Expression[];
+    if (x.kind === ExpressionKind.If) ops = [x.condition];
+    else if (x.kind === ExpressionKind.Throw) {
+      const at = x.operands.findIndex((o) => hasSideEffects(deepEffects(o)));
+      ops = at === -1 ? x.operands : x.operands.slice(0, at);
+    } else ops = operandsInOrder(x);
+    path.push({ e: x, ops, i: 0, base: acc.length, first: atFirst });
+    return true;
+  };
+  enter(e, first);
+  while (path.length > 0) {
+    const f = path[path.length - 1]!;
+    if (f.i === f.ops.length) {
+      // Nothing lifted below this node: back in its parent, past this operand.
+      path.pop();
+      acc.length = f.base;
+      const parent = path[path.length - 1];
+      if (parent !== undefined) acc.push(parent.ops[parent.i++]!);
+      continue;
     }
-    acc.push(op);
+    const op = f.ops[f.i]!;
+    const atFirst = f.first && f.i === 0;
+    if (op.kind !== ExpressionKind.Block) {
+      if (!enter(op, atFirst)) {
+        acc.push(op);
+        f.i++;
+      }
+      continue;
+    }
+    const r = _block(op, acc, atFirst);
+    if (r === undefined) {
+      acc.push(op);
+      f.i++;
+      continue;
+    }
+    // Rebuild the path, innermost first, with the block replaced by its last child.
+    let node = r.node;
+    for (let k = path.length - 1; k >= 0; k--) {
+      const { e: x, ops, i } = path[k]!;
+      const was = ops[i]!;
+      const now = node;
+      node = mapChildrenShallow(x, (c) => (c === was ? now : c));
+    }
+    return { head: r.head, node };
   }
   return undefined;
 }

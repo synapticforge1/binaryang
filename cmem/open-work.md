@@ -84,7 +84,10 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       4,000). (B2) the three recursive paths the shapes found: constant expressions in
       `wasm-objdump` (1,264, Node 22) and the validator (2,272), `i64.add128` in the optimizer
       (3,200) — make them iterative (stages 1–4's method). (B3) each pass from A1 whose fix is
-      local.
+      local. **A1 at -O2 done (2026-12-17, Node 24, 55 shapes):** MergeBlocks' `_liftFrom` ran out of
+      stack at 2,000 on 12 shapes and copied `before` per level (×3–7 MB on 6): ✅ a loop, one
+      shared list, output unchanged. Next: SimplifyLocalsNoStructure, RemoveUnusedBrs (ifelse
+      1.8 s), LocalCSE (simdshuffle 756 MB); then the -Oz sweep. Logs in the session scratchpad.
     - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
       measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
       a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted
