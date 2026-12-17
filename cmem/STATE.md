@@ -37,8 +37,8 @@ Updated: 2026-12-17, win-x64: item 31 step 68, StackIR's untargeted blocks (corp
 2. Item 31 FIRST (owner, 2026-12-07): steps 17–46, -Oz 3 rounds, -O4, wasm-opt CLI as upstream; corpus 796,759, six -Oz 136,304;
    gaps vs 134 closed: inlining (488 → 20), DFE, RUME, directize; 37 MergeBlocks (owner: "yes",
    prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable, 45 equivalent locals, 46 LocalCSE keys + tee fact; 47–51 the "Not built" ports
-3. Nesting: PAUSED 2026-12-07 (owner), scoped as open-work 60 — the gated optimizer (option 1
-   where optimal, option 2 a depth gate), then re-measure and the limit; start at its A1
+3. Nesting, open-work 60: RESUMED (owner 12-17): next after step 68, before 4.3.0. The gated optimizer
+   (option 1 where optimal, option 2 a depth gate), then re-measure and the limit; A1 re-run first
 4. Item 63 (owner 12-16): group 1 gated 32/32 here (DAE guard 290bc83ba) and on fix/defects-gaps (9a4c089c7); 2–3 next. Letters: H37, reflog; C59, H12, H19 wait; "Tested on" before 4.3.0
 
 ## Pushed
