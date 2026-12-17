@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-17, win-x64: opt/below-upstream (item 31 to step 68, gated 32/32) merged into fix/defects-gaps; next item 60
+Updated: 2026-12-17, win-x64: opt/below-upstream merged into fix/defects-gaps (ca30f5015), gated 32/32; next item 60 (A1)
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -51,6 +51,8 @@ Updated: 2026-12-17, win-x64: opt/below-upstream (item 31 to step 68, gated 32/3
 
 ## Waiting on owner
 - Note on issue #1 that the fixes shipped in 4.1.1 (closed already)
+- Delete the merged `opt/below-upstream` label (all in `fix/defects-gaps` since ca30f5015; check `--merged`)
+- Push `fix/defects-gaps`: GitHub has it to 2026-12-07; the merge and ~180 commits are local only
 
 ## Read next
 - design-decisions.md: Bun runs with memory64 on; engine limits; no skips
