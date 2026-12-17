@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-16, win-x64: item 31 step 67, -O1 runs upstream's function passes (six -O1 165,752 → 148,280); 66 closed
+Updated: 2026-12-16, win-x64: item 31 step 67, -O1 as upstream's (six -O1 165,752 → 148,280), gated 32/32 (925ea12fe); 66 closed
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
