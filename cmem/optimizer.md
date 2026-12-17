@@ -206,6 +206,13 @@ plain precompute. Six -O1 165,752 → **148,280** (upstream 148,194), corpus -O1
 Speed (-O1, HEAD vs this): V8 within ±1.2%; JSC rust-release +3.6/+5.7/+2.7% in three runs, inside
 that session's A/A band (−4.4% to +7.4%), the rest both ways. Tests: `o1_pipeline.test.ts`; `reorder_locals.test.ts`' -O1 test no longer checks the order.
 
+**68** (owner 12-16): StackIR `removeUnneededBlocks`. The writer leaves out a block no branch
+names (`unneededBlocks`, `stack-ir.ts`); it resolves names as it writes, so depths across it hold.
+Upstream's levels: from -O2 or -Os (`optimizeStackBlocks`); Local2Stack still -O3 / -Os
+(`optimizeStack`, which includes it). Six -Oz **135,464**, -O2 **137,940** (−6 each), -O3 −9;
+corpus -Oz **793,078** (−352), -O2 −225, -O3 −336, -Os −234; -O4 0 (no such block left). Speed
+not timed: two blocks in the six. Kept unlike upstream: a block with params; a depth-written branch.
+
 **Measuring note (step 4):** a first "stack-IR prize" of 5 KB on the corpus was upstream's
 compact-imports encoding, which `--all-features` switches on (20 bytes on a typical module's import
 section). Item 2's rule stands: never `-all` against the corpus; `--disable-compact-imports` with it.

@@ -2545,6 +2545,14 @@ export interface Module {
   optimizeStack?: boolean;
 
   /**
+   * Write each `block` no branch names without its `block` and `end` (open-work 31 step 68:
+   * upstream's StackIR `removeUnneededBlocks`). Set by an optimizing pass run at -O2, where
+   * upstream's writer optimizes its stack code but leaves locals as they are; {@link optimizeStack}
+   * (-O3, -Os, -Oz) includes it. Absent otherwise.
+   */
+  optimizeStackBlocks?: boolean;
+
+  /**
    * Which names are REAL (owner decision 4; M7c3b b1b) — binaryen-ts's record,
    * now both IRs'. The binary reader names every entity the name section did
    * not (`$func3`, `$type0`, …, as binaryen-ts's decoder does) and records the

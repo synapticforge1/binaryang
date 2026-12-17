@@ -32,12 +32,17 @@
  * dead code after an `unreachable` (our tree passes already remove it). A function with block
  * parameters, `try` / `try_table`, or a multi-value type is left as it is.
  *
+ * Unneeded blocks (open-work 31 step 68; upstream's StackIR `removeUnneededBlocks`, which its
+ * writer applies from -O2 and at -Os / -Oz): a `block` no branch names is written without its
+ * `block` and `end`, its instructions in their place. {@link unneededBlocks} names them.
+ *
  * Reference: `WebAssembly/binaryen/src/wasm/wasm-stack-opts.cpp`
  *
  * @license MIT
  */
 
 import {
+  type BlockExpr,
   type Expression,
   ExpressionKind,
   type LocalGetExpr,
@@ -45,8 +50,8 @@ import {
   typeOf,
 } from '../ir/expressions.ts';
 import type { WasmFunction } from '../ir/module.ts';
-import { requireIndex } from '../ir/ir.ts';
-import { visitChildren } from '../ir/walk.ts';
+import { requireIndex, type Var } from '../ir/ir.ts';
+import { visitChildren, walkExpression } from '../ir/walk.ts';
 import { LOCAL_GRAPH_MAX_WORDS, localGraphSummary } from './local-graph.ts';
 import { expressionHeight, MAX_NESTING_DEPTH } from '../ir/nesting.ts';
 
@@ -66,6 +71,52 @@ function arity(e: Expression): number {
  */
 export function stackOmissions(fn: WasmFunction): Set<Expression> {
   return _omissions(fn);
+}
+
+/**
+ * The `block`s of `fn` the writer may write without their `block` and `end`: those whose label
+ * no branch names (`br`, `br_if`, `br_table`, `br_on_*`, `rethrow`, a `try`'s `delegate`, a
+ * `try_table`'s catches), as upstream's StackIR `removeUnneededBlocks` decides — by name, so a
+ * block whose name some other label shares is kept. A block with no label is never a target.
+ *
+ * Its own: a block with entry parameters is kept (upstream's blocks have none), and so is every
+ * block of a function with a branch written as a depth, which a block left out would shift (the
+ * passes' trees name every target).
+ */
+export function unneededBlocks(fn: WasmFunction): Set<Expression> {
+  const targets = new Set<string>();
+  const blocks: BlockExpr[] = [];
+  let byDepth = false;
+  const use = (v: Var) => {
+    if (v.kind === 'name') targets.add(v.name);
+    else byDepth = true;
+  };
+  walkExpression(fn.body, (e) => {
+    switch (e.kind) {
+      case ExpressionKind.Block:
+        if (e.params === undefined) blocks.push(e);
+        break;
+      case ExpressionKind.Break:
+      case ExpressionKind.BrOn:
+      case ExpressionKind.Rethrow:
+        use(e.target);
+        break;
+      case ExpressionKind.Switch:
+        e.targets.forEach(use);
+        use(e.defaultTarget);
+        break;
+      case ExpressionKind.TryTable:
+        for (const c of e.catches) use(c.target);
+        break;
+      case ExpressionKind.Try:
+        if (e.delegate !== undefined) use(e.delegate);
+        break;
+      default:
+        break;
+    }
+  });
+  if (byDepth) return new Set();
+  return new Set(blocks.filter((b) => b.label === '' || !targets.has(b.label)));
 }
 
 function _omissions(fn: WasmFunction): Set<Expression> {

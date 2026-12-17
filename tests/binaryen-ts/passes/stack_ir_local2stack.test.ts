@@ -143,7 +143,9 @@ describe('the pair stays', () => {
       (func (export "f") (param i32 i32) (result i32) (local $x i32)
         (local.set $x (i32.add (local.get 0) (i32.const 1)))
         (block (result i32) (i32.add (local.get $x) (local.get 1)))))`);
-    expect(saved).toBe(0);
+    // The pair stays: Local2Stack decides with the block in place, as upstream's runs before
+    // `removeUnneededBlocks`. The 3 saved are the block's own (no branch names it; step 68).
+    expect(saved).toBe(3);
     await same(plain, stacked, IN);
   });
 });

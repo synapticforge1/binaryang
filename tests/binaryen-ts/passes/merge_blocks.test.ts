@@ -23,6 +23,7 @@ function merge(wat: string) {
   const before = wat2wasm(wat, { textForm: false, features: allFeatures() }).binary;
   const m = readForPasses(before);
   new PassRunner(m, {}).add('MergeBlocks').run();
+  m.optimizeStackBlocks = false; // the pass's own blocks, not the writer's (open-work 31 step 68)
   const after = writeWasm(m);
   expect(wasmValidate(after, { features: allFeatures() }).errors.map((e) => e.message)).toEqual([]);
   return { before, after, text: wasm2wat(after).text };

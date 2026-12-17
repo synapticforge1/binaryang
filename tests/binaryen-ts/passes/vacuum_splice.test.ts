@@ -23,6 +23,7 @@ function vac(wat: string) {
   const before = wat2wasm(wat, { textForm: false }).binary;
   const m = readForPasses(before);
   new PassRunner(m, {}).add('RemoveUnusedNames').add('Vacuum').run();
+  m.optimizeStackBlocks = false; // the pass's own blocks, not the writer's (open-work 31 step 68)
   const out = writeWasm(m);
   const { errors } = wasmValidate(out, { features: allFeatures() });
   expect(errors.map((e) => e.message)).toEqual([]);

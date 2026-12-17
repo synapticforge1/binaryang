@@ -100,6 +100,7 @@ export function writeWasm(m: WasmModule): Uint8Array {
     return writeBinaryIr(copy, {
       writeDebugNames: copy.hasNameSection,
       stackIR: m.optimizeStack === true,
+      stackBlocks: m.optimizeStackBlocks === true,
     });
   });
 }

@@ -30,6 +30,7 @@ function rub(wat: string) {
   const before = wat2wasm(wat, { textForm: false, features: allFeatures() }).binary;
   const m = readForPasses(before);
   new PassRunner(m, {}).add('RemoveUnusedBrs').run();
+  m.optimizeStackBlocks = false; // the pass's own blocks, not the writer's (open-work 31 step 68)
   const out = writeWasm(m);
   expect(wasmValidate(out, { features: allFeatures() }).errors.map((e) => e.message)).toEqual([]);
   return { before, after: out, text: wasm2wat(out).text };

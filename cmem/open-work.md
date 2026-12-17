@@ -149,7 +149,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     every -Oz pass ≤ 0 on the six). **61–65:** item 63's group 1. **Re-ranked 12-16**
     (optimizer.md): coalesce-locals 40. **Next (owner 12-16, "yes and yes"):** **66**
     CoalesceLocals' choice of locals (closed: numbering, not a gap), **67** -O1 runs upstream's function passes
-    (done: six -O1 165,752 → 148,280, upstream 148,194). Then, optional: StackIR `removeUnneededBlocks` (corpus ~234 B).
+    (done: six -O1 165,752 → 148,280, upstream 148,194). **68** StackIR `removeUnneededBlocks` (done: corpus -Oz −352).
 
 61. ⏸ **A wider corpus from `ProgrammingLanguageExamples` (owner, 2026-12-14: "when we have
     upstreams full pass port in place").** Build new wasm files from the examples in the sibling

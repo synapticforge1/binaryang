@@ -484,9 +484,12 @@ export class PassRunner {
     // upstream `wasm-opt`, which strips them even then.
     if (optimized && !this._options.debugInfo) this._module.hasNameSection = false;
     // Upstream's writer optimizes its stack code at these levels (`wasm-stack-opts.cpp`); ours
-    // does when the module says so (open-work 31, `stack-ir.ts`).
+    // does when the module says so (open-work 31, `stack-ir.ts`): untargeted blocks from -O2,
+    // Local2Stack from -O3 or -Os (`optimization-options.h`, `StackIROptimizer::run`).
     if (optimized) {
       this._module.optimizeStack = this._options.optimizeLevel >= 3 ||
+        this._options.shrinkLevel >= 1;
+      this._module.optimizeStackBlocks = this._options.optimizeLevel >= 2 ||
         this._options.shrinkLevel >= 1;
     }
     // The as-written metadata describes an original the passes have replaced

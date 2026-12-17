@@ -4,6 +4,12 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **Output change. From `-O2`, and at `-Os` / `-Oz`, a `block` no branch names is written without
+  its `block` and `end`, as upstream's writer does (StackIR `removeUnneededBlocks`); added:
+  `Module.optimizeStackBlocks` and the writer option `stackBlocks`.** `Module.optimizeStack` (-O3,
+  -Os, -Oz) now includes it. Six -Oz 135,470 → 135,464 (−6), -O2 137,946 → 137,940 (−6), corpus
+  -Oz 793,430 → 793,078 (−352), -O2 795,860 → 795,635 (−225) bytes; -O4 unchanged (its output
+  has no such block).
 - **Output change. `-O1` runs upstream's function passes at level 1, in upstream's order.** It ran
   none before. As upstream's level 1: `--pick-load-signs`, `--code-pushing`, `--local-cse`,
   `--code-folding` and `--rse` are left out and `--precompute` is the plain one. Smaller -O1
