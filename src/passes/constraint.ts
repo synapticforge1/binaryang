@@ -825,6 +825,12 @@ export function flipLocalConstraint(lc: LocalConstraint): LocalConstraint {
 export interface ConstraintContext {
   /** The null literal of a nullable reference type, or undefined for a non-reference type. */
   nullOf(type: ExprType): Lit | undefined;
+  /**
+   * Whether a node has a `local.set` / `local.tee` at or below it, as worked out so far, for one
+   * function while its tree does not change: {@link nestedSets} skips a subtree with none. Absent,
+   * every search walks its whole tree.
+   */
+  readonly setsBelow?: WeakMap<Expression, boolean>;
 }
 
 /** The literal a single constant expression evaluates to (upstream `isSingleConstantExpression`). */
@@ -876,8 +882,37 @@ function getLocal(e: Expression): number | undefined {
   return undefined;
 }
 
-/** Every `local.set` / `local.tee` in a tree, children before parents (upstream's FindAll). */
-function nestedSets(root: Expression, out: LocalOp[]): void {
+/** Whether `root` has a local write at or below it; each node worked out once into `memo`. */
+function _holdsSet(root: Expression, memo: WeakMap<Expression, boolean>): boolean {
+  const known = memo.get(root);
+  if (known !== undefined) return known;
+  const stack: { e: Expression; done: boolean }[] = [{ e: root, done: false }];
+  while (stack.length > 0) {
+    const top = stack.pop()!;
+    if (top.done) {
+      let holds = top.e.kind === ExpressionKind.LocalSet || top.e.kind === ExpressionKind.LocalTee;
+      visitChildren(top.e, (c) => {
+        holds ||= memo.get(c)!;
+      });
+      memo.set(top.e, holds);
+      continue;
+    }
+    if (memo.has(top.e)) continue;
+    stack.push({ e: top.e, done: true });
+    visitChildren(top.e, (c) => {
+      if (!memo.has(c)) stack.push({ e: c, done: false });
+    });
+  }
+  return memo.get(root)!;
+}
+
+/**
+ * Every `local.set` / `local.tee` in a tree, children before parents (upstream's FindAll). With
+ * `memo`, a subtree with none is skipped: each `br_on` of a chain n deep searched the whole chain
+ * beneath it, n² (open-work 60, A1 -Oz); upstream's FindAll walks it too.
+ */
+function nestedSets(root: Expression, out: LocalOp[], memo?: WeakMap<Expression, boolean>): void {
+  if (memo !== undefined && !_holdsSet(root, memo)) return;
   const stack: { e: Expression; done: boolean }[] = [{ e: root, done: false }];
   while (stack.length > 0) {
     const top = stack.pop()!;
@@ -894,7 +929,10 @@ function nestedSets(root: Expression, out: LocalOp[]): void {
     }
     stack.push({ e: top.e, done: true });
     const kids: Expression[] = [];
-    visitChildren(top.e, (k) => kids.push(k));
+    visitChildren(top.e, (k) => {
+      // `_holdsSet(root)` worked out every node below it.
+      if (memo === undefined || memo.get(k)!) kids.push(k);
+    });
     for (let i = kids.length - 1; i >= 0; i--) stack.push({ e: kids[i]!, done: false });
   }
 }
@@ -902,6 +940,11 @@ function nestedSets(root: Expression, out: LocalOp[]): void {
 /** The local operations of the trees parsed, in execution order (upstream LocalOperations). */
 class LocalOperations {
   readonly ops: LocalOp[] = [];
+  private readonly memo: WeakMap<Expression, boolean> | undefined;
+
+  constructor(memo?: WeakMap<Expression, boolean>) {
+    this.memo = memo;
+  }
 
   parse(e: Expression): void {
     if (e.kind === ExpressionKind.LocalGet) {
@@ -909,13 +952,13 @@ class LocalOperations {
       return;
     }
     if (e.kind === ExpressionKind.LocalTee) {
-      nestedSets(e.value, this.ops);
+      nestedSets(e.value, this.ops, this.memo);
       if (e.type !== 'unreachable') {
         this.ops.push({ index: requireIndex(e.var, 'constraint'), write: true, tee: true });
       }
       return;
     }
-    nestedSets(e, this.ops);
+    nestedSets(e, this.ops, this.memo);
   }
 
   /** A read of a local before a write of it: what was parsed may not be what runs. */
@@ -1111,7 +1154,7 @@ export function parseLocalConstraint(
   e: Expression,
   ctx: ConstraintContext,
 ): LocalConstraint | undefined {
-  const ops = new LocalOperations();
+  const ops = new LocalOperations(ctx.setsBelow);
   const r = parseInternal(e, ops, 'exact', ctx);
   if (r === undefined || ops.hasLocalInterference()) return undefined;
   return r.constraint;
@@ -1129,7 +1172,7 @@ export class ParsedAndedConstraints {
   /** Parse an expression. */
   static parse(root: Expression, ctx: ConstraintContext): ParsedAndedConstraints {
     const ret = new ParsedAndedConstraints();
-    const ops = new LocalOperations();
+    const ops = new LocalOperations(ctx.setsBelow);
     const work: Expression[] = [root];
     while (work.length > 0) {
       const e = work.pop()!;

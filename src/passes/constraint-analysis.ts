@@ -252,7 +252,8 @@ class FunctionAnalysis {
 
   constructor(fn: WasmFunction, ctx: ConstraintContext) {
     this.fn = fn;
-    this.ctx = ctx;
+    // Per function: the analysis changes no node (`applyDecisions` rewrites after it).
+    this.ctx = { ...ctx, setsBelow: new WeakMap() };
     this.relevantLocals = fn.locals.map((l) => isRelevantType(l.type));
   }
 

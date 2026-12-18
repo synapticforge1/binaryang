@@ -91,9 +91,9 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       `_isRelevant` one operand, not a count (simdshuffle 2,000: 450 ms / 756 MB → 66 ms / 12 MB).
       Gate 32/32 at 9c25d94d1. -O2 re-run (24 shapes): all finish. ✅ LocalCSE scans only on a
       write or call, not a trap (simdload 2,000: 163 → 45 ms). **-Oz (2026-12-18, 55 shapes):**
-      ✅ MergeSimilarFunctions keys in full only functions whose cheap hash another shares, as
-      upstream and our DFE (getdesc 2,000: 769 → 58 ms; 26 shapes). ✅ RUB
-      `_optimizeIf` effects once per node (ifelse 2,000: 1,733 → 65 ms). Next: CA bron.
+      ✅ MergeSimilarFunctions hashes first, as upstream and DFE (getdesc 2,000: 769 → 58 ms). ✅ RUB
+      `_optimizeIf` effects once per node (ifelse 2,000: 1,733 → 65 ms). ✅ CA
+      `nestedSets` skips write-free subtrees (bron 2,000: 253 → 50 ms). Next: small -Oz flags.
     - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
       measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
       a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted
