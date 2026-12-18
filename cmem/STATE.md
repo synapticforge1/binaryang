@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-17, win-x64: item 60 A1 at -O2 done (55 shapes); four passes fixed (MergeBlocks, SimplifyLocals, RemoveUnusedBrs, LocalCSE); gated 32/32 at 9c25d94d1; next the -O2 re-run, then -Oz
+Updated: 2026-12-18, win-x64: item 60 A1 -O2 fixes done and re-run (24 shapes all finish; LocalCSE trap scan fixed); next the -Oz sweep (55 shapes)
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);

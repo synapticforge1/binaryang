@@ -55,7 +55,6 @@ import { varIndex } from '../ir/ir.ts';
 import { structuralJson } from '../ir/structural-json.ts';
 import {
   type Effects,
-  hasSideEffects,
   mergeEffects,
   noEffects,
   shallowEffects,
@@ -203,7 +202,7 @@ function _cseFunction(fn: WasmFunction): void {
     }
     // What this node does, it does after its operands: what it writes, no
     // later occurrence of what reads it may reuse.
-    if (hasSideEffects(own)) {
+    if (_mayInvalidate(own)) {
       for (const [k, a] of available) if (writesWhatItReads(own, a.effects)) available.delete(k);
     }
   };
@@ -305,7 +304,7 @@ function _cseFunction(fn: WasmFunction): void {
     }
     // What this node does, it does after its operands: what it writes, no
     // later occurrence of what reads it may reuse.
-    if (hasSideEffects(own)) {
+    if (_mayInvalidate(own)) {
       for (const [k, a] of available) if (writesWhatItReads(own, a.effects)) available.delete(k);
     }
   };
@@ -360,6 +359,18 @@ function _cseFunction(fn: WasmFunction): void {
 function _writesOrMoves(e: Effects): boolean {
   return e.unknown || e.pop || e.calls || e.branches || e.localsWritten.size > 0 ||
     e.globalsWritten.size > 0 || e.writesMemory || e.writesTable || e.writesHeap;
+}
+
+/**
+ * Whether code with effects `e` can make `writesWhatItReads(e, a)` true for some available `a`:
+ * what that asks of the writer. An available entry never has `unknown` effects (`_writesOrMoves`
+ * keeps it out), so a node that only traps, branches or pops removes nothing. Asking
+ * `hasSideEffects` instead scanned every available entry at each load, a trap, which made a chain
+ * of n loads n² (open-work 60, A1).
+ */
+function _mayInvalidate(e: Effects): boolean {
+  return e.unknown || e.calls || e.localsWritten.size > 0 || e.globalsWritten.size > 0 ||
+    e.writesMemory || e.writesTable || e.writesHeap;
 }
 
 /**

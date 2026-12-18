@@ -92,7 +92,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       RemoveUnusedBrs' `_optimizeIf`: the cost check first, stopping at its limit (ifelse 2,000:
       1,745 → 73 ms). ✅ LocalCSE: keys interned,
       `_isRelevant` one operand, not a count (simdshuffle 2,000: 450 ms / 756 MB → 66 ms / 12 MB).
-      Gate 32 / 32 at 9c25d94d1. Next: an -O2 re-run of the shapes these touched, then -Oz.
+      Gate 32/32 at 9c25d94d1. -O2 re-run (24 shapes): all finish. ✅ LocalCSE scans only on a
+      write or call, not a trap (simdload 2,000: 163 → 45 ms). Next: -Oz.
     - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
       measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
       a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted
