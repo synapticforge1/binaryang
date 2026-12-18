@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-18, win-x64: item 60 A1 done at -O2 and -Oz (8 fixes, last 69754b8c2; 10 small -Oz flags linear); gate 32/32 at bf6bb0e8d; next B2
+Updated: 2026-12-18, win-x64: item 60 A1 done at -O2 and -Oz (8 fixes, last 69754b8c2; 10 small -Oz flags linear); gate 32/32 at bf6bb0e8d; pushed; paused by owner; next B2
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -8,7 +8,7 @@ Updated: 2026-12-18, win-x64: item 60 A1 done at -O2 and -Oz (8 fixes, last 6975
 - 4.1.2 on 2026-11-20, run 44782414500 green in every job, first attempt
 - 4.1.1 on 2026-11-19 (release.md § 4.1.1), run 44639032099 green on the owner's re-run; 4.1.0 the same day, run 44621909375 green in every job
 - Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
-- Working branch, the only one: `fix/defects-gaps` (GitHub has it to 2026-12-07; the rest local). Owner
+- Working branch, the only one: `fix/defects-gaps` (pushed 2026-12-18, all of it). Owner
   12-17: `opt/below-upstream` (item 31, steps 17–68) merged into it, so 4.3.0 ships it; item 60 here
 
 ## Now
@@ -41,7 +41,8 @@ Updated: 2026-12-18, win-x64: item 60 A1 done at -O2 and -Oz (8 fixes, last 6975
 
 ## Pushed
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes
-  to 12a91d4a0; 2026-12-07 (owner: "push") to ef95f8f0a, then to this record's commit. `main` unchanged, 72fcae3e0.
+  to 12a91d4a0; 2026-12-07 (owner: "push") to 3e69684a2; 2026-12-18 (owner: "push") to this record's
+  commit, a fast-forward (the 12-17 merge, item 60). `main` unchanged, 72fcae3e0.
 - 2026-11-27: 58 merged local branches deleted (working-rules § Git), none unmerged; `main` at
   ff1178746 (the 4.2.0 record, run 46089585871 green); `fixes-batch-before-trailers` deleted.
 - 2026-11-25: tag `v4.2.0` at 3d7046355 (read back); `release/4.2.0`, `accept-4.2.0` kept.
@@ -52,7 +53,6 @@ Updated: 2026-12-18, win-x64: item 60 A1 done at -O2 and -Oz (8 fixes, last 6975
 ## Waiting on owner
 - Note on issue #1 that the fixes shipped in 4.1.1 (closed already)
 - Delete the merged `opt/below-upstream` label (all in `fix/defects-gaps` since ca30f5015; check `--merged`)
-- Push `fix/defects-gaps`: GitHub has it to 2026-12-07; the merge and ~180 commits are local only
 
 ## Read next
 - design-decisions.md: Bun runs with memory64 on; engine limits; no skips
