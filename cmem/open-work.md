@@ -90,7 +90,9 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       outside sinks gathered on the walk, effects worked out on demand (call 2,000: 482 ms / 352 MB
       → 26 ms / 14 MB); checked against the old values over the tests and corpus. ✅
       RemoveUnusedBrs' `_optimizeIf`: the cost check first, stopping at its limit (ifelse 2,000:
-      1,745 → 73 ms). Next: LocalCSE (simdshuffle 756 MB); then the -Oz sweep.
+      1,745 → 73 ms). ✅ LocalCSE: keys interned,
+      `_isRelevant` one operand, not a count (simdshuffle 2,000: 450 ms / 756 MB → 66 ms / 12 MB).
+      Next: the gate run, an -O2 re-run of the shapes these touched, then the -Oz sweep.
     - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
       measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
       a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted

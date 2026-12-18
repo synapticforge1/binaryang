@@ -50,7 +50,7 @@ import { type Expression, ExpressionKind, makeLocalGet, makeLocalTee } from '../
 import type { Local, WasmFunction, WasmModule } from '../ir/module.ts';
 import { isValType, type ValType } from '../ir/types.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
-import { mapChildrenShallow, visitChildren, walkExpression } from '../ir/walk.ts';
+import { mapChildrenShallow, visitChildren } from '../ir/walk.ts';
 import { varIndex } from '../ir/ir.ts';
 import { structuralJson } from '../ir/structural-json.ts';
 import {
@@ -114,6 +114,17 @@ function _cseFunction(fn: WasmFunction): void {
   const added: string[] = [];
 
   const clear = () => available.clear();
+  // A key names a node's own fields and its operands' keys; each key is a number standing for its
+  // text, so a key holds its operands' numbers, not their texts. Two subtrees get one number
+  // exactly when they are the same, as their texts were; the texts nested whole made a chain of
+  // n operands n² long (2,000 nested shuffles: 756 MB; open-work 60, A1). Upstream hashes the
+  // same way (`HashedExpression`, a node's hash from its children's).
+  const numbers = new Map<string, string>();
+  const intern = (text: string): string => {
+    let n = numbers.get(text);
+    if (n === undefined) numbers.set(text, n = String(numbers.size));
+    return n;
+  };
 
   const visitSteps = function* (e: Expression): Generator<Expression, void, void> {
     switch (e.kind) {
@@ -170,7 +181,9 @@ function _cseFunction(fn: WasmFunction): void {
 
     const keyable = childKeys !== null && !CONTROL.has(e.kind) &&
       isValType(e.type) && !_writesOrMoves(all);
-    const key = keyable ? `${e.kind}${shallowKey(e)}(${(childKeys as string[]).join(',')})` : null;
+    const key = keyable
+      ? intern(`${e.kind}${shallowKey(e)}(${(childKeys as string[]).join(',')})`)
+      : null;
     keys.set(e, key);
 
     if (key !== null && _isRelevant(e)) {
@@ -270,7 +283,9 @@ function _cseFunction(fn: WasmFunction): void {
 
     const keyable = childKeys !== null && !CONTROL.has(e.kind) &&
       isValType(e.type) && !_writesOrMoves(all);
-    const key = keyable ? `${e.kind}${shallowKey(e)}(${(childKeys as string[]).join(',')})` : null;
+    const key = keyable
+      ? intern(`${e.kind}${shallowKey(e)}(${(childKeys as string[]).join(',')})`)
+      : null;
     keys.set(e, key);
 
     if (key !== null && _isRelevant(e)) {
@@ -365,9 +380,13 @@ function _writesOrMoves(e: Effects): boolean {
  */
 function _isRelevant(expr: Expression): boolean {
   if (expr.kind === ExpressionKind.LocalGet || expr.kind === ExpressionKind.Const) return false;
-  let size = 0;
-  walkExpression(expr, () => size++);
-  return size >= 2;
+  // Size 2 or more: the node and at least one operand. Counting the whole subtree at every node
+  // made a chain n deep n² (open-work 60, A1); one child is enough to know.
+  let operand = false;
+  visitChildren(expr, () => {
+    operand = true;
+  });
+  return operand;
 }
 
 /** Levels the recursive twin walks before the steps take over. */
