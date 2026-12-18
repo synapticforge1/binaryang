@@ -88,17 +88,18 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       stack at 2,000 on 12 shapes and copied `before` per level (×3–7 MB on 6): ✅ a loop, one
       shared list, output unchanged. ✅ SimplifyLocals' sink round: a set's height, flags and
       outside sinks gathered on the walk, effects worked out on demand (call 2,000: 482 ms / 352 MB
-      → 26 ms / 14 MB); checked against the old values over the tests and corpus. Next:
-      RemoveUnusedBrs (ifelse 1.8 s), LocalCSE (simdshuffle 756 MB); then the -Oz sweep.
+      → 26 ms / 14 MB); checked against the old values over the tests and corpus. ✅
+      RemoveUnusedBrs' `_optimizeIf`: the cost check first, stopping at its limit (ifelse 2,000:
+      1,745 → 73 ms). Next: LocalCSE (simdshuffle 756 MB); then the -Oz sweep.
     - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
       measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
       a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted
       input"); tests: a function at the gate is optimized, one level past it is left by the gated
-      passes, output below the gate unchanged (gate, size ratchet). (C2) candidates:
-      SimplifyLocals — each `local.set` takes `deepEffects` of its value and walks it again
-      (`simplify-locals.ts:280-288`), so the sets inlining makes of nested calls cost depth²
-      (1.4 s a run at 2,000; caching effects would make it depth² MEMORY instead; upstream
-      analyses each sinkable the same way); PrecomputePropagate (51 → 134 MB at 1,000 → 2,000).
+      passes, output below the gate unchanged (gate, size ratchet). (C2) candidates (A1 -O2,
+      after B3): RemoveUnusedBrs' jump threading on the brtable shape (2,000: ~1.2 s, ~240 MB):
+      each level rebuilds the inner block down to a `br_table` naming every level, so a local
+      fix still copies depth² nodes (upstream retargets in place; our IR is immutable).
+      SimplifyLocals and PrecomputePropagate are no longer candidates.
       (C3) `GATE_DEPTH` from A1: every pass that still runs stays within the 64 MB budget and well
       under 120 s — the OWNER chooses it, with the figures.
     - **D. Re-measure, then the limit.** (D1) Bun's memory reading (peak process memory counts

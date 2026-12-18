@@ -77,7 +77,13 @@ import { operandsInOrder } from '../ir/phantoms.ts';
 import { deepEffects, hasSideEffects, invalidates, mergeEffects } from '../ir/effects.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { expressionHeight, MAX_NESTING_DEPTH, nestingDepth } from '../ir/nesting.ts';
-import { branchTargets, mapChildrenShallow, mapExpression, walkExpression } from '../ir/walk.ts';
+import {
+  branchTargets,
+  mapChildrenShallow,
+  mapExpression,
+  visitChildren,
+  walkExpression,
+} from '../ir/walk.ts';
 import { unique } from '../ir/made-up-names.ts';
 import { deepKey } from './code-folding.ts';
 
@@ -878,7 +884,9 @@ const _sole = (
 function _optimizeIf(expr: IfExpr, shrink: number): Expression {
   // What may now run whether or not it did before: no effect at all, and not too costly
   // ({@link _tooCostly}).
-  const free = (e: Expression) => !hasSideEffects(deepEffects(e)) && !_tooCostly(e, shrink);
+  // The cost first: it stops at the limit, where the effects walk the whole value (an `if` nested
+  // in an arm, n deep, was n² at -O2: open-work 60, A1).
+  const free = (e: Expression) => !_tooCostly(e, shrink) && !hasSideEffects(deepEffects(e));
   const t = _sole(expr.ifTrue);
   if (
     expr.ifFalse === null && expr.type === None && t?.kind === ExpressionKind.Break &&
@@ -961,11 +969,19 @@ function _optimizeIf(expr: IfExpr, shrink: number): Expression {
 function _tooCostly(e: Expression, shrink: number): boolean {
   if (shrink >= 2) return false;
   const limit = shrink === 1 ? 7 : 4;
+  // A sum, so the order does not matter; and once past the limit the rest cannot bring it back
+  // (no node costs less than 0): it stops there, not at the end of a value n deep.
   let cost = 0;
-  walkExpression(e, (n) => {
+  const work: Expression[] = [e];
+  while (work.length > 0) {
+    const n = work.pop()!;
     cost += _shallowCost(n);
-  });
-  return cost > limit;
+    if (cost > limit) return true;
+    visitChildren(n, (c) => {
+      work.push(c);
+    });
+  }
+  return false;
 }
 
 const _COSTLY = 100;
