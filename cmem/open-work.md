@@ -93,7 +93,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       write or call, not a trap (simdload 2,000: 163 → 45 ms). **-Oz (2026-12-18, 55 shapes):**
       ✅ MergeSimilarFunctions hashes first, as upstream and DFE (getdesc 2,000: 769 → 58 ms). ✅ RUB
       `_optimizeIf` effects once per node (ifelse 2,000: 1,733 → 65 ms). ✅ CA
-      `nestedSets` skips write-free subtrees (bron 2,000: 253 → 50 ms). Next: small -Oz flags.
+      `nestedSets` skips write-free subtrees (bron 2,000: 253 → 50 ms). The 10 small flags: linear alone.
     - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
       measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
       a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted
