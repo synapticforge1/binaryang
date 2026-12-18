@@ -73,14 +73,11 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     `cmem/local/nesting-runs/` (private). In order:
     - **A. Evidence.** (A1) `passes.ts` over every `-O` level (1, 2, 3, s, z) × the 55 shapes ×
       500 / 1,000 / 2,000 levels on Node 24, Bun for comparison: the list of passes whose memory
-      or time grows ~4× per doubling. Known so far: RemoveUnusedBrs (fixed, B1), SimplifyLocals
-      (time, nested calls), PrecomputePropagate (memory, nested calls), LocalCSE (time, SIMD;
-      small). (A2) `size-memory.ts` on real modules (`benches/browser-opt/modules`, the corpus):
-      memory by input size for the README (below).
-    - **B. Option 1 where optimal.** (B1) ✅ 1271c3df7 (not pushed): RemoveUnusedBrs' label set is a
-      shared chain (was copied per level): 4,000 nested `if` 482 → 35 MB, 2,000 89 → 9 MB; in the
-      test clone fmt, lint, types, twins and the pass tests hold (873; the one failure is memory64
-      off in a bare `bun test`, testing.md); the full gate 32 / 32 on win-x64 (2026-12-07). Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
+      or time grows ~4× per doubling; results and fixes in B3. (A2) `size-memory.ts` on real
+      modules (`benches/browser-opt/modules`, the corpus): memory by input size for the README.
+    - **B. Option 1 where optimal.** (B1) ✅ 1271c3df7: RemoveUnusedBrs' label set is a shared
+      chain (was copied per level): 4,000 nested `if` 482 → 35 MB, 2,000 89 → 9 MB; gate 32 / 32
+      on win-x64 (2026-12-07). Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
       4,000). (B2) the three recursive paths the shapes found: constant expressions in
       `wasm-objdump` (1,264, Node 22) and the validator (2,272), `i64.add128` in the optimizer
       (3,200) — make them iterative (stages 1–4's method). (B3) each pass from A1 whose fix is
@@ -93,7 +90,10 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       1,745 → 73 ms). ✅ LocalCSE: keys interned,
       `_isRelevant` one operand, not a count (simdshuffle 2,000: 450 ms / 756 MB → 66 ms / 12 MB).
       Gate 32/32 at 9c25d94d1. -O2 re-run (24 shapes): all finish. ✅ LocalCSE scans only on a
-      write or call, not a trap (simdload 2,000: 163 → 45 ms). Next: -Oz.
+      write or call, not a trap (simdload 2,000: 163 → 45 ms). **-Oz (2026-12-18, 55 shapes):**
+      ✅ MergeSimilarFunctions keys in full only functions whose cheap hash another shares, as
+      upstream and our DFE (getdesc 2,000: 769 → 58 ms; 26 shapes). Next: RemoveUnusedBrs ifelse
+      (`deepEffects` per arm, no cost limit at -Oz), ConstraintAnalysis bron (`nestedSets`).
     - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
       measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
       a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted

@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-18, win-x64: item 60 A1 -O2 done: re-run all finish, LocalCSE trap scan fixed at da8454090 (not gated since 9c25d94d1); the -Oz sweep (55 shapes) running
+Updated: 2026-12-18, win-x64: item 60 A1: -O2 done (LocalCSE trap scan da8454090); -Oz swept, MergeSimilarFunctions fixed; RemoveUnusedBrs ifelse, ConstraintAnalysis bron next
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);

@@ -84,20 +84,39 @@ function _constsOf(body: Expression): ConstExpr[] {
   return out;
 }
 
+const _kindCode = new Map<string, number>();
+
 /**
- * A function's shape with constant VALUES left out (their types kept): equal keys for functions
- * this pass may merge, `null` for one it must not touch.
+ * Upstream's hash before its equality test (`MergeSimilarFunctions.cpp`, `FunctionHasher` with
+ * constant values left out): what two functions must share to have one shape, cheaply — the
+ * signature, the locals' types, the body's node kinds in order; `null` for one this pass must not
+ * touch. Only a function whose hash another shares is keyed in full ({@link _shapeKey}): keying
+ * every function made one function n deep n² (`deepKey`'s nested strings; open-work 60, A1 -Oz).
  */
-function _shapeKey(fn: WasmFunction): string | null {
+function _hash(fn: WasmFunction): string | null {
   if (fn.sig.results.length > 1) return null;
   let byName = false;
+  let h = 0;
+  let n = 0;
   walkExpression(fn.body, (e) => {
     if (
       (e.kind === ExpressionKind.LocalGet || e.kind === ExpressionKind.LocalSet ||
         e.kind === ExpressionKind.LocalTee) && e.var.kind !== 'index'
     ) byName = true;
+    let code = _kindCode.get(e.kind);
+    if (code === undefined) _kindCode.set(e.kind, code = _kindCode.size + 1);
+    h = (Math.imul(h, 31) + code) | 0;
+    n++;
   });
   if (byName) return null;
+  return `${_json(fn.sig)}|${_json(fn.locals.map((l) => l.type))}|${n}:${h}`;
+}
+
+/**
+ * A function's shape with constant VALUES left out (their types kept): equal keys for functions
+ * this pass may merge. Only for a function {@link _hash} did not refuse.
+ */
+function _shapeKey(fn: WasmFunction): string {
   // A constant's VALUE left out; its node's own `type` still tells `i32.const` from
   // `i64.const`, so one parameter never has to take two types.
   const blanked = mapExpression(
@@ -118,12 +137,16 @@ interface Param {
 }
 
 function _merge(module: WasmModule): void {
+  const hashes = module.functions.map(_hash);
+  const sharing = new Map<string, number>();
+  for (const h of hashes) if (h !== null) sharing.set(h, (sharing.get(h) ?? 0) + 1);
   const classes = new Map<string, WasmFunction[]>();
-  for (const fn of module.functions) {
+  module.functions.forEach((fn, i) => {
+    const h = hashes[i]!;
+    if (h === null || sharing.get(h)! < 2) return;
     const key = _shapeKey(fn);
-    if (key === null) continue;
     classes.set(key, [...(classes.get(key) ?? []), fn]);
-  }
+  });
   const names = new Set<string>(module.functions.map((f) => f.name));
   const intern = makeTypeInterner(module);
   const ordered = [...classes.values()].filter((c) => c.length >= 2)
