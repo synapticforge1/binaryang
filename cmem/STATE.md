@@ -29,15 +29,15 @@ Updated: 2026-12-18, win-x64: item 60 A1: -O2 done (LocalCSE trap scan da8454090
   --self-check); pending: four
 
 ## Next
-1. C67 (answered 2026-12-04): merge and release this branch (owner agreed 2026-12-04: a minor,
-   4.3.0, after the nesting work in 2; not yet said "merge to main" / "release"), then the section spec, then a
-   letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
+1. C67: merge and release this branch as 4.3.0 after the nesting work (owner 12-04; not yet "merge to main" / "release"),
+   then the section spec, then a letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
 2. Item 31 FIRST (owner, 2026-12-07): steps 17–46, -Oz 3 rounds, -O4, wasm-opt CLI as upstream; corpus 796,759, six -Oz 136,304;
    gaps vs 134 closed: inlining (488 → 20), DFE, RUME, directize; 37 MergeBlocks (owner: "yes",
    prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable, 45 equivalent locals, 46 LocalCSE keys + tee fact; 47–51 the "Not built" ports
 3. Nesting, open-work 60: RESUMED (owner 12-17): next after step 68, before 4.3.0. The gated optimizer
-   (option 1 where optimal, option 2 a depth gate), then re-measure and the limit; A1 -O2 done (MergeBlocks, SimplifyLocals, RemoveUnusedBrs, LocalCSE ×2); -Oz next, then B2, C, D
+   (option 1 where optimal, option 2 a depth gate), then re-measure and the limit; A1 -O2 done (5 fixes); -Oz: MergeSimilarFunctions c8c787cb4, 2 to go; then B2, C, D
 4. Item 63 (owner 12-16): group 1 done (opt's copy kept at the 12-17 merge; DAE guard 290bc83ba); 2–3 next release. Letters: H37, reflog; C59, H12, H19 wait; "Tested on" before 4.3.0
+5. After 4.3.0 is officially published (owner 12-18): npm only; remove every Deno tie (design-decisions.md § npm only)
 
 ## Pushed
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes

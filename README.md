@@ -15,15 +15,22 @@ source tree that runs on Deno, Node, Bun and modern browsers.
 > Supersedes `@jrmarcum/binaryen-ts` and `@jrmarcum/wabt-ts`. If you are migrating from either, see
 > [Migrating](#migrating) — it is a package rename plus two subpaths.
 
+> **Moving to npm only.** 4.3.0 is the last version published to JSR (`@jrmarcum/binaryang`) and
+> the last one tested on Deno. Later versions are published to npm only, as
+> `@synapticforge1/binaryang`, and tested on Node, Bun and browsers. Versions already on JSR stay
+> available but get no further fixes. To switch, change the package name in your imports: the
+> code, the versions and the subpaths are the same on both registries.
+
 ## Install
 
-The same package is published to two registries, under two names. The code, the version and the
-subpaths are identical; only the package name in an import differs.
+Through 4.3.0 the same package is published to two registries, under two names; after 4.3.0, to
+npm only. The code, the version and the subpaths are identical; only the package name in an import
+differs.
 
 | registry                                                                    | package name                | best for                                 |
 | --------------------------------------------------------------------------- | --------------------------- | ---------------------------------------- |
 | [npm](https://www.npmjs.com/package/@synapticforge1/binaryang) (from 1.13.1) | `@synapticforge1/binaryang` | Node, Bun, pnpm, yarn: no `.npmrc`, `npx` |
-| [JSR](https://jsr.io/@jrmarcum/binaryang) (the source)                      | `@jrmarcum/binaryang`       | Deno; any runtime through `jsr add`      |
+| [JSR](https://jsr.io/@jrmarcum/binaryang) (to 4.3.0, the last there)        | `@jrmarcum/binaryang`       | Deno; any runtime through `jsr add`      |
 
 **From npm:**
 

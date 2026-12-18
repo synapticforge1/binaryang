@@ -4,6 +4,21 @@ Summary: decisions and their reasons that are not a standing rule (rules are in
 [working-rules.md](working-rules.md)). Created 2026-11-18 from the history `INDEX.md` held (memory
 guide, letter H38, step 2). Last verified 2026-11-18.
 
+## npm only after 4.3.0; no Deno (owner, 2026-12-18)
+
+- 4.3.0 is the last JSR publish. After it is officially published, every Deno tie goes: the JSR
+  publish, Deno runtime and compatibility runs, every Deno component. npm is the one publish
+  location; compatibility runs leave Deno out. The README and CHANGELOG say so from 4.3.0.
+- The removal, after 4.3.0: `scripts/deno.ts`, the `deno` devDependency, `deno_pin.test.ts`;
+  jsr.json, publish.yml's `jsr` job, `publish:dry`, the pinned Deno install, the JSR badges and
+  install text; Deno in the gate's smoke, cli-smoke, the CLI tests and the nesting probes;
+  src/ comments and JSDoc naming Deno.
+- Owner's answers: (1) the API surface from the TypeScript compiler (Bun has no `doc`), not
+  `deno doc` (surface:check, `ir_subpath.test.ts`): re-baseline in its own commit; (2) Deno's
+  profile leaves `./definitions`, a marked CHANGELOG change; (3) `host.ts` stops reading
+  `process.versions.deno`; (4) history keeps Deno (CHANGELOG, archive); records written from
+  then on do not, and the jsr-deno-exit-guide files are retired.
+
 ## M1 — the memory's structure (2026-09-14)
 
 - Decision 6: `cmem/` merges BY TOPIC, not by concatenation.

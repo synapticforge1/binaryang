@@ -4,6 +4,10 @@
 
 Entries marked **Output change** alter emitted bytes, printed text or the optimizer's pass order.
 
+- **4.3.0 is the last version published to JSR and the last tested on Deno.** Later versions are
+  published to npm only, as `@synapticforge1/binaryang`, and tested on Node, Bun and browsers
+  (README, "Moving to npm only").
+
 - **Output change. From `-O2`, and at `-Os` / `-Oz`, a `block` no branch names is written without
   its `block` and `end`, as upstream's writer does (StackIR `removeUnneededBlocks`); added:
   `Module.optimizeStackBlocks` and the writer option `stackBlocks`.** `Module.optimizeStack` (-O3,

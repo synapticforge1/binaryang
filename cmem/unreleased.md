@@ -5,6 +5,8 @@
 `git log --oneline v4.2.0..main -- src/ main.ts jsr.json README.md`.)
 
 **Unreleased (branch `fix/defects-gaps`, 2026-11-30; CHANGELOG § Unreleased):**
+- **Notice (owner, 2026-12-18):** 4.3.0 is the last JSR publish and the last tested on Deno; npm
+  only after it (README "Moving to npm only"; design-decisions.md).
 - **Fixed, wrong output:** `passes/cfg.ts` gave a `br_on_*` no edge to its target, so -O2/-O3
   could rewrite a local read on the branch path (any GC module; `cfg_br_on.test.ts`).
 - **Open-work 52's last part:** LowerBlockParams lowers a `br_on_*` / `try_table` catch to a
