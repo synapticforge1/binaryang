@@ -74,7 +74,15 @@ import { type BlockResult, requireIndex, type ValueType, varIndex, varName } fro
 import { None, Unreachable, ValType } from '../ir/types.ts';
 import { slots } from '../ir/derive-types.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
-import { deepEffects, hasSideEffects, invalidates, mergeEffects } from '../ir/effects.ts';
+import {
+  deepEffects,
+  type Effects,
+  hasSideEffects,
+  invalidates,
+  mergeEffects,
+  noEffects,
+  shallowEffects,
+} from '../ir/effects.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { expressionHeight, MAX_NESTING_DEPTH, nestingDepth } from '../ir/nesting.ts';
 import {
@@ -108,6 +116,7 @@ export class RemoveUnusedBrsPass implements Pass {
       // within: the runner checks it first). Below the limit, nothing changes.
       for (const merge of [true, false]) {
         const labels = _labelsOf(fn.body);
+        _effectsMemo = new WeakMap();
         // Locals the `br_table` expansion adds; kept only with the attempt that is kept.
         let added = 0;
         const newLocal = () => fn.locals.length + added++;
@@ -165,6 +174,39 @@ function _removeUnusedBrsNode(
  */
 let _again = false;
 const _MAX_CYCLES = 8;
+
+/**
+ * Each node's effects, its subtree's included, as {@link _optimizeIf} asked them, for one function's
+ * run: an `if` nested in an arm n deep was walked whole at every level, n², where at -Oz no cost
+ * limit stops the walk (open-work 60, A1 -Oz: 4,000 levels 6.6 s). A node's are its own and its
+ * operands' remembered ones. Sound because this pass never changes a node in place: a rewrite is a
+ * new node. Never mutated: a caller that merges merges into a copy.
+ */
+let _effectsMemo = new WeakMap<Expression, Effects>();
+
+/** What `deepEffects` gives, but each node worked out once per function ({@link _effectsMemo}). */
+function _effectsOf(root: Expression): Effects {
+  const known = _effectsMemo.get(root);
+  if (known !== undefined) return known;
+  const stack: { e: Expression; done: boolean }[] = [{ e: root, done: false }];
+  while (stack.length > 0) {
+    const top = stack.pop()!;
+    if (top.done) {
+      const own = shallowEffects(top.e);
+      visitChildren(top.e, (c) => {
+        mergeEffects(own, _effectsMemo.get(c)!);
+      });
+      _effectsMemo.set(top.e, own);
+      continue;
+    }
+    if (_effectsMemo.has(top.e)) continue;
+    stack.push({ e: top.e, done: true });
+    visitChildren(top.e, (c) => {
+      if (!_effectsMemo.has(c)) stack.push({ e: c, done: false });
+    });
+  }
+  return _effectsMemo.get(root)!;
+}
 
 /**
  * A `br_table`'s entries that go to its default at either end are not needed (open-work 31,
@@ -886,7 +928,7 @@ function _optimizeIf(expr: IfExpr, shrink: number): Expression {
   // ({@link _tooCostly}).
   // The cost first: it stops at the limit, where the effects walk the whole value (an `if` nested
   // in an arm, n deep, was n² at -O2: open-work 60, A1).
-  const free = (e: Expression) => !_tooCostly(e, shrink) && !hasSideEffects(deepEffects(e));
+  const free = (e: Expression) => !_tooCostly(e, shrink) && !hasSideEffects(_effectsOf(e));
   const t = _sole(expr.ifTrue);
   if (
     expr.ifFalse === null && expr.type === None && t?.kind === ExpressionKind.Break &&
@@ -920,8 +962,8 @@ function _optimizeIf(expr: IfExpr, shrink: number): Expression {
     // The value is now pushed BEFORE the condition: one it leaves for a later statement, or takes
     // from an earlier one, would find it in the way ({@link _sealed}).
     if (!_sealed(expr.condition)) return expr;
-    const value = deepEffects(t.values[0]!);
-    const cond = { ...deepEffects(expr.condition), pop: false };
+    const value = _effectsOf(t.values[0]!);
+    const cond = { ..._effectsOf(expr.condition), pop: false };
     if (!hasSideEffects(value) && !invalidates(value, cond)) {
       return makeDrop(makeBreak(labelName(t.target), expr.condition, t.values));
     }
@@ -951,8 +993,8 @@ function _optimizeIf(expr: IfExpr, shrink: number): Expression {
     // its first arm (open-work 31 step 22). Its `pop`s, which {@link invalidates} would take as
     // clashing with anything, are then the condition's own.
     if (!_sealed(expr.condition)) return expr;
-    const arms = mergeEffects(deepEffects(a), deepEffects(b));
-    const cond = { ...deepEffects(expr.condition), pop: false };
+    const arms = mergeEffects(mergeEffects(noEffects(), _effectsOf(a)), _effectsOf(b));
+    const cond = { ..._effectsOf(expr.condition), pop: false };
     if (!invalidates(arms, cond)) {
       return makeSelect(a, b, expr.condition);
     }
