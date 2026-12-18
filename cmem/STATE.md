@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-18, win-x64: item 60 A1: -O2 done (LocalCSE trap scan da8454090); -Oz swept, MergeSimilarFunctions, RemoveUnusedBrs, ConstraintAnalysis fixed; small flags next
+Updated: 2026-12-18, win-x64: item 60 A1 done at -O2 and -Oz (8 fixes, last 69754b8c2; 10 small -Oz flags linear); gate 32/32 at bf6bb0e8d; next B2
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -35,7 +35,7 @@ Updated: 2026-12-18, win-x64: item 60 A1: -O2 done (LocalCSE trap scan da8454090
    gaps vs 134 closed: inlining (488 → 20), DFE, RUME, directize; 37 MergeBlocks (owner: "yes",
    prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable, 45 equivalent locals, 46 LocalCSE keys + tee fact; 47–51 the "Not built" ports
 3. Nesting, open-work 60: RESUMED (owner 12-17): next after step 68, before 4.3.0. The gated optimizer
-   (option 1 where optimal, option 2 a depth gate), then re-measure and the limit; A1 -O2 done (5 fixes); -Oz: 3 fixed (MSF, RUB, CA); then B2, C, D
+   (option 1 where optimal, option 2 a depth gate), then re-measure and the limit; A1 -O2 done (5 fixes); -Oz: 3 fixed (MSF, RUB, CA); gated 32/32; next B2, C, D
 4. Item 63 (owner 12-16): group 1 done (opt's copy kept at the 12-17 merge; DAE guard 290bc83ba); 2–3 next release. Letters: H37, reflog; C59, H12, H19 wait; "Tested on" before 4.3.0
 5. After 4.3.0 is officially published (owner 12-18): npm only; remove every Deno tie (design-decisions.md § npm only)
 
