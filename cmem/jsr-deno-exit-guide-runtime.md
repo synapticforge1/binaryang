@@ -63,7 +63,7 @@ How to adopt it, and the trap:
   `bun --check` reaches the checker, but `bun --check -p x` reads `-p` as Bun's "print". Inside
   the `check` script itself `bun check` IS the checker (Bun's docs say so; measured: no
   recursion). On a Bun without the checker (before 1.4.3) such a script calls itself forever, so
-  pin Bun ≥ 1.4.3 everywhere it runs (binaryang's CI and publish pin `1.4.4` since 2026-11-09:
+  pin Bun ≥ 1.4.3 everywhere it runs (binaryang's CI and publish pin `1.5.0` since 2026-12-22:
   the latest installed Bun, workspace letter H31).
 - One `-p` per project: binaryang's script is
   `bun check -p tsconfig.json && bun check -p scripts/binaryen-ts/tsconfig.json && …` (or `-b`

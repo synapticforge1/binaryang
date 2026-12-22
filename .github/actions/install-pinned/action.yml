@@ -6,9 +6,9 @@
 # or push a tag (`contents: write`). Here a different file fails the job before it runs.
 #
 # Each digest was read from the vendor's own published checksums AND measured on the downloaded
-# file, the two equal (2026-11-13):
-#   Bun 1.4.4      bun-linux-x64.zip, SHASUMS256.txt of release bun-v1.4.4; and `bun-npm`, npm's
-#                  @oven/bun-linux-x64@1.4.4 tarball, its registry sha512 equal to the measured
+# file, the two equal (2026-11-13; Bun 2026-12-22):
+#   Bun 1.5.0      bun-linux-x64.zip, SHASUMS256.txt of release bun-v1.5.0; and `bun-npm`, npm's
+#                  @oven/bun-linux-x64@1.5.0 tarball, its registry sha512 equal to the measured
 #   Deno 2.9.6     deno-x86_64-unknown-linux-gnu.zip, its .sha256sum
 #   Node 24.22.3   node-v24.22.3-linux-x64.tar.xz, SHASUMS256.txt (LTS "Krypton", 2026-11-10;
 #                  bundles npm 11.19.1, which trusted publishing accepts — it needs 11.5.1 or later)
@@ -39,8 +39,8 @@ runs:
         for tool in $TOOLS; do
           case "$tool" in
             bun)
-              fetch https://github.com/oven-sh/bun/releases/download/bun-v1.4.4/bun-linux-x64.zip \
-                bf8ccbfb2b0b80159e0f9a6d15c55317add8077534dbc6130a3edb52fccb395c bun.zip
+              fetch https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64.zip \
+                a88270d43012c3dd0bf41f1977af753851c383b179c889ae1dba822c43533b8e bun.zip
               unzip -q "$dir/bun.zip" -d "$dir/bun"
               echo "$dir/bun/bun-linux-x64" >> "$GITHUB_PATH"
               ;;
@@ -53,11 +53,11 @@ runs:
             bun-npm)
               # The same Bun from npm's own package of it, for an image with no `unzip` (the
               # Playwright container): `npm pack` fetches the tarball and runs nothing; it holds
-              # `package/bin/bun` and no install script (listed 2026-11-13).
-              (cd "$dir" && npm pack @oven/bun-linux-x64@1.4.4 --silent > /dev/null)
-              echo "93ca5a2abe45f3bcac6dd55baff8bb06c4ac824b70f89650b54e5c8b80dbef18  $dir/oven-bun-linux-x64-1.4.4.tgz" |
+              # `package/bin/bun` and no install script (listed 2026-12-22).
+              (cd "$dir" && npm pack @oven/bun-linux-x64@1.5.0 --silent > /dev/null)
+              echo "ad27ca7de655a39872dbc6827bb41cd1bdc321eeeacb6d84861d28908784f7b6  $dir/oven-bun-linux-x64-1.5.0.tgz" |
                 sha256sum -c --strict -
-              tar -xzf "$dir/oven-bun-linux-x64-1.4.4.tgz" -C "$dir"
+              tar -xzf "$dir/oven-bun-linux-x64-1.5.0.tgz" -C "$dir"
               echo "$dir/package/bin" >> "$GITHUB_PATH"
               ;;
             node)

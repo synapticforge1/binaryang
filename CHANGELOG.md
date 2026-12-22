@@ -7,6 +7,8 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **4.3.0 is the last version published to JSR and the last tested on Deno.** Later versions are
   published to npm only, as `@synapticforge1/binaryang`, and tested on Node, Bun and browsers
   (README, "Moving to npm only").
+- **Bun 1.5.0 is the minimum Bun** (it was 1.4.4). Nothing known fails on 1.4.4 or 1.4.5; the floor
+  is the latest Bun release the project tests on (README, "Runtime support").
 
 - **Output change. From `-O2`, and at `-Os` / `-Oz`, a `block` no branch names is written without
   its `block` and `end`, as upstream's writer does (StackIR `removeUnneededBlocks`); added:

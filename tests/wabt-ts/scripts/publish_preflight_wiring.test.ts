@@ -862,9 +862,9 @@ describe('the release workflows, off Deno except for the publish itself', () => 
     const denoPins = [...PUBLISH_YML.matchAll(/deno-version: (\S+)/g)].map((m) => m[1]);
     expect(denoPins).toEqual([]);
     const bunPins = [...PUBLISH_YML.matchAll(/bun-version: (\S+)/g)].map((m) => m[1]);
-    expect(bunPins).toEqual(["'1.4.4'"]);
+    expect(bunPins).toEqual(["'1.5.0'"]);
     expect(INSTALLER).toContain(`/download/v${deno}/deno-x86_64-unknown-linux-gnu.zip`);
-    expect(INSTALLER).toContain('/download/bun-v1.4.4/bun-linux-x64.zip');
+    expect(INSTALLER).toContain('/download/bun-v1.5.0/bun-linux-x64.zip');
     // Node: the referee's major, as every setup-node in the workflows.
     const nodeMajors = [...PUBLISH_YML.matchAll(/node-version: '(\d+)'/g)].map((m) => m[1]);
     expect(new Set(nodeMajors)).toEqual(new Set(['24']));

@@ -9,7 +9,7 @@
  *
  * ## CLI
  *
- * Runs on Deno, Node 22.18+, and Bun 1.4.4+:
+ * Runs on Deno, Node 22.18+, and Bun 1.5.0+:
  *
  * ```sh
  * # Deno — no install, straight from JSR
