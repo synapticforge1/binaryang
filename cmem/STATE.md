@@ -52,7 +52,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
   so CI tags). A history purge needs both switched off for it.
 
 ## Waiting on owner
-- Note on issue #1 that the fixes shipped in 4.1.1: text ready, to be posted (owner asked 2026-12-22)
+- Nothing open. (Issue #1: posted and closed, owner 2026-12-22; release.md § 4.1.1)
 
 ## Read next
 - design-decisions.md: Bun runs with memory64 on; engine limits; no skips
