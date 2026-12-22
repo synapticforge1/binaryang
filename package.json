@@ -41,7 +41,7 @@
     "hostile": "bun scripts/v8.ts scripts/check-hostile.ts",
     "browser": "bun scripts/check-browser.ts",
     "lts": "bun scripts/check-lts.ts",
-    "lint": "bun lint --max-warnings 0 src tests scripts main.ts examples && bun scripts/check-lint-canary.ts",
+    "lint": "bun scripts/check-lint-canary.ts && bun lint --max-warnings 0 src tests scripts main.ts examples",
     "fmt": "dprint fmt",
     "fmt:check": "dprint check && bun scripts/check-fmt-canary.ts",
     "publish:dry": "bun scripts/deno.ts publish --dry-run --allow-dirty",

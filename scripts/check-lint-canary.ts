@@ -3,7 +3,10 @@
 
 /**
  * The lint is not vacuous: `bun lint`, through THIS project's bunfig.toml, must report every rule
- * below on the line built to break it. Run after every lint (`bun run lint`).
+ * below on the line built to break it. Run before every lint (`bun run lint`).
+ *
+ * BEFORE it, because it also refuses a Bun without `bun lint` (below 1.5.0): there, `bun lint` in
+ * the script named `lint` is that script again, without end (loader-js's answer to letter C73).
  *
  * 🔧 Why (2026-10-13): a config migration once turned every rule OFF, and the lint step then passed
  * on anything. A green lint cannot tell "clean" from "checking nothing". This canary can. It runs
@@ -32,10 +35,33 @@ export const CANARIES: readonly [rule: string, code: string][] = [
   ['require-await', 'export async function w(): Promise<number> { return 1; }'], // bunfig.toml
   ['no-var', 'export function v(): number { var x = 1; return x; }'], // default
   ['prefer-const', 'export function c(): number { let y = 2; return y; }'], // default
+  ['no-shadow-restricted-names', 'export const s = (undefined: number): number => undefined;'], // default
   ['no-restricted-globals', 'export const n = (x: number): boolean => isNaN(x);'], // bunfig.toml
 ];
 
+/** The first Bun with `bun lint`. Fixed: not the project's floor, which moves with each release. */
+const FIRST_WITH_LINT = '1.5.0';
+
+/** Why the Bun named `version` cannot lint, or `undefined` if it can. */
+export function cannotLint(version: string | undefined): string | undefined {
+  if (version === undefined) return 'the lint runs on Bun: bun run lint';
+  const [a, b] = [version, FIRST_WITH_LINT].map((v) => v.split('.').map((n) => parseInt(n, 10)));
+  for (let i = 0; i < 3; i++) {
+    if (a![i] !== b![i]) {
+      return a![i]! > b![i]!
+        ? undefined
+        : `the lint needs Bun ${FIRST_WITH_LINT} or later, the first with \`bun lint\`: this is ${version}`;
+    }
+  }
+  return undefined;
+}
+
 if (import.meta.main) {
+  const refusal = cannotLint(process.versions['bun']);
+  if (refusal !== undefined) {
+    console.log(refusal);
+    process.exit(1);
+  }
   const file = 'src/__lint_canary__.ts';
   let out: string;
   try {

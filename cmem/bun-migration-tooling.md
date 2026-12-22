@@ -9,7 +9,9 @@ Owner: "evaluate the new version of bun which is 1.5.0 for new features that cou
 eliminate the need for Biome". Bun 1.5.0 ships `bun lint`: 1,048 rules with ESLint's names,
 configured in `bunfig.toml` § `[lint]`. One dev dependency fewer (74 MB installed).
 
-- **The script:** `bun lint --max-warnings 0 src tests scripts main.ts examples`, then the canary.
+- **The script:** the canary, then `bun lint --max-warnings 0 src tests scripts main.ts examples`.
+  The canary first (12-22, loader-js's answer to C73): below Bun 1.5.0, `bun lint` in the script
+  `lint` is that script again, without end (seen on 1.4.5); the canary refuses such a Bun.
   Scope = Biome's: both lint the same 776 TypeScript files. 0.2 s (Biome 0.7 s).
 - ⚠️ **Warnings alone exit 0**: `--max-warnings 0` is what makes them fail.
 - ⚠️ **A `lint` script shadows `bun lint`** on the command line; `bun lint --no-script` is the linter.
@@ -18,8 +20,10 @@ configured in `bunfig.toml` § `[lint]`. One dev dependency fewer (74 MB install
 - **Rules compared by running, not by name:** 208 Biome rules were on; the 129 whose own examples
   could be run were given to `bun lint`: 50 caught by its defaults, 48 more once enabled in
   `bunfig.toml`; most of the other 31 are caught in part or under another name.
-- **Lost:** `noShadowRestrictedNames` (it once caught a helper named `unescape`; `no-shadow` with
-  globals reports 3,717 names here, not usable), `noUselessContinue`, `noThisInStatic`,
+- **Part lost:** `noShadowRestrictedNames`: Bun's `no-shadow-restricted-names`, on by default, has
+  `undefined`, `NaN` and the like (S3D's answer; we had called it lost), not `unescape`, which Biome's
+  once caught; `no-redeclare` with globals gives 56 false findings here, `no-shadow` 3,717.
+- **Lost:** `noUselessContinue`, `noThisInStatic`,
   `noUselessStringRaw`, `noDynamicNamespaceImportAccess`, `noRedundantUseStrict`,
   `noStringCaseMismatch`; and the lint of our 15 JSON files (Bun's JSON rules need an ESLint config).
 - **30 findings Biome did not have, 28 fixed in the code, 2 by an option, none suppressed:** 12
@@ -28,7 +32,7 @@ configured in `bunfig.toml` § `[lint]`. One dev dependency fewer (74 MB install
   (`ir/walk.ts` twice, `code-pushing.ts`; output unchanged); 1 import only a doc comment used.
   Options: `allowNamedExports` (`inlining.ts`'s `export { … }`), `allowedNames = ["r"]`
   (`remove-unused-brs.ts` walks a linked chain from `this`).
-- **The canary** has seven rules: four Bun has on by default, three only `bunfig.toml` turns on, so
+- **The canary** has eight rules: five Bun has on by default, three only `bunfig.toml` turns on, so
   it fails when the file is not read. Shown: `no-var` off fails it naming that rule; no
   `bunfig.toml` fails it naming `eqeqeq`, `require-await`, `no-restricted-globals`.
 - The wiring test reads the `lint` script: `scripts` in its paths, `--max-warnings 0` present.

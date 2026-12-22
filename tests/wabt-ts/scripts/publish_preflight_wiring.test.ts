@@ -22,6 +22,7 @@ import {
   READ_ONLY_GIT,
   runRelease,
 } from '../../../scripts/release/release-run.ts';
+import { cannotLint } from '../../../scripts/check-lint-canary.ts';
 import { RELEASE_FILES } from '../../../scripts/release/release-guard.ts';
 import {
   JSR_WAIT,
@@ -436,7 +437,14 @@ describe('publish.ts wires in the real checks', () => {
         fsx.readTextFileSync(path).replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1'),
       );
     const { scripts } = jsonc('package.json') as { scripts: { lint: string } };
-    expect(scripts.lint).toMatch(/^bun lint --max-warnings 0 [^&]*\bscripts\b/);
+    // The canary FIRST: it refuses a Bun without `bun lint`, where that command, in a script named
+    // `lint`, is the script again, without end (seen on 1.4.5, 2026-12-22).
+    expect(scripts.lint).toMatch(
+      /^bun scripts\/check-lint-canary\.ts && bun lint --max-warnings 0 [^&]*\bscripts\b/,
+    );
+    expect(cannotLint('1.4.5')).toContain('needs Bun 1.5.0 or later');
+    expect(cannotLint(undefined)).toContain('bun run lint');
+    for (const v of ['1.5.0', '1.5.1', '1.10.0', '2.0.0']) expect(cannotLint(v)).toBe(undefined);
     const dprint = jsonc('dprint.json') as { includes: string[] };
     expect(dprint.includes).toContain('scripts/**');
     const ts = jsonc('tsconfig.json') as { include: string[] };
