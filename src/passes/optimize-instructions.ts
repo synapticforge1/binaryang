@@ -93,6 +93,7 @@ import { deepEffects, hasSideEffects, invalidates } from '../ir/effects.ts';
 import { ValType } from '../ir/types.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { mapExpression, walkExpression } from '../ir/walk.ts';
+import { deepFn } from '../ir/deep.ts';
 import { anyOpcodeName, Opcode } from '../core/opcode.ts';
 import { evalBinary, evalUnary, foldedLiteral } from '../interp/numeric.ts';
 
@@ -191,19 +192,19 @@ const _isEqz32 = (e: Expression): e is UnaryExpr =>
  * `x % 2^k` (signed) → `x & (2^k - 1)`; an `or`'s operands and a `select`'s
  * arms are read the same way.
  */
-function _optimizeBoolean(c: Expression): Expression {
+const _optimizeBoolean = deepFn<Expression, Expression>((c, of) => {
   if (c.type !== ValType.I32) return c;
   switch (c.kind) {
     case ExpressionKind.Unary:
-      if (_isEqz32(c) && _isEqz32(c.value)) return _optimizeBoolean(c.value.value);
+      if (_isEqz32(c) && _isEqz32(c.value)) return of(c.value.value);
       return c;
     case ExpressionKind.Binary: {
       const k = _int(c.right);
-      if (c.opcode === BinaryOp.NeI32 && k === 0n) return _optimizeBoolean(c.left);
-      if (c.opcode === BinaryOp.SubI32 && _int(c.left) === 0n) return _optimizeBoolean(c.right);
+      if (c.opcode === BinaryOp.NeI32 && k === 0n) return of(c.left);
+      if (c.opcode === BinaryOp.SubI32 && _int(c.left) === 0n) return of(c.right);
       if (c.opcode === BinaryOp.OrI32) {
-        const left = _optimizeBoolean(c.left);
-        const right = _optimizeBoolean(c.right);
+        const left = of(c.left);
+        const right = of(c.right);
         return left === c.left && right === c.right ? c : makeBinary(BinaryOp.OrI32, left, right);
       }
       if (c.opcode === BinaryOp.RemSI32 && k !== undefined) {
@@ -213,13 +214,13 @@ function _optimizeBoolean(c: Expression): Expression {
       return c;
     }
     case ExpressionKind.Select: {
-      const val1 = _optimizeBoolean(c.val1);
-      const val2 = _optimizeBoolean(c.val2);
+      const val1 = of(c.val1);
+      const val2 = of(c.val2);
       return val1 === c.val1 && val2 === c.val2 ? c : { ...c, val1, val2 };
     }
   }
   return c;
-}
+}, (c) => c);
 
 /** `x % c` (signed) is `x & mask` as a truth value when `|c|` is a power of 2 or `c` the minimum. */
 function _remMask(k: bigint, w: _Int): bigint | undefined {
@@ -802,7 +803,7 @@ function _bitLength(v: bigint): number {
  * At most how many low bits an integer value can have set: its width when
  * nothing is known. Upstream's `Bits::getMaxBits`.
  */
-function _maxBits(e: Expression): number {
+const _maxBits = deepFn<Expression, number>((e, of) => {
   const w = e.type === ValType.I64 ? 64 : 32;
   switch (e.kind) {
     case ExpressionKind.Const: {
@@ -814,7 +815,7 @@ function _maxBits(e: Expression): number {
       return i === undefined ? w : Math.min(w, _localBits?.[i] ?? w);
     }
     case ExpressionKind.LocalTee:
-      return Math.min(w, _maxBits(e.value));
+      return Math.min(w, of(e.value));
     case ExpressionKind.Unary:
       switch (e.opcode) {
         case UnaryOp.EqzI32:
@@ -829,11 +830,11 @@ function _maxBits(e: Expression): number {
         case UnaryOp.PopcntI64:
           return 7;
         case UnaryOp.WrapI64:
-          return Math.min(32, _maxBits(e.value));
+          return Math.min(32, of(e.value));
         case UnaryOp.ExtendUI32:
-          return _maxBits(e.value);
+          return of(e.value);
         case UnaryOp.ExtendSI32: {
-          const b = _maxBits(e.value);
+          const b = of(e.value);
           return b === 32 ? 64 : b;
         }
       }
@@ -845,31 +846,31 @@ function _maxBits(e: Expression): number {
       const op = e.opcode;
       const k = _int(e.right);
       const kBits = k === undefined ? w : _bitLength(BigInt.asUintN(w, k));
-      if (op === t.add) return Math.min(w, Math.max(_maxBits(e.left), _maxBits(e.right)) + 1);
-      if (op === t.mul) return Math.min(w, _maxBits(e.left) + _maxBits(e.right));
-      if (op === t.and) return Math.min(_maxBits(e.left), _maxBits(e.right));
-      if (op === t.or || op === t.xor) return Math.max(_maxBits(e.left), _maxBits(e.right));
+      if (op === t.add) return Math.min(w, Math.max(of(e.left), of(e.right)) + 1);
+      if (op === t.mul) return Math.min(w, of(e.left) + of(e.right));
+      if (op === t.and) return Math.min(of(e.left), of(e.right));
+      if (op === t.or || op === t.xor) return Math.max(of(e.left), of(e.right));
       if (op === t.divU) {
-        const l = _maxBits(e.left);
+        const l = of(e.left);
         return k === undefined ? l : Math.min(l, Math.max(0, l - kBits + 1));
       }
       if (op === t.divS) {
-        const l = _maxBits(e.left);
+        const l = of(e.left);
         if (k === undefined || l === w || k < 0n) return w;
         return Math.min(l, Math.max(0, l - kBits + 1));
       }
       if (op === t.remU || op === t.remS) {
         if (k === undefined) return w;
-        const l = _maxBits(e.left);
+        const l = of(e.left);
         if (op === t.remS && (l === w || k < 0n)) return w;
         const u = BigInt.asUintN(w, k);
         return Math.min(l, u <= 1n ? 0 : _bitLength(u - 1n));
       }
       if (k === undefined) return w;
       const shifts = Number(BigInt.asUintN(w, k) & BigInt(w - 1));
-      if (op === t.shl) return Math.min(w, _maxBits(e.left) + shifts);
+      if (op === t.shl) return Math.min(w, of(e.left) + shifts);
       if (op === t.shrU || op === t.shrS) {
-        const l = _maxBits(e.left);
+        const l = of(e.left);
         if (op === t.shrS && l === w) return w;
         return Math.max(0, l - Math.min(shifts, l));
       }
@@ -889,7 +890,7 @@ function _maxBits(e: Expression): number {
       return w;
   }
   return w;
-}
+}, () => 0);
 
 /** `and(x, m)` → `x` when `m` is a low mask (`2^n - 1`) and `x` fits in `n` bits. */
 function _maskKeepsAll(x: Expression, m: number): boolean {
@@ -1141,7 +1142,7 @@ function _withConstant(expr: BinaryExpr, t: _Int, k: bigint): Expression {
 }
 
 /** True if `expr` has no observable side effects and can be dropped safely. */
-function _isPure(expr: Expression): boolean {
+const _isPure = deepFn<Expression, boolean>((expr, of) => {
   switch (expr.kind) {
     case ExpressionKind.Const:
     case ExpressionKind.Nop:
@@ -1157,19 +1158,19 @@ function _isPure(expr: Expression): boolean {
         opcode === BinaryOp.DivSI64 || opcode === BinaryOp.DivUI64 ||
         opcode === BinaryOp.RemSI64 || opcode === BinaryOp.RemUI64
       ) return false;
-      return _isPure(expr.left) && _isPure(expr.right);
+      return of(expr.left) && of(expr.right);
     }
     case ExpressionKind.Unary: {
       // Non-saturating float-to-int truncations can trap
       // The operator is an opcode; dispatch below is on its NAME.
       const opcode = anyOpcodeName(expr.opcode);
       if (opcode.includes('trunc') && !opcode.includes('sat')) return false;
-      return _isPure(expr.value);
+      return of(expr.value);
     }
     default:
       return false;
   }
-}
+}, () => true);
 
 function _simplifyRHS(
   opcode: BinaryOp,

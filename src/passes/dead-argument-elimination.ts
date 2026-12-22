@@ -62,7 +62,9 @@ import {
 } from '../ir/expressions.ts';
 import { type BlockResult, requireIndex, type ValueType, type Var, varIndex } from '../ir/ir.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
+import { deepFn } from '../ir/deep.ts';
 import { structuralJson } from '../ir/structural-json.ts';
+import { freshCopy } from '../ir/unshare.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
 import { makeTypeInterner } from '../ir/synthesize-types.ts';
 import { None, Unreachable } from '../ir/types.ts';
@@ -341,7 +343,7 @@ function applyConstantValues(module: WasmModule, fn: WasmFunction, calls: CallNo
       key = k;
     }
     if (key === undefined) continue;
-    sets.push(makeLocalSet(varIndex(p), structuredClone(calls[0]!.operands[p]!)));
+    sets.push(makeLocalSet(varIndex(p), freshCopy(calls[0]!.operands[p]!)));
     optimized.push(p);
   }
   // Upstream prepends each in turn (`makeSequence(set, body)`): the last parameter's first.
@@ -474,10 +476,12 @@ function removeReturns(fn: WasmFunction): void {
  * last read by later `pop`s. Upstream's IR has none of these, so its ChildLocalizer never meets
  * them; set to a local, such an operand is cut from those values (Inlining's `takesFromStack`).
  */
-function reachesStack(e: Expression): boolean {
-  return e.kind === ExpressionKind.Pop || e.kind === ExpressionKind.BrOn ||
-    Array.isArray(typeOf(e)) || operandsInOrder(e).some(reachesStack);
-}
+const reachesStack = deepFn<Expression, boolean>(
+  (e, of) =>
+    e.kind === ExpressionKind.Pop || e.kind === ExpressionKind.BrOn ||
+    Array.isArray(typeOf(e)) || operandsInOrder(e).some((o) => of(o)),
+  () => false,
+);
 
 /**
  * Whether a call's operands can be set to locals before it. 🔧 Not when one reaches into the
@@ -567,7 +571,7 @@ function reoptimize(
   options: PassOptions,
   changed: ReadonlySet<WasmFunction>,
 ): void {
-  const functions = module.functions.map((f) => (changed.has(f) ? f : structuredClone(f)));
+  const functions = module.functions.map((f) => (changed.has(f) ? f : freshCopy(f)));
   const view: WasmModule = { ...module, functions };
   new PassRunner(view, options).add('PrecomputePropagate').addDefaultFunctionOptimizationPasses()
     .run();

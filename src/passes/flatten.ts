@@ -92,6 +92,8 @@ import type { ExprType } from '../ir/ir.ts';
 import { None, Unreachable, type ValType } from '../ir/types.ts';
 import type { ValueType } from '../ir/gc-types.ts';
 import { mapChildrenShallow, walkExpression } from '../ir/walk.ts';
+import { runSteps, type Steps } from '../ir/deep.ts';
+import { freshCopy } from '../ir/unshare.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { requireName, type Var, varIndex } from '../ir/ir.ts';
 import { ExternalKind } from '../core/binary.ts';
@@ -279,12 +281,12 @@ function take(n: number, ctx: Ctx, what: string): Expression[] {
 }
 
 /** Run `fn` in a fresh stack frame, seeded with `seed`; the outer frame is restored after. */
-function inFrame<T>(ctx: Ctx, seed: Expression[], fn: () => T): T {
+function* inFrame<T>(ctx: Ctx, seed: Expression[], fn: () => Steps<T>): Steps<T> {
   const [stack, polymorphic] = [ctx.stack, ctx.polymorphic];
   ctx.stack = [...seed];
   ctx.polymorphic = false;
   try {
-    return fn();
+    return (yield fn()) as T;
   } finally {
     ctx.stack = stack;
     ctx.polymorphic = polymorphic;
@@ -292,10 +294,10 @@ function inFrame<T>(ctx: Ctx, seed: Expression[], fn: () => T): T {
 }
 
 // ---------------------------------------------------------------------------
-// Core recursion
+// Core: one step per expression, the open ones on a list (`runSteps`), not the host's stack
 // ---------------------------------------------------------------------------
 
-function flattenExpr(e: Expression, ctx: Ctx): Flat {
+function* flattenExpr(e: Expression, ctx: Ctx): Steps<Flat> {
   rejectUnsupported(e);
 
   // Constants / nop / unreachable are already trivial.
@@ -304,7 +306,7 @@ function flattenExpr(e: Expression, ctx: Ctx): Flat {
   // A value already on the stack: this frame's model has it.
   if (e.kind === ExpressionKind.Pop) return { pre: [], value: take(1, ctx, 'a `pop`')[0]! };
 
-  if (isControlFlow(e)) return flattenControlFlow(e, ctx);
+  if (isControlFlow(e)) return (yield flattenControlFlow(e, ctx)) as Flat;
 
   // local.tee is disallowed in Flat IR: rewrite to a set (prelude) + get.
   // The result must read a FRESH temp, not `local.get tee.index`: returning the
@@ -314,7 +316,7 @@ function flattenExpr(e: Expression, ctx: Ctx): Flat {
   // that nothing else writes, mirroring the general-case hoist below.
   if (e.kind === ExpressionKind.LocalTee) {
     const tee = e as { var: Var; value: Expression; type: ExprType };
-    const inner = flattenOperands([tee.value], ctx);
+    const inner = (yield flattenOperands([tee.value], ctx)) as Operands;
     const [temp] = allocTemps(ctx, [tee.type as ValType]);
     return {
       pre: [
@@ -329,10 +331,10 @@ function flattenExpr(e: Expression, ctx: Ctx): Flat {
   // Branches that carry values — written with them, or taking them from the
   // stack: the values go into the target's temps, and the branch goes without.
   if (e.kind === ExpressionKind.Break && carriesValues(e as BreakExpr, ctx)) {
-    return flattenValueBreak(e as BreakExpr, ctx);
+    return (yield flattenValueBreak(e as BreakExpr, ctx)) as Flat;
   }
   if (e.kind === ExpressionKind.Switch && carriesValues(e as SwitchExpr, ctx)) {
-    return flattenValueSwitch(e as SwitchExpr, ctx);
+    return (yield flattenValueSwitch(e as SwitchExpr, ctx)) as Flat;
   }
 
   // General case: flatten the operands (eval order), collecting their preludes,
@@ -342,7 +344,8 @@ function flattenExpr(e: Expression, ctx: Ctx): Flat {
     ops.push(c);
     return c;
   });
-  const flat = flattenOperands(ops, ctx, `the operands of a \`${e.kind}\``);
+  const what = `the operands of a \`${e.kind}\``;
+  const flat = (yield flattenOperands(ops, ctx, what)) as Operands;
   let i = 0;
   const rebuilt = mapChildrenShallow(e, () => flat.values[i++]!);
 
@@ -366,6 +369,12 @@ function flattenExpr(e: Expression, ctx: Ctx): Flat {
   return { pre: [...flat.pre, rebuilt], value: makeNop() };
 }
 
+/** An operand list's preludes, and one trivial value per slot. */
+interface Operands {
+  pre: Expression[];
+  values: Expression[];
+}
+
 /**
  * An operand LIST, in evaluation order: one trivial value per slot. A `pop`
  * slot is a value already on the stack. The operands run first — a
@@ -380,17 +389,17 @@ function flattenExpr(e: Expression, ctx: Ctx): Flat {
  * (`spec/fac` "fac-ssa"). Stack order is slot order, so reading it once every
  * operand has run assigns each `pop` its value.
  */
-function flattenOperands(
+function* flattenOperands(
   ops: readonly Expression[],
   ctx: Ctx,
   what = 'an operand list',
-): { pre: Expression[]; values: Expression[] } {
+): Steps<Operands> {
   const values: Expression[] = new Array(ops.length);
   const pre: Expression[] = [];
   for (let i = 0; i < ops.length; i++) {
     const op = ops[i]!;
     if (op.kind === ExpressionKind.Pop) continue;
-    const f = flattenExpr(op, ctx);
+    const f = (yield flattenExpr(op, ctx)) as Flat;
     pushAll(pre, f.pre);
     if (f.values === undefined) {
       values[i] = f.value;
@@ -447,12 +456,12 @@ function frameTarget(ctx: Ctx): Temps & { label: string } {
 }
 
 /** A branch's values: its written operands, or — none written — the stack's top. */
-function branchValues(
+function* branchValues(
   br: BreakExpr | SwitchExpr,
   n: number,
   ctx: Ctx,
-): { pre: Expression[]; values: Expression[] } {
-  if (br.values.length > 0) return flattenOperands(br.values, ctx);
+): Steps<Operands> {
+  if (br.values.length > 0) return (yield flattenOperands(br.values, ctx)) as Operands;
   // An index or condition that never falls through made the stack polymorphic
   // BEFORE the values were taken — `(br_table 0 0 (unreachable))` to a result
   // block: a value missing there is dead code.
@@ -479,10 +488,12 @@ function branchValues(
  * are constants or FRESH temps by then, so reading them late reads what was
  * computed first.
  */
-function flattenValueBreak(br: BreakExpr, ctx: Ctx): Flat {
+function* flattenValueBreak(br: BreakExpr, ctx: Ctx): Steps<Flat> {
   const name = requireName(br.target, 'branch target');
-  const v = branchValues(br, arityOf(name, ctx), ctx);
-  const cond = br.condition === undefined ? undefined : flattenOperands([br.condition], ctx);
+  const v = (yield branchValues(br, arityOf(name, ctx), ctx)) as Operands;
+  const cond = br.condition === undefined
+    ? undefined
+    : (yield flattenOperands([br.condition], ctx)) as Operands;
   const pre = [...v.pre, ...(cond?.pre ?? [])];
   const fallThrough = (values: Expression[]): Flat =>
     values.length === 1 ? { pre, value: values[0]! } : { pre, value: makeNop(), values };
@@ -513,7 +524,7 @@ function flattenValueBreak(br: BreakExpr, ctx: Ctx): Flat {
  * is redirected to a block around the body ({@link frameTarget}) whose temps
  * the body's end returns — a `return` has no index to switch on.
  */
-function flattenValueSwitch(sw: SwitchExpr, ctx: Ctx): Flat {
+function* flattenValueSwitch(sw: SwitchExpr, ctx: Ctx): Steps<Flat> {
   const retarget = (t: Var): string => {
     const name = requireName(t, 'target');
     return isFrame(name, ctx) ? frameTarget(ctx).label : name;
@@ -521,8 +532,8 @@ function flattenValueSwitch(sw: SwitchExpr, ctx: Ctx): Flat {
   const targets = sw.targets.map(retarget);
   const defaultTarget = retarget(sw.defaultTarget);
   const n = arityOf(requireName(sw.defaultTarget, 'target'), ctx);
-  const v = branchValues(sw, n, ctx);
-  const cond = flattenOperands([sw.condition], ctx);
+  const v = (yield branchValues(sw, n, ctx)) as Operands;
+  const cond = (yield flattenOperands([sw.condition], ctx)) as Operands;
   // 🔧 Each target's sets get their OWN copy of the values (a temp's `local.get` or a constant),
   // as upstream builds a new get per target. One object in two sets let a later pass rewrite both
   // at once: at -O4, SimplifyLocalsNoStructure sank a call into that one get, and the spec's
@@ -530,7 +541,7 @@ function flattenValueSwitch(sw: SwitchExpr, ctx: Ctx): Flat {
   const sets = [...new Set([...targets, defaultTarget])].flatMap((name, k) =>
     setsOf(
       name === ctx.frame?.label ? ctx.frame : targetTemps(name, ctx),
-      k === 0 ? v.values : v.values.map((x) => structuredClone(x)),
+      k === 0 ? v.values : v.values.map((x) => freshCopy(x)),
     )
   );
   const bare = makeSwitch(targets, defaultTarget, cond.values[0]!);
@@ -541,7 +552,7 @@ function flattenValueSwitch(sw: SwitchExpr, ctx: Ctx): Flat {
 // Control-flow structures
 // ---------------------------------------------------------------------------
 
-function flattenControlFlow(e: Expression, ctx: Ctx): Flat {
+function flattenControlFlow(e: Expression, ctx: Ctx): Steps<Flat> {
   switch (e.kind) {
     case ExpressionKind.Block:
       return flattenBlockLike((e as BlockExpr).children, typeOf(e), (e as BlockExpr).label, ctx);
@@ -560,6 +571,12 @@ function flattenControlFlow(e: Expression, ctx: Ctx): Flat {
   }
 }
 
+/** A sequence's statements, and the values at its end (`null`: never reached). */
+interface Seq {
+  stmts: Expression[];
+  results: Expression[] | null;
+}
+
 /**
  * A SEQUENCE in its own stack frame (`seed`: the values the format puts on the
  * stack at its entry). Each statement's preludes and body in order; a
@@ -568,13 +585,13 @@ function flattenControlFlow(e: Expression, ctx: Ctx): Flat {
  * top `types.length` values at its end — `null` when the end is unreachable
  * (after a transfer or trap nothing falls through, and nothing is set).
  */
-function flattenSeq(
+function* flattenSeq(
   children: readonly Expression[],
   types: readonly ValType[],
   ctx: Ctx,
   seed: Expression[] = [],
-): { stmts: Expression[]; results: Expression[] | null } {
-  return inFrame(ctx, seed, () => {
+): Steps<Seq> {
+  return (yield inFrame(ctx, seed, function* (): Steps<Seq> {
     const stmts: Expression[] = [];
     for (const child of children) {
       // A `pop` directly in a sequence is not an instruction: it marks a stack
@@ -582,7 +599,7 @@ function flattenSeq(
       // producer pushes all of them), or a value left for the result. The
       // model already holds it.
       if (child.kind === ExpressionKind.Pop) continue;
-      const f = flattenExpr(child, ctx);
+      const f = (yield flattenExpr(child, ctx)) as Flat;
       pushAll(stmts, f.pre);
       if (neverFallsThrough(child, ctx)) {
         // A transfer or trap: keep it as a statement (a trivial `unreachable`
@@ -605,7 +622,7 @@ function flattenSeq(
     }
     if (ctx.polymorphic && ctx.stack.length < types.length) return { stmts, results: null };
     return { stmts, results: take(types.length, ctx, 'the end of a sequence') };
-  });
+  })) as Seq;
 }
 
 /**
@@ -616,14 +633,17 @@ function flattenSeq(
  * says, whatever its contents did.
  */
 function neverFallsThrough(e: Expression, ctx: Ctx): boolean {
-  if (callEffectiveType(e, ctx) === Unreachable) return true;
-  if (isControlFlow(e)) return false;
-  let never = false;
-  mapChildrenShallow(e, (c) => {
-    never ||= c.kind !== ExpressionKind.Pop && neverFallsThrough(c, ctx);
-    return c;
-  });
-  return never;
+  const left: Expression[] = [e];
+  while (left.length > 0) {
+    const at = left.pop()!;
+    if (callEffectiveType(at, ctx) === Unreachable) return true;
+    if (isControlFlow(at)) continue;
+    mapChildrenShallow(at, (c) => {
+      if (c.kind !== ExpressionKind.Pop) left.push(c);
+      return c;
+    });
+  }
+  return false;
 }
 
 /** A frame's result into its temps, and the construct's value(s) out of them. */
@@ -635,34 +655,34 @@ function resultFlat(pre: Expression[], t: Temps): Flat {
 }
 
 /** A block (or a region in operand position): its value through temps; a branch to its label fills the same ones. */
-function flattenBlockLike(
+function* flattenBlockLike(
   children: readonly Expression[],
   type: ExprType,
   label: string,
   ctx: Ctx,
-): Flat {
+): Steps<Flat> {
   const types = valTypes(type);
   const t: Temps = { temps: allocTemps(ctx, types), types };
   if (types.length > 0 && label) ctx.branchTemps.set(label, t);
-  const seq = flattenSeq(children, types, ctx);
+  const seq = (yield flattenSeq(children, types, ctx)) as Seq;
   const list = [...seq.stmts, ...(seq.results === null ? [] : setsOf(t, seq.results))];
   return resultFlat([makeBlock(list, label || null)], t);
 }
 
 /** Flatten an `if`: a trivial condition, statement arms; values through temps. */
-function flattenIf(iff: IfExpr, ctx: Ctx): Flat {
-  const cond = flattenOperands([iff.condition], ctx);
+function* flattenIf(iff: IfExpr, ctx: Ctx): Steps<Flat> {
+  const cond = (yield flattenOperands([iff.condition], ctx)) as Operands;
   const types = valTypes(typeOf(iff));
   const t: Temps = { temps: allocTemps(ctx, types), types };
   // After the condition: the `if`'s label covers its arms, not its condition.
   if (types.length > 0 && iff.label) ctx.branchTemps.set(iff.label, t);
 
-  const arm = (a: RegionExpr): RegionExpr => {
-    const seq = flattenSeq(a.children, types, ctx);
+  const arm = function* (a: RegionExpr): Steps<RegionExpr> {
+    const seq = (yield flattenSeq(a.children, types, ctx)) as Seq;
     return makeRegion([...seq.stmts, ...(seq.results === null ? [] : setsOf(t, seq.results))]);
   };
-  const ifTrue = arm(iff.ifTrue);
-  const ifFalse = iff.ifFalse ? arm(iff.ifFalse) : null;
+  const ifTrue = (yield arm(iff.ifTrue)) as RegionExpr;
+  const ifFalse = iff.ifFalse ? (yield arm(iff.ifFalse)) as RegionExpr : null;
   // 🔧 Through `makeIf`, carrying the `if`'s LABEL. This was a literal without
   // the label, so a `br` inside that targeted the `if` itself lost its target
   // and the encoder threw "unresolved branch label" on a valid input.
@@ -671,10 +691,10 @@ function flattenIf(iff: IfExpr, ctx: Ctx): Flat {
 }
 
 /** Flatten a `loop`: the body a statement sequence; values through temps. */
-function flattenLoop(loop: LoopExpr, ctx: Ctx): Flat {
+function* flattenLoop(loop: LoopExpr, ctx: Ctx): Steps<Flat> {
   const types = valTypes(typeOf(loop));
   const t: Temps = { temps: allocTemps(ctx, types), types };
-  const seq = flattenSeq(loop.body.children, types, ctx);
+  const seq = (yield flattenSeq(loop.body.children, types, ctx)) as Seq;
   const body = [...seq.stmts, ...(seq.results === null ? [] : setsOf(t, seq.results))];
   return resultFlat([makeLoop(loop.label, makeRegion(body))], t);
 }
@@ -686,32 +706,35 @@ function flattenLoop(loop: LoopExpr, ctx: Ctx): Flat {
  * value, deepest last, taking a `pop` — and the handler's own `pop`s read the
  * temps. Upstream keeps the `pop` first in the handler the same way.
  */
-function flattenTry(tr: TryExpr, ctx: Ctx): Flat {
+function* flattenTry(tr: TryExpr, ctx: Ctx): Steps<Flat> {
   const types = valTypes(typeOf(tr));
   const t: Temps = { temps: allocTemps(ctx, types), types };
   if (types.length > 0 && tr.label) ctx.branchTemps.set(tr.label, t);
-  const region = (
+  const region = function* (
     children: readonly Expression[],
     entry: Expression[] = [],
     seed: Expression[] = [],
-  ) => {
-    const seq = flattenSeq(children, types, ctx, seed);
+  ): Steps<RegionExpr> {
+    const seq = (yield flattenSeq(children, types, ctx, seed)) as Seq;
     return makeRegion([
       ...entry,
       ...seq.stmts,
       ...(seq.results === null ? [] : setsOf(t, seq.results)),
     ]);
   };
-  const catches = tr.catches.map((c): Catch => {
+  const catches: Catch[] = [];
+  for (const c of tr.catches) {
     if (c.isRef) throw new Error('flatten: a legacy catch_ref is not supported');
     const payload = c.tag === undefined ? [] : ctx.tagParams.get(requireName(c.tag, 'catch tag'));
     if (payload === undefined) {
       throw new Error(`Flatten: unresolved catch tag "${requireName(c.tag!, 'catch tag')}"`);
     }
     const cap = payload.length === 0 ? { pre: [], values: [] } : capture(makeNop(), payload, ctx);
-    return { ...c, body: region(c.body.children, cap.pre.slice(1), cap.values) };
-  });
-  const flatTry: TryExpr = { ...tr, type: None, body: region(tr.body.children), catches };
+    const body = (yield region(c.body.children, cap.pre.slice(1), cap.values)) as RegionExpr;
+    catches.push({ ...c, body });
+  }
+  const body = (yield region(tr.body.children)) as RegionExpr;
+  const flatTry: TryExpr = { ...tr, type: None, body, catches };
   return resultFlat([flatTry], t);
 }
 
@@ -774,7 +797,7 @@ export function flattenFunction(
   const results = func.sig.results as ValType[];
   // The body's value is the function's result; route it through a `return`
   // (matching upstream), so the body ends as a statement.
-  const seq = flattenSeq(func.body.children, results, ctx);
+  const seq = runSteps(flattenSeq(func.body.children, results, ctx));
   let list = seq.stmts;
   if (seq.results !== null && results.length > 0) list.push(makeReturn(seq.results));
   // A branch that may leave the function with values went to a block around

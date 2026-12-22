@@ -46,6 +46,7 @@ import { mapExpression, visitChildren, walkExpression } from '../ir/walk.ts';
 import { type Global, type RegionExpr, type Var, varIndex, varName } from '../ir/ir.ts';
 import { ExternalKind } from '../core/binary.ts';
 import { structuralJson } from '../ir/structural-json.ts';
+import { freshCopy } from '../ir/unshare.ts';
 import { type Pass, type PassOptions, PassRunner, registerPass } from './pass.ts';
 
 /** What is known of one global, in the global index space (imports first). */
@@ -141,6 +142,8 @@ class Scanner {
   private readonly slots: readonly Slot[];
   private readonly index: (v: Var) => number;
   private readonly infos: GlobalInfo[];
+  /** {@link onlyToWrite}'s answers. */
+  private readonly answered = new Map<IfExpr, number | undefined>();
 
   constructor(slots: readonly Slot[], index: (v: Var) => number, infos: GlobalInfo[]) {
     this.slots = slots;
@@ -150,16 +153,19 @@ class Scanner {
 
   /** Counts the reads and writes in `root`, and the read-only-to-write shapes. */
   scan(root: Expression): void {
+    const ifs: IfExpr[] = [];
     walkExpression(root, (e) => {
       if (e.kind === ExpressionKind.GlobalSet) this.visitSet(e);
       else if (e.kind === ExpressionKind.GlobalGet) {
         const i = this.index(e.var);
         if (i >= 0) this.infos[i]!.read++;
-      } else if (e.kind === ExpressionKind.If && e.ifFalse === null) {
-        const g = this.readsGlobalOnlyToWriteIt(e.condition, e.ifTrue);
-        if (g !== undefined) this.infos[g]!.readOnlyToWrite++;
-      }
+      } else if (e.kind === ExpressionKind.If && e.ifFalse === null) ifs.push(e);
     });
+    // The `if`s inside another come after it: from the last, each finds theirs answered.
+    for (let i = ifs.length - 1; i >= 0; i--) {
+      const g = this.onlyToWrite(ifs[i]!);
+      if (g !== undefined) this.infos[g]!.readOnlyToWrite++;
+    }
   }
 
   private visitSet(e: GlobalSetExpr): void {
@@ -187,6 +193,18 @@ class Scanner {
     if (only(iff.ifTrue)?.kind !== ExpressionKind.Return) return;
     const g = this.readsGlobalOnlyToWriteIt(iff.condition, body.children[1]!);
     if (g !== undefined) this.infos[g]!.readOnlyToWrite++;
+  }
+
+  /**
+   * {@link readsGlobalOnlyToWriteIt} of an `if`, worked out once. Asked again for every read under
+   * it, by every `if` around it, it doubled its time with each level of nested conditions: 22
+   * levels took 24 s.
+   */
+  private onlyToWrite(iff: IfExpr): number | undefined {
+    if (!this.answered.has(iff)) {
+      this.answered.set(iff, this.readsGlobalOnlyToWriteIt(iff.condition, iff.ifTrue));
+    }
+    return this.answered.get(iff);
   }
 
   /**
@@ -250,10 +268,7 @@ class Scanner {
         if (hasUnremovableSideEffects(shallowEffects(parent))) return false;
         if (parent.kind === ExpressionKind.If && (parent as IfExpr).condition === child) {
           const iff = parent as IfExpr;
-          if (
-            iff.ifFalse === null &&
-            this.readsGlobalOnlyToWriteIt(iff.condition, iff.ifTrue) === global
-          ) break;
+          if (iff.ifFalse === null && this.onlyToWrite(iff) === global) break;
           return false;
         }
         child = parent;
@@ -508,7 +523,7 @@ class SimplifyGlobals {
       mapExpression(r, (e) => {
         if (e.kind !== ExpressionKind.GlobalGet) return e;
         const c = constants.get(this.index(e.var));
-        return c === undefined ? e : structuredClone(c);
+        return c === undefined ? e : freshCopy(c);
       });
     this.slots.forEach((s, i) => {
       if (s.imported || s.global.init === undefined) return;
@@ -549,7 +564,7 @@ class SimplifyGlobals {
           if (e.kind === ExpressionKind.GlobalGet) {
             const i = this.index(e.var);
             const c = constant.get(i) ?? known.get(i);
-            if (c !== undefined) replace.set(e, structuredClone(c));
+            if (c !== undefined) replace.set(e, freshCopy(c));
             return;
           }
           const effects = shallowEffects(e);
@@ -594,7 +609,7 @@ class SimplifyGlobals {
         kind: 'declared',
         tableVar: varIndex(0),
         elemType: { heapType: { kind: 'abstract', name: 'func' }, nullable: false },
-        elemExprs: [makeRegion([{ ...structuredClone(ref), func: varName(name) }])],
+        elemExprs: [makeRegion([{ ...freshCopy(ref), func: varName(name) }])],
       } as (typeof module.elements)[number],
     );
   }
@@ -613,7 +628,7 @@ class SimplifyGlobals {
         const init = only(slot.global.init);
         if (slot.imported || init === undefined) return e;
         info.read = 0;
-        return structuredClone(init);
+        return freshCopy(init);
       });
     }
   }
@@ -625,7 +640,7 @@ class SimplifyGlobals {
   private reoptimize(changed: ReadonlySet<WasmFunction>): void {
     if (!this.optimize || changed.size === 0) return;
     const module = this.module;
-    const functions = module.functions.map((f) => changed.has(f) ? f : structuredClone(f));
+    const functions = module.functions.map((f) => changed.has(f) ? f : freshCopy(f));
     const view: WasmModule = { ...module, functions };
     const runner = new PassRunner(view, this.options);
     runner.addDefaultFunctionOptimizationPasses().run();

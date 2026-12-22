@@ -70,6 +70,7 @@ import { None, Unreachable } from '../ir/types.ts';
 import { mapChildrenShallow, mapExpression, visitChildren, walkExpression } from '../ir/walk.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { pushAll } from '../core/arrays.ts';
+import { deepFn } from '../ir/deep.ts';
 import { structuralJson } from '../ir/structural-json.ts';
 
 // ---------------------------------------------------------------------------
@@ -501,29 +502,48 @@ function foldTerminatingTails(fn: WasmFunction, ender: string): boolean {
   const item = (t: Container, k: number) => t.children[t.children.length - 1 - k]!;
   let chosen: Container[] = [];
   let depth = 0;
-  const explore = (group: Container[], num: number): boolean => {
-    const next = group.filter((t) =>
+  // Deepest first, in the order the groups were met, on a list of its own: this went one call deeper
+  // per statement shared, so two flat tails of some thousands of equal statements ran out of stack.
+  // `saved` is what ONE copy of the `num` statements measures (equal keys, so any member's will do).
+  interface Shared {
+    group: Container[];
+    num: number;
+    saved: number;
+    longer: Container[][];
+    next: number;
+  }
+  const sharing = (group: Container[], num: number, saved: number): Shared => {
+    const byKey = new Map<string, Container[]>();
+    const movable = group.filter((t) =>
       t.children.length > num && !pinned(item(t, num)) && !(tries && mayThrow(item(t, num)))
     );
-    if (next.length >= 2) {
-      const byKey = new Map<string, Container[]>();
-      for (const t of next) {
+    if (movable.length >= 2) {
+      for (const t of movable) {
         const k = deepKey(item(t, num));
-        byKey.set(k, [...(byKey.get(k) ?? []), t]);
-      }
-      for (const same of byKey.values()) {
-        if (same.length >= 2 && explore(same, num + 1)) return true;
+        const same = byKey.get(k);
+        if (same === undefined) byKey.set(k, [t]);
+        else same.push(t);
       }
     }
-    if (num === 0) return false;
-    let saved = 0;
-    for (let k = 0; k < num; k++) saved += measure(item(group[0]!, k)) * (group.length - 1);
-    if (saved <= group.length + WORTH_ADDING_BLOCK) return false;
+    return { group, num, saved, longer: [...byKey.values()], next: 0 };
+  };
+  const open: Shared[] = [sharing(tails, 0, 0)];
+  while (depth === 0 && open.length > 0) {
+    const s = open[open.length - 1]!;
+    const same = s.longer[s.next++];
+    if (same !== undefined) {
+      if (same.length >= 2) {
+        open.push(sharing(same, s.num + 1, s.saved + measure(item(same[0]!, s.num))));
+      }
+      continue;
+    }
+    open.pop();
+    const { group, num, saved } = s;
+    if (num === 0 || saved * (group.length - 1) <= group.length + WORTH_ADDING_BLOCK) continue;
     chosen = group;
     depth = num;
-    return true;
-  };
-  if (!explore(tails, 0)) return false;
+  }
+  if (depth === 0) return false;
 
   const labels = new Set<string>();
   walkExpression(body, (e) => {
@@ -641,18 +661,18 @@ function foldBranchTails(fn: WasmFunction): boolean {
     }
     // Top-down over the ORIGINAL nodes (an edited list keeps its original children, so the
     // lists below it are still found by identity), the tail placed after `b`.
-    const rebuild = (e: Expression): Expression => {
+    const rebuild = deepFn<Expression, Expression>((e, of) => {
       const x = edits.get(e) ?? e;
       if (x.kind === ExpressionKind.Region || x.kind === ExpressionKind.Block) {
         const children: Expression[] = [];
         for (const c of x.children) {
-          children.push(rebuild(c));
+          children.push(of(c));
           if (c === b) pushAll(children, tail);
         }
         return { ...x, children };
       }
-      return mapChildrenShallow(x, rebuild);
-    };
+      return mapChildrenShallow(x, of);
+    }, (e) => e);
     fn.body = rebuild(fn.body) as RegionExpr;
     return true;
   }
@@ -781,21 +801,21 @@ function foldBranchValues(fn: WasmFunction): boolean {
     if (!inList.has(b) && parent === undefined) continue;
     const cut = new Set<Expression>(into);
     const kids = falls ? b.children.slice(0, -1) : b.children;
-    const fold = (): BlockExpr => ({ ...b, type: None, children: kids.map(rebuild) });
-    const rebuild = (e: Expression): Expression => {
+    const rebuild = deepFn<Expression, Expression>((e, of) => {
+      const fold = (): BlockExpr => ({ ...b, type: None, children: kids.map((c) => of(c)) });
       if (cut.has(e)) return { ...(e as BreakExpr), values: [] };
       if (e === b) return parent === undefined ? fold() : v;
       if (e.kind === ExpressionKind.Region || e.kind === ExpressionKind.Block) {
         const children: Expression[] = [];
         for (const c of e.children) {
           if (c === parent) children.push(fold());
-          children.push(rebuild(c));
+          children.push(of(c));
           if (c === b) children.push(v);
         }
         return { ...e, children };
       }
-      return mapChildrenShallow(e, rebuild);
-    };
+      return mapChildrenShallow(e, of);
+    }, (e) => e);
     fn.body = rebuild(fn.body) as RegionExpr;
     return true;
   }

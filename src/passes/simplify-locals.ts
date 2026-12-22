@@ -77,6 +77,7 @@ import {
   mergeEffects,
   shallowEffects,
 } from '../ir/effects.ts';
+import { deepFn } from '../ir/deep.ts';
 import { structuralJson } from '../ir/structural-json.ts';
 
 /** Rounds before giving up on a fixed point; each round is linear. */
@@ -1391,26 +1392,26 @@ function _structureRound(fn: WasmFunction): boolean {
   });
   if (chosen.size === 0) return false;
   // Top-down over the ORIGINAL nodes, which the index above names.
-  const rebuild = (e: Expression): Expression => {
+  const rebuild = deepFn<Expression, Expression>((e, of) => {
     const set = brs.get(e);
     if (set !== undefined) {
       const br = e as BreakExpr;
       const label = labelName(br.target);
-      if (br.condition === undefined) return makeBreak(label, undefined, [rebuild(set.value)]);
+      if (br.condition === undefined) return makeBreak(label, undefined, [of(set.value)]);
       // A `br_if` still falls through: the local is written on both paths, by a tee.
       const t = typeOfLocal(requireIndex(set.var, 'local index'))!;
-      const value = makeLocalTee(set.var, rebuild(set.value), t);
-      return makeDrop(makeBreak(label, rebuild(br.condition), [value]));
+      const value = makeLocalTee(set.var, of(set.value), t);
+      return makeDrop(makeBreak(label, of(br.condition), [value]));
     }
     if (e.kind !== ExpressionKind.Block && e.kind !== ExpressionKind.Region) {
-      return mapChildrenShallow(e, rebuild);
+      return mapChildrenShallow(e, of);
     }
-    const children = e.children.filter((c) => !removed.has(c)).map(rebuild);
+    const children = e.children.filter((c) => !removed.has(c)).map((c) => of(c));
     const block = chosen.get(e);
     if (block === undefined) return { ...e, children } as Expression;
-    const body = block.end === undefined ? children : [...children, rebuild(block.end.value)];
+    const body = block.end === undefined ? children : [...children, of(block.end.value)];
     return makeLocalSet(block.set.var, makeBlock(body, block.label, block.t));
-  };
+  }, (e) => e);
   fn.body = rebuild(fn.body) as typeof fn.body;
   return true;
 }

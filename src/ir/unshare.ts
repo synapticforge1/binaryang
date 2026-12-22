@@ -23,8 +23,7 @@
  * either changes it for both (as in binaryen, where an expression belongs to one module).
  *
  * Its cost is what `moduleShape` measured and bounded first (twice what the module holds, plus
- * the slack, and data at most `MAX_DATA_DEPTH` deep, so the copy's recursion is shallow), so it
- * runs only after that check.
+ * the slack, and data at most `MAX_DATA_DEPTH` deep), so it runs only after that check.
  *
  * @license MIT
  */
@@ -42,15 +41,46 @@ function isValue(v: object): boolean {
   return ArrayBuffer.isView(v) || v instanceof FidelityTable;
 }
 
-/** A copy of `v` for one more use: every object in it new, values shared. */
-function freshCopy(v: unknown): unknown {
-  if (v === null || typeof v !== 'object' || isValue(v)) return v;
-  if (Array.isArray(v)) return v.map(freshCopy);
-  if (v instanceof Map) return new Map([...v].map(([k, x]) => [k, freshCopy(x)]));
-  if (v instanceof Set) return new Set([...v].map(freshCopy));
-  const out: Record<string, unknown> = {};
-  for (const [k, x] of Object.entries(v)) out[k] = freshCopy(x);
-  return out;
+/** A new object holding what `v` holds, its own objects still `v`'s; a value as it is. */
+function shallowCopy(v: object): object {
+  if (isValue(v)) return v;
+  if (Array.isArray(v)) return [...v];
+  if (v instanceof Map) return new Map(v);
+  if (v instanceof Set) return new Set(v);
+  return Object.fromEntries(Object.entries(v));
+}
+
+/**
+ * A copy of `v` for one more use: every object in it new, values shared. On a list of its own, not
+ * the host's stack: `structuredClone`, which the passes used, gave up at ~1,576 nested objects on
+ * V8, a margin of 40 over the deepest module accepted (`MAX_DATA_DEPTH`).
+ */
+export function freshCopy<T>(v: T): T {
+  if (v === null || typeof v !== 'object') return v;
+  const root = shallowCopy(v);
+  const stack: object[] = isValue(root) ? [] : [root];
+  const fresh = (c: unknown): unknown => {
+    if (c === null || typeof c !== 'object') return c;
+    const copy = shallowCopy(c);
+    if (!isValue(copy)) stack.push(copy);
+    return copy;
+  };
+  while (stack.length > 0) {
+    const o = stack.pop()!;
+    if (Array.isArray(o)) {
+      for (let i = 0; i < o.length; i++) o[i] = fresh(o[i]);
+    } else if (o instanceof Map) {
+      for (const [k, x] of o) o.set(k, fresh(x));
+    } else if (o instanceof Set) {
+      const items = [...o];
+      o.clear();
+      for (const x of items) o.add(fresh(x));
+    } else {
+      const rec = o as Record<string, unknown>;
+      for (const k of Object.keys(rec)) rec[k] = fresh(rec[k]);
+    }
+  }
+  return root as T;
 }
 
 /**

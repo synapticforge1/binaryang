@@ -26,6 +26,7 @@ import { ExternalKind } from '../core/binary.ts';
 import type { Expr, Func, HeapTypeRef, Module, Var } from './ir.ts';
 import { indexOf, varIndex, varName } from './ir.ts';
 import { countImports } from './ir.ts';
+import { deepFn } from './deep.ts';
 
 // ---------------------------------------------------------------------------
 // Name maps — populated by the name-section reader
@@ -208,9 +209,13 @@ function rewriteFuncVars(func: Func, ctx: ApplyContext): void {
 }
 
 function rewriteExprListVars(exprs: Expr[], ctx: ApplyContext): void {
+  const rewriteExprVars = deepFn<Expr, Expr>(
+    (e, of) => rewriteChildren(rewriteOwnVars(e, ctx), of),
+    (e) => e,
+  );
   for (let i = 0; i < exprs.length; i++) {
     const e = exprs[i];
-    if (e !== undefined) exprs[i] = rewriteExprVars(e, ctx);
+    if (e !== undefined) exprs[i] = rewriteExprVars(e);
   }
 }
 
@@ -281,31 +286,31 @@ function hasExprValues(c: unknown): c is { values: Expr[] } {
  * container on `try` / `try_table`, whose bodies sit one level deeper than a
  * plain field.
  */
-function rewriteChildren(e: Expr, ctx: ApplyContext): Expr {
+function rewriteChildren(e: Expr, rewrite: (e: Expr) => Expr): Expr {
   const out: Record<string, unknown> = { ...(e as unknown as Record<string, unknown>) };
   let changed = false;
   for (const [key, value] of Object.entries(out)) {
     if (isVar(value)) continue; // axis 2 owns these, never a child
     if (isExpr(value)) {
-      out[key] = rewriteExprVars(value, ctx);
+      out[key] = rewrite(value);
       changed = true;
       continue;
     }
     if (hasExprValues(value)) {
-      out[key] = { ...value, values: value.values.map((x) => rewriteExprVars(x, ctx)) };
+      out[key] = { ...value, values: value.values.map((x) => rewrite(x)) };
       changed = true;
       continue;
     }
     if (!Array.isArray(value) || value.length === 0) continue;
     if (value.every(isExpr)) {
-      out[key] = (value as Expr[]).map((x) => rewriteExprVars(x, ctx));
+      out[key] = (value as Expr[]).map((x) => rewrite(x));
       changed = true;
       continue;
     }
     if (value.every(hasExprBody)) {
       out[key] = (value as { body: Expr }[]).map((c) => ({
         ...c,
-        body: rewriteExprVars(c.body, ctx),
+        body: rewrite(c.body),
       }));
       changed = true;
     }
@@ -462,10 +467,6 @@ function rewriteOwnVars(e: Expr, ctx: ApplyContext): Expr {
       // node regardless of whether it appears in this switch.
       return e;
   }
-}
-
-function rewriteExprVars(e: Expr, ctx: ApplyContext): Expr {
-  return rewriteChildren(rewriteOwnVars(e, ctx), ctx);
 }
 
 function rewriteVar(v: Var, names: NameMap): Var {

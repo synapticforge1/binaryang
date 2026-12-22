@@ -93,6 +93,7 @@ import { printable } from '../core/printable.ts';
 import type { ExprType } from '../ir/ir.ts';
 import { None, typeToString, ValType } from '../ir/types.ts';
 import { mapExpression, walkExpression } from '../ir/walk.ts';
+import { runSteps, type Steps } from '../ir/deep.ts';
 import { buildCFG, computeLiveness } from './cfg.ts';
 import { buildCallResultTypes, flattenFunction } from './flatten.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
@@ -956,13 +957,13 @@ function makeCallSupport(curr: Expression, ctx: FlowCtx): Expression {
 }
 
 /** Instrument a statement list: state-changing statements individually, runs of the rest under one skip. */
-function processFlowList(children: Expression[], ctx: FlowCtx): Expression[] {
+function* processFlowList(children: Expression[], ctx: FlowCtx): Steps<Expression[]> {
   const newList: Expression[] = [];
   let i = 0;
   while (i < children.length) {
     const child = children[i]!; // bounded by the `while` condition
     if (exprCanChangeState(child, ctx)) {
-      newList.push(processFlow(child, ctx));
+      newList.push((yield processFlow(child, ctx)) as Expression);
       i++;
     } else {
       // Clump a run of non-state-changing statements under one skip.
@@ -978,32 +979,32 @@ function processFlowList(children: Expression[], ctx: FlowCtx): Expression[] {
   return newList;
 }
 
-/** Recursively instrument a flat expression tree for unwind/rewind. */
-function processFlow(curr: Expression, ctx: FlowCtx): Expression {
+/** Instrument a flat expression tree for unwind/rewind, its parts first. */
+function* processFlow(curr: Expression, ctx: FlowCtx): Steps<Expression> {
   // A subtree that can't change state is simply skipped while rewinding.
   if (!exprCanChangeState(curr, ctx)) return makeMaybeSkip(curr);
 
   switch (curr.kind) {
     case ExpressionKind.Block:
-      return makeBlock(processFlowList(curr.children, ctx), curr.label);
+      return makeBlock((yield processFlowList(curr.children, ctx)) as Expression[], curr.label);
 
     // Every loop / if-arm / function body. These were unnamed Blocks before
     // regions were a kind, and went through the case above.
     case ExpressionKind.Region:
-      return makeRegion(processFlowList(curr.children, ctx));
+      return makeRegion((yield processFlowList(curr.children, ctx)) as Expression[]);
 
     case ExpressionKind.If: {
       // In flat form the state change is in an arm, never the condition.
       if (!curr.ifFalse) {
-        const newIfTrue = processFlow(curr.ifTrue, ctx);
+        const newIfTrue = (yield processFlow(curr.ifTrue, ctx)) as Expression;
         return makeIf(
           makeBinary(BinaryOp.OrI32, curr.condition, makeStateCheck(State.Rewinding)),
           newIfTrue,
         );
       }
       // Two arms: pass through both while rewinding, gated on a saved condition.
-      const newIfTrue = processFlow(curr.ifTrue, ctx);
-      const newIfFalse = processFlow(curr.ifFalse, ctx);
+      const newIfTrue = (yield processFlow(curr.ifTrue, ctx)) as Expression;
+      const newIfFalse = (yield processFlow(curr.ifFalse, ctx)) as Expression;
       const condTemp = ctx.func.locals.length;
       ctx.func.locals.push({ type: ValType.I32 });
       ctx.savedCondTemps?.add(condTemp);
@@ -1028,7 +1029,11 @@ function processFlow(curr: Expression, ctx: FlowCtx): Expression {
     }
 
     case ExpressionKind.Loop:
-      return { ...curr, type: None, body: asRegion(processFlow(curr.body, ctx)) };
+      return {
+        ...curr,
+        type: None,
+        body: asRegion((yield processFlow(curr.body, ctx)) as Expression),
+      };
 
     default:
       if (doesCall(curr)) return makeCallSupport(curr, ctx);
@@ -1043,7 +1048,7 @@ function processFlow(curr: Expression, ctx: FlowCtx): Expression {
  * Stage 4 implements.
  */
 export function flowInstrumentFunction(func: WasmFunction, ctx: FlowCtx): void {
-  const processed = processFlow(func.body, ctx);
+  const processed = runSteps(processFlow(func.body, ctx));
   const list: Expression[] = [
     makeIf(makeStateCheck(State.Rewinding), makeCall(varName(ASYNCIFY_GET_CALL_INDEX), [], None)),
     // The old body becomes a STATEMENT of the new one, which a region cannot

@@ -1750,29 +1750,36 @@ class WatWriter extends ModuleContext {
   }
 
   /** Write {@link writtenItems}' items, each in the form it was written. */
-  private writeItems(items: readonly WrittenItem[]): void {
-    for (const item of items) this.writeItem(item);
+  private *writeItems(items: readonly WrittenItem[]): WriteSteps<void> {
+    for (const item of items) {
+      if (item.annotation || (!item.folded && !STRUCTURED.has(item.e.kind))) this.writeFlat(item);
+      else yield this.writeItem(item);
+    }
+  }
+
+  /** An item with none inside it: an annotation, or a plain instruction written bare. */
+  private writeFlat(item: WrittenItem): void {
+    const d = this.itemDelegate ??= this.makeDelegate();
+    if (item.annotation) {
+      d.onCodeMetadataExpr?.(
+        item.e as Parameters<NonNullable<typeof d.onCodeMetadataExpr>>[0],
+      );
+      return;
+    }
+    new ExprVisitor(d).visitShallow(item.e, () => {});
   }
 
   /** One delegate for every item: its callbacks read the writer's state as they run. */
   private itemDelegate: ExprVisitorDelegate | undefined;
 
-  private writeItem(item: WrittenItem): void {
+  private *writeItem(item: WrittenItem): WriteSteps<void> {
     const d = this.itemDelegate ??= this.makeDelegate();
     const e = item.e;
-    if (item.annotation) {
-      d.onCodeMetadataExpr?.(e as Parameters<NonNullable<typeof d.onCodeMetadataExpr>>[0]);
-      return;
-    }
     if (!STRUCTURED.has(e.kind)) {
-      if (!item.folded) {
-        new ExprVisitor(d).visitShallow(e, () => {});
-        return;
-      }
       this.puts('(', NC.None);
       this.indent += 2;
       new ExprVisitor(d).visitShallow(e, () => {});
-      this.writeItems(item.inner);
+      yield this.writeItems(item.inner);
       this.close(NC.Newline);
       return;
     }
@@ -1784,7 +1791,7 @@ class WatWriter extends ModuleContext {
         if (!item.folded) {
           if (isLoop) d.beginLoopExpr?.(e);
           else d.beginBlockExpr?.(e);
-          this.writeItems(first);
+          yield this.writeItems(first);
           if (isLoop) d.endLoopExpr?.(e);
           else d.endBlockExpr?.(e);
           return;
@@ -1801,7 +1808,7 @@ class WatWriter extends ModuleContext {
           this.declaredBlockType(e),
         );
         this.indent += 2;
-        this.writeItems(first);
+        yield this.writeItems(first);
         this.endBlock();
         this.close(NC.Newline);
         return;
@@ -1809,7 +1816,7 @@ class WatWriter extends ModuleContext {
       case 'try_table': {
         if (!item.folded) {
           d.beginTryTableExpr?.(e);
-          this.writeItems(first);
+          yield this.writeItems(first);
           d.endTryTableExpr?.(e);
           return;
         }
@@ -1822,7 +1829,7 @@ class WatWriter extends ModuleContext {
         this.indent += 2;
         for (const tc of e.catches) this.writeTableCatch(tc);
         this.beginBlock(this.shownLabel(e.label), LabelType.TryTable, this.declaredBlockType(e));
-        this.writeItems(first);
+        yield this.writeItems(first);
         this.endBlock();
         this.close(NC.Newline);
         return;
@@ -1830,15 +1837,15 @@ class WatWriter extends ModuleContext {
       case 'try': {
         if (!item.folded) {
           d.beginTryExpr?.(e);
-          this.writeItems(first);
+          yield this.writeItems(first);
           if (e.delegate !== undefined) {
             d.onDelegateExpr?.(e);
             return;
           }
-          e.catches.forEach((c, i) => {
+          for (const [i, c] of e.catches.entries()) {
             d.onCatchExpr?.(e, c, i);
-            this.writeItems(rest[i] ?? []);
-          });
+            yield this.writeItems(rest[i] ?? []);
+          }
           d.endTryExpr?.(e);
           return;
         }
@@ -1852,7 +1859,7 @@ class WatWriter extends ModuleContext {
         this.puts('(', NC.None);
         this.putsNewline('do');
         this.indent += 2;
-        this.writeItems(first);
+        yield this.writeItems(first);
         this.close(NC.Newline);
         if (e.delegate !== undefined) {
           this.puts('(', NC.None);
@@ -1861,7 +1868,7 @@ class WatWriter extends ModuleContext {
           this.writeVar(e.delegate, 'label', NC.None);
           this.close(NC.Newline);
         } else {
-          e.catches.forEach((c, i) => {
+          for (const [i, c] of e.catches.entries()) {
             this.puts('(', NC.None);
             if (c.tag !== undefined) {
               this.putsSpace(c.isRef ? 'catch_ref' : 'catch');
@@ -1870,9 +1877,9 @@ class WatWriter extends ModuleContext {
               this.putsNewline(c.isRef ? 'catch_all_ref' : 'catch_all');
             }
             this.indent += 2;
-            this.writeItems(rest[i] ?? []);
+            yield this.writeItems(rest[i] ?? []);
             this.close(NC.Newline);
-          });
+          }
         }
         this.endBlock();
         this.close(NC.Newline);
@@ -1882,9 +1889,9 @@ class WatWriter extends ModuleContext {
         const [elseArm = []] = rest;
         if (!item.folded) {
           d.beginIfExpr?.(e);
-          this.writeItems(first);
+          yield this.writeItems(first);
           d.afterIfTrueExpr?.(e);
-          this.writeItems(elseArm);
+          yield this.writeItems(elseArm);
           d.endIfExpr?.(e);
           return;
         }
@@ -1896,20 +1903,20 @@ class WatWriter extends ModuleContext {
         this.newline(true);
         this.indent += 2;
         // `(if bt foldedinstr* (then …))`: the items written before `(then`.
-        this.writeItems(item.inner);
+        yield this.writeItems(item.inner);
         this.beginBlock(this.shownLabel(e.label), LabelType.If, this.declaredBlockType(e));
         if (item.inner.length > 0) this.newline(true);
         this.puts('(', NC.None);
         this.putsNewline('then');
         this.indent += 2;
-        this.writeItems(first);
+        yield this.writeItems(first);
         this.close(NC.Newline);
         if (e.ifFalse !== null && e.ifFalse.children.length > 0) {
           this.newline(true);
           this.puts('(', NC.None);
           this.putsNewline('else');
           this.indent += 2;
-          this.writeItems(elseArm);
+          yield this.writeItems(elseArm);
           this.close(NC.Newline);
         }
         this.endBlock();
@@ -1945,7 +1952,7 @@ class WatWriter extends ModuleContext {
    * untouched so the caller can fail loudly rather than emit something that
    * will not reparse.
    */
-  private writeFoldedConstExpr(e: Expr): boolean {
+  private *writeFoldedConstExpr(e: Expr): WriteSteps<boolean> {
     const operands = constExprOperands(e);
     if (operands === null) return false;
     for (const operand of operands) {
@@ -1968,7 +1975,7 @@ class WatWriter extends ModuleContext {
       // not parse. `writeInstrHead` is what was meant: the head alone.
       this.writeInstrHead(e);
       for (const operand of operands) {
-        if (!this.writeFoldedConstExpr(operand)) return false;
+        if (!(yield this.writeFoldedConstExpr(operand))) return false;
       }
       this.close(NC.Space);
       return true;
@@ -2773,7 +2780,7 @@ class WatWriter extends ModuleContext {
     const forms = this.opts.asWritten ? writtenForms(this.module, func) : undefined;
     const written = forms === undefined ? null : this.writtenItems(func.body.children, forms);
     if (written !== null) {
-      this.writeItems(written);
+      runWriteSteps(this.writeItems(written));
     } else {
       this.writeExprList(func.body.children);
     }
@@ -2852,7 +2859,7 @@ class WatWriter extends ModuleContext {
     // `writeFoldedConstExpr` rather than the usual `writeInitExpr`.
     const init = t.init?.children ?? [];
     if (init.length === 1) {
-      if (!this.writeFoldedConstExpr(init[0]!)) {
+      if (!runWriteSteps(this.writeFoldedConstExpr(init[0]!))) {
         throw new Error(
           `wat writer: table initializer is not a constant expression ` +
             `(${init[0]!.kind}); it cannot be written in the folded form ` +

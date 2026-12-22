@@ -81,7 +81,10 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       4,000). (B2) ✅ 2026-12-22: the three recursive paths the shapes found are loops: constant
       expressions in `wasm-objdump` and the validator, `i64.add128` (spill-stack-values); each
       ≥ 65,536 (`nesting_past_limit.test.ts`). (B2b) ✅ the same day (owner: "yes, fix those three and
-      add their shapes"): lower-block-params, pick-load-signs, non-nullable-locals, 4 shapes (59). (B3) each pass from A1 whose fix is
+      add their shapes"): lower-block-params, pick-load-signs, non-nullable-locals, 4 shapes (59). (B2c) ✅ 12-22: the other
+      recursive helpers (`ir/deep.ts`, `deep_helpers.test.ts`). It found two defects the limit
+      does not stop: CodeFolding refused FLAT code with ~4,000 equal trailing statements (4.2.0
+      too); SimplifyGlobals doubled its time per nested condition (22: 24 s → 2 ms). (B3) each pass from A1 whose fix is
       local. **A1 at -O2 done (2026-12-17, Node 24, 55 shapes):** MergeBlocks' `_liftFrom` ran out of
       stack at 2,000 on 12 shapes and copied `before` per level (×3–7 MB on 6): ✅ a loop, one
       shared list, output unchanged. ✅ SimplifyLocals' sink round: a set's height, flags and

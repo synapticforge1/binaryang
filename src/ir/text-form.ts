@@ -85,6 +85,7 @@
 import type { Expr, Func, Module } from './ir.ts';
 import { countImports } from './ir.ts';
 import { ExternalKind } from '../core/binary.ts';
+import { deepFn } from './deep.ts';
 import { ExprVisitor, type ExprVisitorDelegate } from './expr-visitor.ts';
 import { Result } from '../core/result.ts';
 
@@ -186,7 +187,7 @@ function scattered(ops: readonly Expr[], first: number): boolean {
  * $cmp) (i32.const 0))`, `$cmp` taking two 2-value results): 6 of 26,896
  * corpus functions, whose forms were then recorded instead of predicted.
  */
-function items(e: Expr): number {
+const items = deepFn<Expr, number>((e, of) => {
   switch (e.kind) {
     case 'pop':
       return 0;
@@ -194,19 +195,19 @@ function items(e: Expr): number {
     case 'loop':
     case 'try':
     case 'try_table':
-      return sumItems(e.params?.values ?? []) + 1;
+      return sumItems(e.params?.values ?? [], of) + 1;
     case 'if':
       return 1;
     default: {
       const ops = operandsOf(e);
       const first = ops.findIndex((op) => op.kind !== 'pop');
-      return first !== -1 && scattered(ops, first) ? sumItems(ops) + 1 : 1;
+      return first !== -1 && scattered(ops, first) ? sumItems(ops, of) + 1 : 1;
     }
   }
-}
+}, () => 0);
 
-function sumItems(es: readonly Expr[]): number {
-  return es.reduce((n, x) => n + items(x), 0);
+function sumItems(es: readonly Expr[], of: (e: Expr) => number = items): number {
+  return es.reduce((n, x) => n + of(x), 0);
 }
 
 /** Each instruction's written form for `f`, in binary order, or `undefined` — predicted. */

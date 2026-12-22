@@ -112,6 +112,7 @@ import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { mapChildrenShallow, walkExpression } from '../ir/walk.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
 import { type BlockResult, BrOnOp, heapAbstract, type Var, varIndex, varName } from '../ir/ir.ts';
+import { runSteps, type Steps } from '../ir/deep.ts';
 import { pushAll } from '../core/arrays.ts';
 
 /** Whether any construct in `e` keeps block parameters. */
@@ -194,29 +195,6 @@ function led(r: RegionExpr, lead: Expression[], rest: Expression[]): RegionExpr 
   return { ...r, children: [...lead, ...rest] } as RegionExpr;
 }
 
-/**
- * One step of the lowering: it yields a step it needs done and is given that step's result. The
- * steps call each other once a nesting level, so {@link run} keeps the open ones on a list of its
- * own instead of the host stack (open-work 60 B2b), as `mapWithSequences` does.
- */
-type Steps<T> = Generator<Steps<unknown>, T, unknown>;
-
-function run<T>(root: Steps<T>): T {
-  const open: Steps<unknown>[] = [root];
-  let input: unknown;
-  for (;;) {
-    const step = open[open.length - 1]!.next(input);
-    input = undefined;
-    if (!step.done) {
-      open.push(step.value);
-      continue;
-    }
-    open.pop();
-    if (open.length === 0) return step.value as T;
-    input = step.value;
-  }
-}
-
 /** One function's lowering. */
 class Lowering {
   /** The parametrised loops whose bodies are being lowered, by label. */
@@ -231,7 +209,7 @@ class Lowering {
 
   /** A sequence, lowered. */
   lower(children: readonly Expression[]): Expression[] {
-    return run(this.sequence(children));
+    return runSteps(this.sequence(children));
   }
 
   /** A sequence, lowered: each statement, split where it must be. */

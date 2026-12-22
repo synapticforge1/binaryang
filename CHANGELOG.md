@@ -12,6 +12,10 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - An error the library or the CLI reports in place of another (a file that cannot be opened, nesting
   too deep for the optimizer, a `wabt-compat` failure) now carries the original as `cause`. The
   messages are unchanged.
+- **Fixed: the optimizer refused some flat code as nested too deep.** Two places in a function
+  ending in the same few thousand statements before an `unreachable` or a `return` stopped
+  `--code-folding` with "the module nests deeper than this tool can follow" (from about 4,000
+  statements at `-Oz` on Node, more on Bun), though nothing in it nests.
 
 - **Output change. From `-O2`, and at `-Os` / `-Oz`, a `block` no branch names is written without
   its `block` and `end`, as upstream's writer does (StackIR `removeUnneededBlocks`); added:

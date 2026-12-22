@@ -228,7 +228,7 @@ class NameGenerator {
 
     for (const func of m.functions) this.nameLocals(func);
     for (const func of allFuncs) {
-      this.generateLabelNames(func.body.children, { count: 0 });
+      this.generateLabelNames(func.body.children);
     }
   }
 
@@ -327,13 +327,23 @@ class NameGenerator {
     item.name = name;
   }
 
-  private generateLabelNames(exprs: Expr[], counter: { count: number }): void {
-    for (const e of exprs) {
+  private generateLabelNames(exprs: readonly Expr[]): void {
+    // What is left to name, the next at the end: a node, or one whose entry values are done.
+    const left: { e: Expr; entered: boolean }[] = [];
+    const later = (list: readonly Expr[]): void => {
+      for (let i = list.length - 1; i >= 0; i--) left.push({ e: list[i]!, entered: false });
+    };
+    later(exprs);
+    let count = 0;
+    while (left.length > 0) {
+      const { e, entered } = left.pop()!;
       // A carrier's entry values come first in the text, and were its preceding
       // siblings before S6 step 5 stage (c1) moved them into the node — so a
       // block among them is named, and numbered, before the carrier.
-      if ('params' in e && e.params !== undefined) {
-        this.generateLabelNames(e.params.values, counter);
+      if (!entered && 'params' in e && e.params !== undefined) {
+        left.push({ e, entered: true });
+        later(e.params.values);
+        continue;
       }
       // Each kind its own prefix, one counter per function, as upstream: `$B` block, `$L` loop,
       // `$I` if, `$T` try and try_table (every one was `$B`).
@@ -341,20 +351,20 @@ class NameGenerator {
         case 'block':
         case 'loop': {
           const prefix = e.kind === 'block' ? 'B' : 'L';
-          if (!e.label) (e as { label: string }).label = this.make(prefix, counter.count++);
-          this.generateLabelNames(e.kind === 'block' ? e.children : e.body.children, counter);
+          if (!e.label) (e as { label: string }).label = this.make(prefix, count++);
+          later(e.kind === 'block' ? e.children : e.body.children);
           break;
         }
         case 'if': {
-          if (!e.label) (e as { label: string }).label = this.make('I', counter.count++);
-          this.generateLabelNames(e.ifTrue.children, counter);
-          this.generateLabelNames(e.ifFalse?.children ?? [], counter);
+          if (!e.label) (e as { label: string }).label = this.make('I', count++);
+          later(e.ifFalse?.children ?? []);
+          later(e.ifTrue.children);
           break;
         }
         case 'try':
         case 'try_table': {
-          if (!e.label) (e as { label: string }).label = this.make('T', counter.count++);
-          this.generateLabelNames(e.body.children, counter);
+          if (!e.label) (e as { label: string }).label = this.make('T', count++);
+          later(e.body.children);
           break;
         }
       }

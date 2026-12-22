@@ -30,13 +30,12 @@
 
 import {
   asRegion,
-  type Expression,
   makeRefFunc,
   makeRegion,
   type RegionExpr,
   type RegionInput,
 } from './expressions.ts';
-import { visitChildren } from './walk.ts';
+import { walkExpression } from './walk.ts';
 import type { ExprType } from './ir.ts';
 import { None, ValType } from './types.ts';
 import type { ValueType } from './gc-types.ts';
@@ -339,11 +338,11 @@ export function elemFuncEntry(func: string | Var): RegionExpr {
  */
 export function elemFuncNames(seg: ElementSegment): string[] {
   const out: string[] = [];
-  const visit = (e: Expression): void => {
-    if (e.kind === 'ref.func' && e.func.kind === 'name') out.push(e.func.name);
-    visitChildren(e, visit);
-  };
-  for (const entry of seg.elemExprs) visit(entry);
+  for (const entry of seg.elemExprs) {
+    walkExpression(entry, (e) => {
+      if (e.kind === 'ref.func' && e.func.kind === 'name') out.push(e.func.name);
+    });
+  }
   return out;
 }
 

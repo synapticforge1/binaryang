@@ -92,6 +92,7 @@ import {
   visitChildren,
   walkExpression,
 } from '../ir/walk.ts';
+import { runSteps, type Steps } from '../ir/deep.ts';
 import { unique } from '../ir/made-up-names.ts';
 import { deepKey } from './code-folding.ts';
 
@@ -1517,6 +1518,10 @@ function _simpleBr(region: { children: Expression[] }): BreakExpr | undefined {
  * tried again.
  */
 function _setIf(s: SetOrTee): Expression[] | undefined {
+  return s.value.kind === ExpressionKind.If ? runSteps(_setIfSteps(s)) : undefined;
+}
+
+function* _setIfSteps(s: SetOrTee): Steps<Expression[] | undefined> {
   const iff = s.value;
   if (
     iff.kind !== ExpressionKind.If || iff.ifFalse === null || iff.type === None ||
@@ -1524,10 +1529,6 @@ function _setIf(s: SetOrTee): Expression[] | undefined {
     blockParamsOf(iff) !== undefined || branchTargets(iff.ifTrue).has(iff.label) ||
     branchTargets(iff.ifFalse).has(iff.label)
   ) return undefined;
-  const again = (value: Expression): Expression[] => {
-    const set = { ...s, value } as SetOrTee;
-    return _setIf(set) ?? [set];
-  };
   // WithBrArm.
   for (
     const [one, two, flip] of [[iff.ifTrue, iff.ifFalse, false], [
@@ -1541,7 +1542,9 @@ function _setIf(s: SetOrTee): Expression[] | undefined {
     const v = _armValue(two);
     if (v === undefined) continue;
     const cond = flip ? makeUnary(UnaryOp.EqzI32, iff.condition) : iff.condition;
-    return [makeBreak(labelName(br.target), cond), ...v.prefix, ...again(v.value)];
+    const set = { ...s, value: v.value } as SetOrTee;
+    const again = ((yield _setIfSteps(set)) as Expression[] | undefined) ?? [set];
+    return [makeBreak(labelName(br.target), cond), ...v.prefix, ...again];
   }
   // WithCopyArm.
   const x = requireIndex(s.var, 'local index');
@@ -1558,7 +1561,7 @@ function _setIf(s: SetOrTee): Expression[] | undefined {
   const v = _armValue(arm);
   if (v === undefined) return undefined;
   const set = makeLocalSet(s.var, v.value);
-  const inner = _setIf(set) ?? [set];
+  const inner = ((yield _setIfSteps(set)) as Expression[] | undefined) ?? [set];
   const one = {
     ...iff,
     type: None,

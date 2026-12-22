@@ -1063,32 +1063,39 @@ function isIntegerType(t: ExprType | undefined): t is typeof ValType.I32 | typeo
   return t === ValType.I32 || t === ValType.I64;
 }
 
+/** What `e` compares with zero or null, if it is an `eqz` or a `ref.is_null`. */
+function _tested(e: Expression): Expression | undefined {
+  if (e.kind === ExpressionKind.Unary) return EQZ.has(e.opcode) ? e.value : undefined;
+  return e.kind === ExpressionKind.RefIsNull ? e.value : undefined;
+}
+
 function parseInternal(
   e: Expression,
   ops: LocalOperations,
   allowed: Kind,
   ctx: ConstraintContext,
 ): Parsed | undefined {
-  const parseEqZArgument = (value: Expression): Parsed | undefined => {
+  // A chain of `eqz` / `ref.is_null`: what the innermost one tests, negated once per outer one.
+  if (_tested(e) !== undefined) {
+    let value = e;
+    let tests = 0;
+    for (let next = _tested(value); next !== undefined; next = _tested(value)) {
+      value = next;
+      tests++;
+    }
     // Only an exact constraint can be negated.
-    const parsed = parseInternal(value, ops, 'exact', ctx);
-    if (parsed !== undefined) {
-      return { constraint: negateLocalConstraint(parsed.constraint), kind: 'exact' };
-    }
-    const local = getLocal(value);
-    if (local !== undefined) {
-      const zero = zeroOf(value.type, ctx);
-      if (zero === undefined) return undefined;
+    let constraint = parseInternal(value, ops, 'exact', ctx)?.constraint;
+    if (constraint === undefined) {
+      const local = getLocal(value);
+      const zero = local === undefined ? undefined : zeroOf(value.type, ctx);
+      if (local === undefined || zero === undefined) return undefined;
       ops.parse(value);
-      return { constraint: { local, constraint: cons(Op.Eq, zero) }, kind: 'exact' };
+      constraint = { local, constraint: cons(Op.Eq, zero) };
+      tests--;
     }
-    return undefined;
-  };
-
-  if (e.kind === ExpressionKind.Unary) {
-    return EQZ.has(e.opcode) ? parseEqZArgument(e.value) : undefined;
+    for (; tests > 0; tests--) constraint = negateLocalConstraint(constraint);
+    return { constraint, kind: 'exact' };
   }
-  if (e.kind === ExpressionKind.RefIsNull) return parseEqZArgument(e.value);
 
   const parseBinaryArguments = (
     op: Op,

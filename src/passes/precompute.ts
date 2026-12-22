@@ -60,6 +60,7 @@ import { ExternalKind } from '../core/binary.ts';
 import { ValType } from '../ir/types.ts';
 import { deepEffects, hasSideEffects } from '../ir/effects.ts';
 import { mapExpression } from '../ir/walk.ts';
+import { deepFn } from '../ir/deep.ts';
 import { evalBinary, evalUnary, foldedLiteral } from '../interp/numeric.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 
@@ -144,22 +145,22 @@ const _removable = (e: Expression): boolean => !hasSideEffects(deepEffects(e));
  * write): a constant; `(local.tee $l v)` of such a value; an unlabeled block
  * of plain `local.set`s ending in one. `stmts` are the writes, in order.
  */
-function _settled(e: Expression): { stmts: Expression[]; value: ConstExpr } | undefined {
+const _settled = deepFn<Expression, Settled | undefined>((e, of) => {
   switch (e.kind) {
     case ExpressionKind.Const:
       return { stmts: [], value: e };
     case ExpressionKind.LocalTee: {
-      const v = _settled(e.value);
+      const v = of(e.value);
       if (v === undefined) return undefined;
       return { stmts: [...v.stmts, makeLocalSet(e.var, makeConst(v.value.value))], value: v.value };
     }
     case ExpressionKind.Block: {
       if (e.label !== '' || e.children.length < 2) return undefined;
-      const last = _settled(e.children[e.children.length - 1]!);
+      const last = of(e.children[e.children.length - 1]!);
       if (last === undefined) return undefined;
       const stmts = e.children.slice(0, -1);
       if (
-        !stmts.every((s) => s.kind === ExpressionKind.LocalSet && _settled(s.value) !== undefined)
+        !stmts.every((s) => s.kind === ExpressionKind.LocalSet && of(s.value) !== undefined)
       ) {
         return undefined;
       }
@@ -167,6 +168,11 @@ function _settled(e: Expression): { stmts: Expression[]; value: ConstExpr } | un
     }
   }
   return undefined;
+}, () => undefined);
+
+interface Settled {
+  stmts: Expression[];
+  value: ConstExpr;
 }
 
 /** `value` after the writes `stmts`: the value alone when there are none. */

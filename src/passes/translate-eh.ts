@@ -81,7 +81,8 @@ import type { ValueType } from '../ir/gc-types.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { ExternalKind } from '../core/binary.ts';
 import { None, Unreachable, ValType } from '../ir/types.ts';
-import { mapChildrenShallow, visitChildren, walkExpression } from '../ir/walk.ts';
+import { mapChildrenSteps, runSteps, type Steps } from '../ir/deep.ts';
+import { visitChildren, walkExpression } from '../ir/walk.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { type BlockResult, type Var, varIndex, varName } from '../ir/ir.ts';
 import { pushAll } from '../core/arrays.ts';
@@ -160,18 +161,18 @@ function analyze(fn: WasmFunction): Analysis {
     throw new Error(`TranslateToExnref: ${what} names "${label}", which is not an enclosing label`);
   };
 
-  const within = (scope: Scope, visit: () => void): void => {
+  const within = function* (scope: Scope, inside: readonly Expression[]): Steps<void> {
     if (scope.label !== null) a.labels.add(scope.label);
     scopes.push(scope);
-    visit();
+    for (const c of inside) yield scan(c);
     scopes.pop();
   };
 
-  const scan = (e: Expression): void => {
+  const scan = function* (e: Expression): Steps<void> {
     switch (e.kind) {
       case ExpressionKind.Try: {
         a.legacy = true;
-        e.params?.values.forEach(scan);
+        for (const v of e.params?.values ?? []) yield scan(v);
         if (e.delegate !== undefined) {
           // Relative to the try's PARENT scope, so resolve before entering it.
           let i = find(labelName(e.delegate), 'a delegate');
@@ -184,8 +185,8 @@ function analyze(fn: WasmFunction): Analysis {
           a.delegateDest.set(e, dest!); // scopes[0] is the function: the loop always settles
           if (dest !== CALLER) a.delegateTargets.add(dest!);
         }
-        within({ kind: 'try', label: e.label, node: e }, () => scan(e.body));
-        e.catches.forEach((c, clause) => {
+        yield within({ kind: 'try', label: e.label, node: e }, [e.body]);
+        for (const [clause, c] of e.catches.entries()) {
           // Legacy EH has no `catch_ref`; a clause claiming one did not come from
           // a legacy module, and translating it would guess at its meaning.
           if (c.isRef) {
@@ -193,8 +194,8 @@ function analyze(fn: WasmFunction): Analysis {
               'TranslateToExnref: a legacy try clause marked catch_ref is not legacy EH',
             );
           }
-          within({ kind: 'catch', label: e.label, node: e, clause }, () => scan(c.body));
-        });
+          yield within({ kind: 'catch', label: e.label, node: e, clause }, [c.body]);
+        }
         return;
       }
       case ExpressionKind.Rethrow: {
@@ -213,24 +214,24 @@ function analyze(fn: WasmFunction): Analysis {
       }
       case ExpressionKind.If:
         // The condition is evaluated before the `if` opens its label.
-        e.params?.values.forEach(scan);
-        scan(e.condition);
-        within({ kind: 'label', label: e.label || null }, () => {
-          scan(e.ifTrue);
-          if (e.ifFalse) scan(e.ifFalse);
-        });
+        for (const v of e.params?.values ?? []) yield scan(v);
+        yield scan(e.condition);
+        yield within(
+          { kind: 'label', label: e.label || null },
+          e.ifFalse ? [e.ifTrue, e.ifFalse] : [e.ifTrue],
+        );
         return;
       case ExpressionKind.Block:
       case ExpressionKind.Loop:
       case ExpressionKind.TryTable:
-        within({ kind: 'label', label: e.label }, () => visitChildren(e, scan));
+        yield within({ kind: 'label', label: e.label }, childrenOf(e));
         return;
       default:
-        visitChildren(e, scan);
+        for (const c of childrenOf(e)) yield scan(c);
     }
   };
 
-  scan(fn.body);
+  runSteps(scan(fn.body));
   return a;
 }
 
@@ -266,17 +267,15 @@ function translateFunction(fn: WasmFunction, paramsOf: (tag: Var) => ValueType[]
   const exnLocalOf = new Map<TryExpr, number>();
   let depth = 0;
 
-  const tx = (e: Expression): Expression => {
-    if (e.kind === ExpressionKind.Try) return txTry(e);
+  const tx = function* (e: Expression): Steps<Expression> {
+    if (e.kind === ExpressionKind.Try) return (yield txTry(e)) as Expression;
     if (e.kind === ExpressionKind.Rethrow) {
       const exn = exnLocalOf.get(a.rethrowDest.get(e)!.node)!;
       return makeThrowRef(makeLocalGet(varIndex(exn), ValType.ExnRef));
     }
-    return mapChildrenShallow(e, tx);
+    return (yield mapChildrenSteps(e, tx)) as Expression;
   };
-  const txRegion = (r: RegionExpr): RegionExpr => mapChildrenShallow(r, tx) as RegionExpr;
-
-  const txTry = (t: TryExpr): Expression => {
+  const txTry = function* (t: TryExpr): Steps<Expression> {
     const targeted = rethrowTargeted.has(t);
     if (targeted) {
       depth++;
@@ -286,8 +285,9 @@ function translateFunction(fn: WasmFunction, paramsOf: (tag: Var) => ValueType[]
       }
       exnLocalOf.set(t, exnLocals[depth - 1]!);
     }
-    let body = txRegion(t.body);
-    const catchBodies = t.catches.map((c) => txRegion(c.body));
+    let body = (yield tx(t.body)) as RegionExpr;
+    const catchBodies: RegionExpr[] = [];
+    for (const c of t.catches) catchBodies.push((yield tx(c.body)) as RegionExpr);
     if (targeted) depth--;
 
     const type = t.type!;
@@ -366,7 +366,7 @@ function translateFunction(fn: WasmFunction, paramsOf: (tag: Var) => ValueType[]
     return makeBlock(items, out, type);
   };
 
-  fn.body = txRegion(fn.body);
+  fn.body = runSteps(tx(fn.body)) as RegionExpr;
 
   if (callerTrampoline !== null) {
     const results = fn.sig.results;
@@ -392,6 +392,15 @@ function translateFunction(fn: WasmFunction, paramsOf: (tag: Var) => ValueType[]
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
+
+/** `e`'s direct children, in evaluation order. */
+function childrenOf(e: Expression): Expression[] {
+  const kids: Expression[] = [];
+  visitChildren(e, (c) => {
+    kids.push(c);
+  });
+  return kids;
+}
 
 /** The type a list of values has together: none, the one value's, or a tuple. */
 function typeOfValues(values: readonly ValueType[]): BlockResult {

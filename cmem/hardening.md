@@ -243,13 +243,11 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   three paths stages 1–4 never reached still recursed: constant expressions in `wasm-objdump`
   (1,264 Node 22) and the validator (2,272), `i64.add128` in the optimizer (3,200). ✅ Loops since
   2026-12-22 (open-work 60 B2; add128 was spill-stack-values), each ≥ 65,536 on Bun, Node 22 / 24.
-  **Three more that no shape reached** (B2b: a scan for functions that call themselves, then 12
-  modules; Node 24, held / failed): lower-block-params (2,000 / 3,000), pick-load-signs (3,000 /
-  4,000), non-nullable-locals (4,000 / 6,000). ✅ Loops the same day, with shapes `loopparam`,
-  `overparam`, `signedload`, `nonnull` (59 now); `overparam` found a 4th, spill-stack-values'
-  chain of moved statements (2,048). Whole optimizer (-O3 / -Oz) ≥ 65,536 on
-  all four, Bun, Node 22 and 24. Still recursive, not shown to be reached: `takesFromStack`, `reachesStack`, `rebuild` (CodeFolding, SimplifyLocals),
-  OptimizeInstructions' `_isPure` / `_maxBits`, Flatten, Asyncify, translate-eh. Next lowest: `if` in
+  **More that no shape reached** (B2b: a scan for functions that call themselves): lower-block-params,
+  pick-load-signs, non-nullable-locals, spill-stack-values' moved statements. ✅ Loops the same day,
+  4 shapes (59 now), ≥ 65,536. **B2c:** a module built for each of the scan's others: ~20 ran out at
+  2,000–8,000 (Node 24). ✅ All through `ir/deep.ts` (`deepFn`, `runSteps`), 22 cases in
+  `deep_helpers.test.ts`. Left, bounded: `structuralJson` (JSON.stringify). Next lowest: `if` in
   `else` arms, `wasm2wat` and `fold` 7,296 on every V8 runtime and both browsers; `ref.eq` 8,064
   (2 nodes a level). Logs kept outside the repo until recorded in full.
 - **Memory: the 64 MB budget (owner, 2026-12-07).** Run 2 reached 15 GB on this machine (six

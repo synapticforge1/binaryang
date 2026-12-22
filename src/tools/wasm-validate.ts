@@ -176,8 +176,11 @@ function branchOffsets(module: object): Set<number> {
 function refuseIndexedBlockTypes(module: object, errors: ErrorList): Result {
   let result: Result = Result.Ok;
   const seen = new Set<object>();
-  const visit = (node: unknown): void => {
-    if (node === null || typeof node !== 'object' || seen.has(node)) return;
+  // In source order, so the errors are: an object's values wait with the first of them on top.
+  const left: object[] = [module];
+  while (left.length > 0) {
+    const node = left.pop()!;
+    if (seen.has(node)) continue;
     seen.add(node);
     const rec = node as Record<string, unknown>;
     if (
@@ -186,11 +189,10 @@ function refuseIndexedBlockTypes(module: object, errors: ErrorList): Result {
       addError(errors, locOf(rec as { loc?: Location }), 'expected valid block signature type');
       result = Result.Error;
     }
-    for (const value of Object.values(rec)) {
-      if (value !== null && typeof value === 'object') visit(value);
+    for (const value of Object.values(rec).reverse()) {
+      if (value !== null && typeof value === 'object') left.push(value);
     }
-  };
-  visit(module);
+  }
   return result;
 }
 

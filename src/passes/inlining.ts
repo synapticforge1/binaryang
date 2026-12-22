@@ -64,9 +64,7 @@ import {
   makeUnary,
   makeUnreachable,
   makeV128Const,
-  type RefIsNullExpr,
   typeOf,
-  type UnaryExpr,
   UnaryOp,
 } from '../ir/expressions.ts';
 import { elemFuncNames, type Local, type WasmFunction, type WasmModule } from '../ir/module.ts';
@@ -81,6 +79,7 @@ import {
   visitChildren,
   walkExpression,
 } from '../ir/walk.ts';
+import { deepFn } from '../ir/deep.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
 import { pushAll } from '../core/arrays.ts';
 import { slots } from '../ir/derive-types.ts';
@@ -270,10 +269,12 @@ type SplitMode =
  *  Notably NOT `Const` (no benefit — already trivial), NOT `Binary` (compute
  *  cost matters). Matches `WebAssembly/binaryen/src/passes/Inlining.cpp:1222`. */
 function isSimple(e: Expression): boolean {
-  if (e.type === Unreachable) return false;
-  if (e.kind === ExpressionKind.LocalGet || e.kind === ExpressionKind.GlobalGet) return true;
-  if (e.kind === ExpressionKind.Unary) return isSimple((e as UnaryExpr).value);
-  if (e.kind === ExpressionKind.RefIsNull) return isSimple((e as RefIsNullExpr).value);
+  let at = e;
+  while (at.type !== Unreachable) {
+    if (at.kind === ExpressionKind.LocalGet || at.kind === ExpressionKind.GlobalGet) return true;
+    if (at.kind !== ExpressionKind.Unary && at.kind !== ExpressionKind.RefIsNull) return false;
+    at = at.value;
+  }
   return false;
 }
 
@@ -786,22 +787,29 @@ function substituteBody(
  * inlined there (the mirror of the `hasTry` rule in `inlineCallsIn`, for the caller's side).
  */
 function tailCallUnderTry(fn: WasmFunction): boolean {
-  let found = false;
-  const visit = (e: Expression, inTry: boolean): void => {
-    if (found) return;
-    const isTry = e.kind === ExpressionKind.Try || e.kind === ExpressionKind.TryTable;
-    if (
-      inTry && (e.kind === ExpressionKind.Call || e.kind === ExpressionKind.CallIndirect ||
-        e.kind === ExpressionKind.CallRef) &&
-      (e as { isReturn?: true }).isReturn
-    ) {
-      found = true;
-      return;
-    }
-    visitChildren(e, (c) => visit(c, inTry || isTry));
-  };
-  visit(fn.body, false);
-  return found;
+  let hasTry = false;
+  let tailCalls = false;
+  walkExpression(fn.body, (e) => {
+    if (e.kind === ExpressionKind.Try || e.kind === ExpressionKind.TryTable) hasTry = true;
+    else if (isTailCall(e)) tailCalls = true;
+  });
+  if (!hasTry || !tailCalls) return false;
+  const left: { e: Expression; inTry: boolean }[] = [{ e: fn.body, inTry: false }];
+  while (left.length > 0) {
+    const { e, inTry } = left.pop()!;
+    if (inTry && isTailCall(e)) return true;
+    const within = inTry || e.kind === ExpressionKind.Try || e.kind === ExpressionKind.TryTable;
+    visitChildren(e, (c) => {
+      left.push({ e: c, inTry: within });
+    });
+  }
+  return false;
+}
+
+/** A `return_call`, `return_call_indirect` or `return_call_ref`. */
+function isTailCall(e: Expression): boolean {
+  return (e.kind === ExpressionKind.Call || e.kind === ExpressionKind.CallIndirect ||
+    e.kind === ExpressionKind.CallRef) && (e as { isReturn?: true }).isReturn === true;
 }
 
 // ---------------------------------------------------------------------------
@@ -954,10 +962,12 @@ function inlineCallSite(
  * the two values under it — "expected 3 elements on the stack for branch, found
  * 1" at -O3 (`proposals/custom-descriptors`, 2026-09-29).
  */
-function takesFromStack(e: Expression): boolean {
-  return e.kind === ExpressionKind.Pop || e.kind === ExpressionKind.BrOn ||
-    operandsInOrder(e).some(takesFromStack);
-}
+const takesFromStack = deepFn<Expression, boolean>(
+  (e, of) =>
+    e.kind === ExpressionKind.Pop || e.kind === ExpressionKind.BrOn ||
+    operandsInOrder(e).some((o) => of(o)),
+  () => false,
+);
 
 /**
  * Whether a call's operands are ONE multi-value operand's results, whole: `(call $f (pop) (call $g
