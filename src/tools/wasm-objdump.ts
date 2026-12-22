@@ -852,13 +852,22 @@ function constOffset(e: RegionExpr | undefined): bigint | undefined {
   return undefined;
 }
 
-/** A constant expression's instructions, in the order the binary has them. */
-function instructions(e: Expression, out: Expression[]): Expression[] {
-  visitChildren(e, (c) => {
-    instructions(c, out);
-  });
-  out.push(e);
-  return out;
+/**
+ * A constant expression's instructions, in the order the binary has them: operands first. On a
+ * worklist, not the host stack (open-work 60 B2): each node before its operands, last operand
+ * first, then the whole list reversed.
+ */
+function instructions(e: Expression): Expression[] {
+  const out: Expression[] = [];
+  const work = [e];
+  while (work.length > 0) {
+    const n = work.pop()!;
+    out.push(n);
+    visitChildren(n, (c) => {
+      work.push(c);
+    });
+  }
+  return out.reverse();
 }
 
 /** An instruction's mnemonic, as upstream's `Opcode::GetName`. */
@@ -885,7 +894,7 @@ function mnemonic(e: Expression): string {
  * An offset prints its integer unsigned, a global's and an element's signed.
  */
 function initExpr(e: RegionExpr | undefined, unsigned: boolean, names: Names): string {
-  const insts = e === undefined ? [] : e.children.flatMap((c) => instructions(c, []));
+  const insts = e === undefined ? [] : e.children.flatMap(instructions);
   if (insts.length === 0) return '<EMPTY>';
   if (insts.length > 1) {
     const parts = insts.map((i) => {

@@ -78,9 +78,10 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     - **B. Option 1 where optimal.** (B1) ✅ 1271c3df7: RemoveUnusedBrs' label set is a shared
       chain (was copied per level): 4,000 nested `if` 482 → 35 MB, 2,000 89 → 9 MB; gate 32 / 32
       on win-x64 (2026-12-07). Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
-      4,000). (B2) the three recursive paths the shapes found: constant expressions in
-      `wasm-objdump` (1,264, Node 22) and the validator (2,272), `i64.add128` in the optimizer
-      (3,200) — make them iterative (stages 1–4's method). (B3) each pass from A1 whose fix is
+      4,000). (B2) ✅ 2026-12-22: the three recursive paths the shapes found are loops: constant
+      expressions in `wasm-objdump` and the validator, `i64.add128` (spill-stack-values); each
+      ≥ 65,536 (`nesting_past_limit.test.ts`). **(B2b) OPEN, asked of the owner:** paths no shape
+      reaches (hardening.md): lower-block-params, pick-load-signs, non-nullable-locals. (B3) each pass from A1 whose fix is
       local. **A1 at -O2 done (2026-12-17, Node 24, 55 shapes):** MergeBlocks' `_liftFrom` ran out of
       stack at 2,000 on 12 shapes and copied `before` per level (×3–7 MB on 6): ✅ a loop, one
       shared list, output unchanged. ✅ SimplifyLocals' sink round: a set's height, flags and
@@ -93,7 +94,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       write or call, not a trap (simdload 2,000: 163 → 45 ms). **-Oz (2026-12-18, 55 shapes):**
       ✅ MergeSimilarFunctions hashes first, as upstream and DFE (getdesc 2,000: 769 → 58 ms). ✅ RUB
       `_optimizeIf` effects once per node (ifelse 2,000: 1,733 → 65 ms). ✅ CA
-      `nestedSets` skips write-free subtrees (bron 2,000: 253 → 50 ms). Small flags linear; gated. Next: B2.
+      `nestedSets` skips write-free subtrees (bron 2,000: 253 → 50 ms). Small flags linear; gated.
     - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
       measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
       a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted

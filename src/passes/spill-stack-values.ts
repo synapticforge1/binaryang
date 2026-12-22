@@ -326,42 +326,35 @@ function rewriteRegion(
   children.forEach((c, i) => indexOf.set(c, i));
   /** The statement whose operands hold a node (not an owned sequence's): where a nested producer's extra values come from. */
   const statementOf = new Map<Expression, number>();
+  /** Each child's `pop`s, in its own operands (not in a sequence it owns), in `operandsIn`'s order. */
+  const popsAt: Expression[][] = [];
+  /** Whether each child is, or its own operands hold, a `br_on_*`. */
+  const brOnAt: boolean[] = [];
+  // One walk for the three, on a worklist and not the host stack (open-work 60 B2): a node, then
+  // each operand's whole subtree in order.
   children.forEach((c, i) => {
-    const walk = (n: Expression): void => {
+    const pops: Expression[] = [];
+    let brOn = false;
+    const work = [c];
+    while (work.length > 0) {
+      const n = work.pop()!;
       statementOf.set(n, i);
-      for (const o of operandsIn(n)) walk(o);
-    };
-    walk(c);
+      if (n.kind === ExpressionKind.BrOn) brOn = true;
+      if (n.kind === ExpressionKind.Pop && n !== c) pops.push(n);
+      const ops = operandsIn(n);
+      for (let k = ops.length - 1; k >= 0; k--) work.push(ops[k]!);
+    }
+    popsAt.push(pops);
+    brOnAt.push(brOn);
   });
-
-  /** Every `pop` in child `j`'s own operands (not in a sequence it owns). */
-  const popsIn = (e: Expression): Expression[] => {
-    const found: Expression[] = [];
-    const walk = (n: Expression): void => {
-      if (n.kind === ExpressionKind.Pop) {
-        found.push(n);
-        return;
-      }
-      for (const c of operandsIn(n)) walk(c);
-    };
-    for (const c of operandsIn(e)) walk(c);
-    return found;
-  };
-
-  /** Whether `e`'s own operands (not a sequence it owns) hold a `br_on_*`. */
-  const holdsBrOn = (e: Expression): boolean => {
-    if (e.kind === ExpressionKind.BrOn) return true;
-    return operandsIn(e).some(holdsBrOn);
-  };
-  const brOnAt = children.map(holdsBrOn);
   /** A `br_on` runs after producer `i` and no later than consumer `j`: it reads `i`'s value. */
   const underBrOn = (i: number, j: number): boolean => brOnAt.slice(i + 1, j + 1).includes(true);
 
   const replacement = new Map<Expression, Expression>();
   const spilled = new Map<number, number>(); // producer index -> local slot
   const nested = new Set<number>(); // producer indices moved into their consumer
-  for (const [j, child] of children.entries()) {
-    const pops = popsIn(child);
+  for (const j of children.keys()) {
+    const pops = popsAt[j]!;
     /**
      * Whether `pop` must stay a `pop` — its value stays on the stack: an entry
      * value, a tuple's value, one a `br_on` carries. A phantom is not one (it

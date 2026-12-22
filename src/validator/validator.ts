@@ -13,6 +13,7 @@ import {
   valueTypeEquals,
 } from '../ir/ir.ts';
 import type { BlockType, Field, StorageType, TypeEntry, ValueType } from '../ir/ir.ts';
+import { pushAll } from '../core/arrays.ts';
 import { combineResults, Result } from '../core/result.ts';
 import { ExternalKind } from '../core/binary.ts';
 import {
@@ -693,43 +694,53 @@ class ModuleValidator implements ExprVisitorDelegate {
    * allocation forms. Nothing enforced that, so
    * `(data (offset i32.const 0 i32.ctz) "")` validated clean.
    *
-   * Written as an explicit recursion over the ALLOWED shapes rather than a
-   * generic walk: anything not on the list is rejected on sight, so there is
-   * no need to descend into it.
+   * Written over the ALLOWED shapes rather than as a generic walk: anything
+   * not on the list is rejected on sight, so there is no need to descend into
+   * it. On a worklist, not the host stack (open-work 60 B2).
    */
-  private isConstExpr(e: Expr): boolean {
-    switch (e.kind) {
-      case 'const':
-      case 'ref.null':
-      case 'ref.func':
-      case 'global.get':
-        return true;
-      case 'binary': {
-        // extended-const: only add / sub / mul on i32 / i64.
-        const name = anyOpcodeName(e.opcode);
-        if (!/^i(32|64)\.(add|sub|mul)$/.test(name)) return false;
-        return this.isConstExpr(e.left) && this.isConstExpr(e.right);
+  private isConstExpr(root: Expr): boolean {
+    const work: Expr[] = [root];
+    while (work.length > 0) {
+      const e = work.pop()!;
+      switch (e.kind) {
+        case 'const':
+        case 'ref.null':
+        case 'ref.func':
+        case 'global.get':
+          break;
+        case 'binary': {
+          // extended-const: only add / sub / mul on i32 / i64.
+          const name = anyOpcodeName(e.opcode);
+          if (!/^i(32|64)\.(add|sub|mul)$/.test(name)) return false;
+          work.push(e.left, e.right);
+          break;
+        }
+        case 'ref.i31':
+        case 'any.convert_extern':
+        case 'extern.convert_any':
+          work.push(e.value);
+          break;
+        case 'struct.new':
+          // The default form has no operands, so it adds nothing -- which is
+          // the right answer, and why it needs no separate case. The
+          // descriptor of `struct.new_desc` / `struct.new_default_desc` is `desc`,
+          // NOT one of the operands, and must be constant too (code lens pass 2,
+          // 2026-10-28: a call there validated; wasm-tools refuses it).
+          pushAll(work, e.operands);
+          if (e.desc !== undefined) work.push(e.desc);
+          break;
+        case 'array.new_fixed':
+          pushAll(work, e.operands);
+          break;
+        case 'array.new':
+          if (e.init !== undefined) work.push(e.init);
+          work.push(e.length);
+          break;
+        default:
+          return false;
       }
-      case 'ref.i31':
-        return this.isConstExpr(e.value);
-      case 'any.convert_extern':
-      case 'extern.convert_any':
-        return this.isConstExpr(e.value);
-      case 'struct.new':
-        // The default form has no operands, so `every` is vacuously true --
-        // which is the right answer, and why it needs no separate case. The
-        // descriptor of `struct.new_desc` / `struct.new_default_desc` is `desc`,
-        // NOT one of the operands, and must be constant too (code lens pass 2,
-        // 2026-10-28: a call there validated; wasm-tools refuses it).
-        return e.operands.every((x) => this.isConstExpr(x)) &&
-          (e.desc === undefined || this.isConstExpr(e.desc));
-      case 'array.new_fixed':
-        return e.operands.every((x) => this.isConstExpr(x));
-      case 'array.new':
-        return (e.init === undefined || this.isConstExpr(e.init)) && this.isConstExpr(e.length);
-      default:
-        return false;
     }
+    return true;
   }
 
   /** Validate a constant expression's instruction set, then its types. */

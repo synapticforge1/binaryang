@@ -240,11 +240,15 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   TAKEN branch threw; it now reads as the CLI (`readForPasses`) — not a library defect
   (`readBinaryIr` is not public), and the first eight shapes take no branch.
   **Stack figures (run 2, stopped at ~89% of the runtimes and ~20–70% of Chromium/Chrome):**
-  ⚠️ three paths stages 1–4 never reached, still recursive: constant expressions in
-  `wasm-objdump` (`struct.new` 1,264 Node 22, 1,664–1,696 Node 24/26, Bun 8,064; `i32.add` 1,760)
-  and in the validator (`struct.new` 2,272–2,752 V8, ~2,700 Chromium/Chrome; Bun 16,384), and
-  `i64.add128` in the optimizer (3,200 Node 22, 3,712–3,904 Node 24/26, Deno 3,776; every -O
-  level). The interpreter reads the same constant expressions ≥ 65,536. Next lowest: `if` in
+  three paths stages 1–4 never reached still recursed: constant expressions in `wasm-objdump`
+  (1,264 Node 22) and the validator (2,272), `i64.add128` in the optimizer (3,200). ✅ Loops since
+  2026-12-22 (open-work 60 B2; add128 was spill-stack-values), each ≥ 65,536 on Bun, Node 22 / 24.
+  ⚠️ **Three more that no shape reaches** (a scan for functions that call themselves, then 12
+  modules; Node 24, held / failed; not fixed): a deep chain before a `loop (param)`
+  (lower-block-params: 2,000 / 3,000), under a sign-extended `load8` (pick-load-signs: 3,000 /
+  4,000), in a non-null local's value (non-nullable-locals: 4,000 / 6,000). Not shown to be
+  reached: `takesFromStack`, `reachesStack`, `rebuild` (CodeFolding, SimplifyLocals),
+  OptimizeInstructions' `_isPure` / `_maxBits`, Flatten, Asyncify, translate-eh. Next lowest: `if` in
   `else` arms, `wasm2wat` and `fold` 7,296 on every V8 runtime and both browsers; `ref.eq` 8,064
   (2 nodes a level). Logs kept outside the repo until recorded in full.
 - **Memory: the 64 MB budget (owner, 2026-12-07).** Run 2 reached 15 GB on this machine (six
