@@ -974,3 +974,5 @@ JavaScriptCore).
 - **59** ("Tested on", letter H37's answer): README's list for the version, copied by the release
   page, required by `bun run release`; the rule for each release is in release.md § "How a release
   is made".
+- **58** (letter C59): PROVENANCE.md and licensing.md say "Jon Marcum", with wasmtk's old spelling
+  dated; wasmtk's notices read on its GitHub `main` first.

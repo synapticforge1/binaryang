@@ -123,6 +123,10 @@ Resolved to wabt-ts's pair, and not arbitrarily: wabt-ts is the side carrying th
 obligation, and its `LICENSE` is the one that already carried the trailing pointer to
 `LICENSE-APACHE` and `NOTICE.md` — the signalling binaryang now needs, since it ships both.
 
+**One licensor** (owner, 2026-11-30 and 12-02, workspace letter C59): "J.R. Marcum" and "Jon Marcum" are the
+same person, written "Jon Marcum" everywhere. wasmtk's three notices carry it since `a89158e7`, on its
+`main` (read 2026-12-22); PROVENANCE.md follows.
+
 ## JSR rejects on two conditions, and both still apply
 
 1. **`license` must be a single SPDX identifier.** `"MIT OR Apache-2.0"` is syntactically valid and
