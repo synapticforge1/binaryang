@@ -1,13 +1,16 @@
 # Handoffs — correspondence with the sibling repositories
 
 > Summary: the convention for coordinating with the sibling repositories, and the lessons the
-> correspondence paid for. No letter is open; three drafts wait for the owner to send (§ "Drafts
+> correspondence paid for. Ours, open: C73 (`bun lint` in place of Biome, 2026-12-22). Two answers wait for the owner to send (§ "Drafts
 > for the owner to send"); every sent, answered or closed letter is in
 > [archive/handoffs-to-4.1.1.md](archive/handoffs-to-4.1.1.md). Last verified 2026-12-22.
 
 **The convention, and it is live:** nothing is ever written into a sibling repository from this one
 — not `../binaryen-ts/`, `../wabt-ts/` or `../wasmtk/`. A change another repo owns is drafted here
-and handed to the owner to send; the fix lands in the repo that owns the file. binaryen-ts kept that
+and handed to the owner; the fix lands in the repo that owns the file. **The workspace is the
+exception** (its `cmem/workspace-correspondence.md` § Rules, letter H41): a new letter is written there as
+`letters/<ID>.md`, the next free `C` number, with its line in the index in the same session; an answer is
+one bullet in the letter's file. Its own session commits both. binaryen-ts kept that
 boundary when it drafted handoffs to wabt-ts instead of editing their tree, and wabt-ts kept it in
 return. During a merge the habit of respecting repo boundaries is the first thing to erode and the
 last thing anyone notices eroding. New drafts go at the end of this file.
@@ -75,78 +78,3 @@ H37": the work was done, the answer bullet never sent. For the letter's § Answe
 reflog expires. `fb01312bf` → `a682fc149` (same `GIT_*` filter, test and CHANGELOG wording);
 `504047ee1` → `9f5074f2d` + `d719dee07`; `0c9372318` → `730bd40d1` (fuller; item since closed);
 `371ed605d` is the planted change that proved the previous-tests gate fails ("throwaway").
-
-**`bun lint` can replace Biome (Bun ≥ 1.5.0), drafted 2026-12-22** — a new letter, for the
-workspace to file under its next free `C` number (C72 was the last on 2026-12-22):
-
-> # `bun lint` replaces Biome: one dev dependency fewer
->
-> - Status: open
-> - From: binaryang
-> - To: workspace; universalWasmLoader-js, S3D-ReportCompiler, LeptonPad (for zilc: a note)
->
-> ## Subject
->
-> Owner, 2026-12-22: "the other projects can benefit from this effort and they can also eliminate an
-> added dependency in their project". Bun 1.5.0 ships a linter, `bun lint`. binaryang removed Biome
-> that day (`bcc4981b3`, on `fix/defects-gaps`, not on `main` yet). This is what it took.
->
-> ## Letter
->
-> **Who it is for.** Your `lint` script runs `biome lint`: universalWasmLoader-js, S3D-ReportCompiler,
-> LeptonPad. **zilc:** you use Biome only to format Markdown, which `bun lint` does not do. `bun fmt`
-> handles Markdown, but binaryang has not compared the two; nothing is asked of you.
->
-> **First, Bun 1.5.0** (tooling rule 10: your gate passes on it, then every pin and the floor move).
-> Your release workflows pin 1.4.4 or 1.4.5, where `bun lint` does not exist.
->
-> **Then, in this order:**
-> 1. Run `bun lint --no-script <your paths>` beside Biome, before changing anything. Settle each
->    finding in the code or by a rule option, not by an ignore comment (best practice 4.23).
->    binaryang had 30 that Biome does not report, in 776 files: 28 fixed in the code, 2 by an option.
-> 2. Put your rules in `bunfig.toml`, under `[lint.rules]` (S3D has the file already, for `[fmt]`).
->    binaryang's is a starting point: Bun's defaults, plus what they leave out of Biome's
->    recommended set. Drop the options that name binaryang's own code (`allowedNames = ["r"]`).
-> 3. Script: `bun lint --max-warnings 0 <your paths>`, then the canary. Name the paths.
-> 4. Change the canary to the new rule names (table below). Include a rule that ONLY `bunfig.toml`
->    turns on, `eqeqeq` for example, or it still passes when the file is not read. Show that it fails
->    with a rule off, and with `bunfig.toml` absent. universalWasmLoader-js has no canary; copy
->    binaryang's `scripts/check-lint-canary.ts`.
-> 5. Remove `biome.json` / `biome.jsonc` and the dependency (S3D: the `bunx @biomejs/biome@…` pin).
->
-> | Biome | `bun lint` | on by default |
-> | ----- | ---------- | ------------- |
-> | `noExplicitAny` | `@typescript-eslint/no-explicit-any` | yes |
-> | `noDebugger` | `no-debugger` | yes |
-> | `noVar` | `no-var` | yes |
-> | `useConst` | `prefer-const` | yes |
-> | `noDoubleEquals` | `eqeqeq` (`{ null = "ignore" }` allows `== null`) | no |
-> | `useAwait` | `require-await` | no |
-> | `noNamespace` | `@typescript-eslint/no-namespace` | yes |
-> | `useAsConstAssertion` | `@typescript-eslint/prefer-as-const` | yes |
-> | `noEmptyBlockStatements` | `no-empty`; function bodies: `@typescript-eslint/no-empty-function` | first only |
->
-> **Traps, each measured on 1.5.0:**
-> - Warnings alone exit 0, and many defaults are warnings: without `--max-warnings 0` the step passes.
-> - A `lint` script in `package.json` shadows `bun lint` on the command line and in a spawned
->   process. `bun lint --no-script` is the linter; inside the script itself, `bun lint` is too.
-> - It honours `.gitignore`, so a canary's temporary file must not be ignored.
-> - JSON is not linted without an ESLint config; Biome linted it.
->
-> **What you lose.** binaryang found no equivalent for `noShadowRestrictedNames`, `noUselessContinue`,
-> `noThisInStatic`, `noUselessStringRaw`, `noDynamicNamespaceImportAccess`, `noRedundantUseStrict` and
-> `noStringCaseMismatch`. Of 129 Biome rules tried on Biome's own examples, 98 are caught (50 by
-> default, 48 once enabled) and most of the rest in part. If you rely on one of these seven, say so
-> in your answer before you remove Biome.
->
-> **The formatter is a separate decision.** This letter is about the linter only.
->
-> **Asked of the workspace:** file this and track the three answers. No workspace rule names Biome as
-> the linter, so none needs rewording; best practice 4.23 mentions `biome-ignore` only as an example.
->
-> Read, in binaryang: `bunfig.toml`, `scripts/check-lint-canary.ts`, `package.json` (`lint`), and
-> `cmem/bun-migration-tooling.md` § "Lint: `bun lint` replaces Biome".
->
-> ## Answers
->
-> One bullet each: done at which commit, or why it does not apply.

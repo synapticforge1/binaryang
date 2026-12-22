@@ -127,8 +127,9 @@ in one parent directory (its absolute path is in the private `cmem/local/environ
 - **Nothing is ever written into a sibling repo from this one.** Draft the note in
   [handoffs.md](handoffs.md) and hand it over; fixes land in the repo that owns the file. During a
   merge the habit of respecting repo boundaries is the first thing to erode.
-- **The one exception: an answer to a workspace letter** (letters H41, H42, 2026-11-19): append one
-  bullet under `## Answers` in `../workspace/cmem/letters/<ID>.md` — never its status or index line.
+- **The one exception: workspace letters** (H41, H42, 2026-11-19). An answer: append one bullet under
+  `## Answers` in `../workspace/cmem/letters/<ID>.md` — never its status or index line. A new letter: write
+  that file with the next free `C` number (index AND closed list read first) and add its index line.
   The workspace session commits it. That repo is PUBLIC: no machine paths, credentials or personal facts.
 - **Verify a sibling from a scratch COPY**, because `deno` writes `deno.lock` in whatever directory
   it runs in.
