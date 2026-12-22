@@ -11,8 +11,9 @@
 
 import { describe, it } from 'node:test';
 import { expect } from '@std/expect';
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
 import process from 'node:process';
 import {
   browserSpecs,
@@ -106,6 +107,23 @@ describe('the real-browser job', () => {
       expect(s.missing, name).toContain(`is not a ${spec} executable`);
       // The reason names the rule as it is (round 4: it still said "does not start with").
       expect(s.missing, name).toContain(`is none of ${VENDOR_FILES[spec!]!.join(', ')}`);
+    }
+  });
+
+  it("finds Brave in Scoop's folder, SCOOP naming it (win-x64)", () => {
+    const root = mkdtempSync(join(tmpdir(), 'binaryang-scoop-'));
+    const named = process.env['BINARYANG_BRAVE'];
+    delete process.env['BINARYANG_BRAVE'];
+    try {
+      const dir = join(root, 'apps', 'brave', 'current');
+      mkdirSync(dir, { recursive: true });
+      writeFileSync(join(dir, 'brave.exe'), '');
+      const s = withEnv('SCOOP', root, 'brave');
+      expect(s.missing).toBeUndefined();
+      expect(resolve(s.executablePath!)).toBe(join(dir, 'brave.exe'));
+    } finally {
+      if (named !== undefined) process.env['BINARYANG_BRAVE'] = named;
+      rmSync(root, { recursive: true, force: true });
     }
   });
 
@@ -226,11 +244,11 @@ describe('the real-browser job', () => {
 
   // LOCAL work since 2026-11-18 (workspace review standard, letter H37: every gate runs locally,
   // CI only publishes). The gate REQUIRES the browsers the dev machine runs — a missing one fails,
-  // never skips; Brave and Opera are `pending` until a machine has them (cmem/platforms.md).
+  // never skips; Brave is in Chrome's place (owner, 2026-12-22), Opera `pending` (cmem/platforms.md).
   it('is a gate step that requires every browser this machine runs', () => {
     const gate = readFileSync(new URL('../../../scripts/gate.ts', import.meta.url), 'utf8');
     expect(gate).toMatch(
-      /'browsers',\s+bun\('run', 'browsers', '--require-all', '--only=chromium,firefox,safari,chrome,edge'\)/,
+      /'browsers',\s+bun\('run', 'browsers', '--require-all', '--only=chromium,firefox,safari,brave,edge'\)/,
     );
   });
 });

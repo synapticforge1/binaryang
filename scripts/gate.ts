@@ -107,10 +107,11 @@ const steps: Step[] = [
   ['interp', bun('scripts/check-interp.ts', spec!, legacy!)],
   ['hostile', bun('scripts/v8.ts', 'scripts/check-hostile.ts', spec!)],
   // Real browsers, REQUIRED (a missing one fails, never skips): the five this repo's dev machine
-  // runs (win-x64). Brave and Opera are `pending` until a machine has them (cmem/platforms.md).
+  // runs (win-x64), Brave in Chrome's place (owner, 2026-12-22). Opera is `pending`, and Chrome
+  // runs only when named: `--only=chrome` (cmem/platforms.md).
   [
     'browsers',
-    bun('run', 'browsers', '--require-all', '--only=chromium,firefox,safari,chrome,edge'),
+    bun('run', 'browsers', '--require-all', '--only=chromium,firefox,safari,brave,edge'),
   ],
 ];
 

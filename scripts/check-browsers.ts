@@ -100,6 +100,8 @@ export function browserSpecs(): (BrowserSpec & { missing?: string })[] {
     path(
       'brave',
       'BINARYANG_BRAVE',
+      // win-x64: Scoop's install (owner, 2026-12-22), under `SCOOP` or its default folder.
+      `${env['SCOOP'] || `${env['USERPROFILE'] ?? ''}/scoop`}/apps/brave/current/brave.exe`,
       'C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe',
       `${LOCALAPP}/BraveSoftware/Brave-Browser/Application/brave.exe`,
       '/usr/bin/brave-browser',

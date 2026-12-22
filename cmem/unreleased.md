@@ -12,6 +12,8 @@
   entry's unique key and `name` is not (582 entries, 582 encodings, 581 names).
 - **"Tested on" (open-work 59 closed 2026-12-22):** README's list for the version; the release page
   copies it (`github.ts` `testedOn`), `bun run release` refuses without it (release.md).
+- **Repo only:** the gate's browsers are Chromium, Brave, Edge, Firefox, WebKit: Brave in Chrome's place
+  (owner, 2026-12-22); Brave 159: 421 modules, 0 refusals. Chrome by `--only=chrome`.
 - **Repo only:** `bun lint` replaces Biome (2026-12-22; bun-migration-tooling.md). With it, errors
   `host.ts`, `wabt-compat.ts` and the optimizer rethrow carry the first one as `cause` (CHANGELOG).
 - **Fixed, wrong output:** `passes/cfg.ts` gave a `br_on_*` no edge to its target, so -O2/-O3

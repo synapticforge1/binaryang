@@ -235,7 +235,7 @@ Runs on **Deno, Node.js, Bun and modern browsers** from a single source tree.
 | Deno     | 2.x         | 2.9.6                                        |                                   |
 | Node.js  | **22.18.0** | latest 22, 24, 26                            | no flags¹                         |
 | Bun      | **1.5.0**   | 1.5.0                                        |                                   |
-| browsers | modern      | Chromium, Chrome, Edge, Firefox, WebKit²     | library surface only, not the CLI |
+| browsers | modern      | Chromium, Brave, Edge, Firefox, WebKit²      | library surface only, not the CLI |
 
 ¹ Node users receive compiled JavaScript: the npm package's, or JSR's own build. binaryang's
 TypeScript **source** (a clone of this
@@ -247,8 +247,8 @@ The compiler option `erasableSyntaxOnly` keeps it that way.
 library's command-line paths load Node's file system only when they run. The gate then RUNS the
 library in each of these browsers, headless (WebKit is Safari's engine): every export loads, and
 `wat2wasm` and `wasmOpt` give byte-identical output to Deno, Node and Bun on 421 modules, which each
-browser's engine accepts. The browser recipe below runs there too. Brave and Opera (Chromium
-engines) are not yet run on the test machine.
+browser's engine accepts. The browser recipe below runs there too. Brave is run in
+Chrome's place (both are Chromium, on V8); Opera, also Chromium, is not yet run on the test machine.
 
 Version 4.3.0 was tested on:
 

@@ -109,7 +109,7 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     - **D. ✅ 256 stands** (2026-12-22, win-x64; the owner kept it, C). By the 0.75 rule every stage must
       hold 342: `capacity.ts --at=342` 4,620 / 4,620 (16 stages × 59 shapes; Bun, Deno, Node 22 / 24
       / 26; stack, 120 s, 64 MB) and `browsers.ts --at=342` 4,620 / 4,620 (Chromium, Chrome, Edge,
-      Firefox, WebKit; stack and time, their memory not capped). ~10 minutes each: rerun after a new
+      Firefox, WebKit; stack and time, their memory not capped); Brave 924 / 924 the same day. ~10 minutes each: rerun after a new
       stage, shape or runtime. Exact maxima were not bisected again. Item 60 is done but for "Later".
     - **Later, agreed in direction (2026-12-07):** memory by INPUT SIZE is a separate limit no
       nesting work changes (Node 24: 167 KB → -O2 peak +175–182 MB; 614 KB → +522 MB; so a 128 MB
@@ -223,12 +223,8 @@ fatigue.
     `wat2wasm --enable-all`, `wasm2wat` defaults, `wasm-opt -O<n>` (`getDefaultOptimizationPasses`).
     Standing rule from it: working-rules § Git, "Output changes are marked".
 
-58. ⏸ **Workspace letter C59 — one licensor, "Jon Marcum"** (owner's decision 2026-12-02). Once
-    the wasmtk commit binaryang copies from carries the name, update
-    `tests/wabt-ts/wasmtk/PROVENANCE.md` and `cmem/licensing.md`. Waits on wasmtk. Answered "read" 2026-12-06.
-
 Waiting, nothing for binaryang to do: **H12** (wasic → `./ts2wasm`, reserved; waits on wasmtk's
-audit) and **H19** (the owner's GitHub Support request for commits served by hash; one request
+audit: 2026-12-22 round 3's silent rows fixed, not converged, still unscoped) and **H19** (the owner's GitHub Support request for commits served by hash; one request
 can name both of binaryang's purges).
 
 15. ⬚ **A2 — `wasm2ts` is a stub that throws.** The long-term goal is WASI Preview 1 capable

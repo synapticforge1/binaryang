@@ -10,7 +10,7 @@
  * `browser-driver.ts` on Node (Playwright) for each installed browser: every probe a fresh page.
  * The browsers are `check-browsers.ts`' (`browserSpecs`); one not installed is reported, not run.
  *
- * Usage: bun scripts/nesting/browsers.ts [--only=chromium,firefox,safari,chrome,edge]
+ * Usage: bun scripts/nesting/browsers.ts [--only=chromium,firefox,safari,brave,edge]
  *   [--stages=…] [--shapes=…] [--at=342]
  *
  * `--at=N`: does every stage hold N levels? One probe each, as `capacity.ts --at`; exits 1 if not.

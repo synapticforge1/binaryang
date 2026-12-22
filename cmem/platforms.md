@@ -35,8 +35,9 @@ Status `runtime`: covered by the runtime and by `host`'s result for that OS.
 | Bun | 1.5.0 (CI, win-x64, WSL) since 12-22; memory64 on | full suite (both legs) | full Bun leg, corpora |
 | Node | 22.18, 24, 26 (LTS lines) | V8 test leg on 24; `lts` on all three | not installed there |
 | Deno | 2.9.6 (npm, locked) | CLI smoke, JSR dry run | not installed there |
-| Browsers | Chromium, Chrome, Edge, Firefox, Safari | `bun run browsers --require-all` | — |
-| Browsers | Brave, Opera | pending (not installed) | — |
+| Browsers | Chromium, Brave, Edge, Firefox, Safari | gate step `browsers` (all required) | — |
+| Browsers | Chrome | on request, `--only=chrome`: Brave has its place in the gate (owner, 2026-12-22) | — |
+| Browsers | Opera | pending (not installed) | — |
 
 ## Linux distros (linux-x64)
 
