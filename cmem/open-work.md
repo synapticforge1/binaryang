@@ -107,6 +107,10 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       each level rebuilds the inner block down to a `br_table` naming every level, so a local
       fix still copies depth² nodes (upstream retargets in place; our IR is immutable).
       SimplifyLocals and PrecomputePropagate are no longer candidates.
+      **Measured 12-22 (59 shapes, -O2 / -Oz, Node 24):** no pass over 42 ms at 256. Past it two are
+      quadratic: RUB on brtable (512 / 1,024: 111 / 456 ms) and CodePushing on nested calls (128 / 511
+      ms): `isPushable` reads a set's whole value per level, even in a list with no push point;
+      skipping such lists: 2,048 levels 817 → 2 ms (tried in a copy). Owner to say: fix it; gate or not.
       (C3) `GATE_DEPTH` from A1: every pass that still runs stays within the 64 MB budget and well
       under 120 s — the OWNER chooses it, with the figures.
     - **D. Re-measure, then the limit.** (D1) Bun's memory reading (peak process memory counts
