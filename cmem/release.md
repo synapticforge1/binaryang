@@ -197,9 +197,9 @@ The owner's go: "release" (2026-11-20).
 refuses a valid module with a value left in unreachable code before a block's trailing `br`; the
 validator refuses a `sub` type with more than one supertype. Repo-only: Dependabot #2/#3, the
 privacy scan and Dependabot's address, the previous-tests work tree.
-**Issue #1: posted and closed** (owner, 2026-12-22). GitHub's API, read that day at 22:24Z: closed
-2026-11-19, one comment (the owner's of 2026-11-19); no later one yet. The reporter's cases pass on
-the published npm 4.1.1 (run 2026-12-22).
+**Issue #1: noted and closed** (owner, 2026-12-22): the note that 4.1.1 carries both fixes is
+[posted](https://github.com/synapticforge1/binaryang/issues/1#issuecomment-7970135302), read back; closed since
+2026-11-19. The reporter's cases pass on the published npm 4.1.1 (run 2026-12-22).
 
 The owner's go: "release" (2026-11-19), after "push" of the fix.
 
