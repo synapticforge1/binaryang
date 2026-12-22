@@ -66,17 +66,20 @@ export function uncoveredNonNullableLocals(fn: WasmFunction): Set<number> {
   const set = new Set<number>(); // interesting locals readable right now
   const scopes: number[][] = []; // per open scope, the locals it made readable
 
-  const scope = (visit: () => void): void => {
-    scopes.push([]);
-    visit();
-    for (const i of scopes.pop()!) set.delete(i);
-  };
   const markSet = (i: number): void => {
     if (!interesting.has(i) || set.has(i)) return;
     set.add(i);
     scopes[scopes.length - 1]?.push(i); // at the function's top level it stays set
   };
 
+  // What is left to do, last first, on a list and not the host stack (open-work 60 B2b): a node to
+  // scan, a scope to open, the innermost scope to close, or (a number) a local now set.
+  type Task = Expression | 'open' | 'close' | number;
+  const work: Task[] = [fn.body];
+  /** `tasks`, in this order, before anything else that is left. */
+  const next = (...tasks: Task[]): void => {
+    for (let i = tasks.length - 1; i >= 0; i--) work.push(tasks[i]!);
+  };
   const scan = (e: Expression): void => {
     switch (e.kind) {
       case ExpressionKind.LocalGet: {
@@ -86,46 +89,50 @@ export function uncoveredNonNullableLocals(fn: WasmFunction): Set<number> {
       }
       case ExpressionKind.LocalSet:
       case ExpressionKind.LocalTee:
-        scan(e.value); // the value is evaluated first
-        markSet(requireIndex(e.var, e.kind));
+        next(e.value, requireIndex(e.var, e.kind)); // the value is evaluated first
         return;
       case ExpressionKind.Block:
-        e.params?.values.forEach(scan);
-        scope(() => e.children.forEach(scan));
+        // The children in one push each, not as arguments: a block may hold any number.
+        work.push('close');
+        for (let i = e.children.length - 1; i >= 0; i--) work.push(e.children[i]!);
+        next(...(e.params?.values ?? []), 'open');
         return;
       case ExpressionKind.If:
-        e.params?.values.forEach(scan);
-        scan(e.condition);
-        scope(() => scan(e.ifTrue));
-        if (e.ifFalse) scope(() => scan(e.ifFalse!));
+        if (e.ifFalse) next('open', e.ifFalse, 'close');
+        next(...(e.params?.values ?? []), e.condition, 'open', e.ifTrue, 'close');
         return;
       case ExpressionKind.Loop:
-        e.params?.values.forEach(scan);
-        scope(() => scan(e.body));
+      case ExpressionKind.TryTable:
+        next(...(e.params?.values ?? []), 'open', e.body, 'close');
         return;
       case ExpressionKind.Try:
-        e.params?.values.forEach(scan);
-        scope(() => scan(e.body));
-        for (const c of e.catches) scope(() => scan(c.body));
-        return;
-      case ExpressionKind.TryTable:
-        e.params?.values.forEach(scan);
-        scope(() => scan(e.body));
+        for (let i = e.catches.length - 1; i >= 0; i--) next('open', e.catches[i]!.body, 'close');
+        next(...(e.params?.values ?? []), 'open', e.body, 'close');
         return;
       case ExpressionKind.Break:
-        e.values.forEach(scan);
-        if (e.condition) scan(e.condition);
+        if (e.condition) work.push(e.condition);
+        next(...e.values);
         return;
       case ExpressionKind.Switch:
-        e.values.forEach(scan);
-        scan(e.condition);
+        next(...e.values, e.condition);
         return;
-      default:
-        visitChildren(e, scan);
+      default: {
+        const kids: Expression[] = [];
+        visitChildren(e, (c) => {
+          kids.push(c);
+        });
+        for (let i = kids.length - 1; i >= 0; i--) work.push(kids[i]!);
+      }
     }
   };
 
-  scan(fn.body);
+  while (work.length > 0) {
+    const t = work.pop()!;
+    if (t === 'open') scopes.push([]);
+    else if (t === 'close') { for (const i of scopes.pop()!) set.delete(i); }
+    else if (typeof t === 'number') markSet(t);
+    else scan(t);
+  }
   return bad;
 }
 

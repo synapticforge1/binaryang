@@ -139,7 +139,7 @@ function _pickLoadSigns(fn: WasmFunction): void {
   // sign-determining use. (The prior code counted comparisons as the flip
   // signal — a latent miscompile that only stayed dormant because step 3's
   // rewrite was itself inert; see the identity-loss note below.)
-  _walkWithParent(fn.body, null, (expr, parent) => {
+  _walkWithParent(fn.body, (expr, parent) => {
     if (expr.kind !== ExpressionKind.LocalGet) return;
     const info = loadsByLocal.get(requireIndex(expr.var, 'local index'));
     if (!info) return;
@@ -209,13 +209,16 @@ function _pickLoadSigns(fn: WasmFunction): void {
 // Walk with parent reference
 // ---------------------------------------------------------------------------
 
+/**
+ * Calls `visitor` on every node with its parent, a node's children together: {@link walkExpression}
+ * finds the parents, so it is that walk that bounds the host stack (open-work 60 B2b).
+ */
 function _walkWithParent(
-  expr: Expression,
-  parent: Expression | null,
+  root: Expression,
   visitor: (e: Expression, parent: Expression | null) => void,
 ): void {
-  visitor(expr, parent);
-  // Delegate recursion to walk.ts's exhaustive child enumerator rather than a
+  visitor(root, null);
+  // Delegate the walk to walk.ts's exhaustive child enumerator rather than a
   // second hand-written switch.
   //
   // This WAS such a switch, covering ~15 kinds with `default: break;` — so it
@@ -227,5 +230,5 @@ function _walkWithParent(
   // the flip could proceed while some other use observed the raw value —
   // silently changing it. `visitChildren` enumerates every kind and throws on
   // an unhandled one, so a future node cannot reopen the hole.
-  visitChildren(expr, (child) => _walkWithParent(child, expr, visitor));
+  walkExpression(root, (parent) => visitChildren(parent, (child) => visitor(child, parent)));
 }

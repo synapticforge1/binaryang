@@ -80,8 +80,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       on win-x64 (2026-12-07). Its time is still superlinear (25 / 81 / 388 ms at 1,000 / 2,000 /
       4,000). (B2) ✅ 2026-12-22: the three recursive paths the shapes found are loops: constant
       expressions in `wasm-objdump` and the validator, `i64.add128` (spill-stack-values); each
-      ≥ 65,536 (`nesting_past_limit.test.ts`). **(B2b) OPEN, asked of the owner:** paths no shape
-      reaches (hardening.md): lower-block-params, pick-load-signs, non-nullable-locals. (B3) each pass from A1 whose fix is
+      ≥ 65,536 (`nesting_past_limit.test.ts`). (B2b) ✅ the same day (owner: "yes, fix those three and
+      add their shapes"): lower-block-params, pick-load-signs, non-nullable-locals, 4 shapes (59). (B3) each pass from A1 whose fix is
       local. **A1 at -O2 done (2026-12-17, Node 24, 55 shapes):** MergeBlocks' `_liftFrom` ran out of
       stack at 2,000 on 12 shapes and copied `before` per level (×3–7 MB on 6): ✅ a loop, one
       shared list, output unchanged. ✅ SimplifyLocals' sink round: a set's height, flags and

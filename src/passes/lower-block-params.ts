@@ -194,22 +194,52 @@ function led(r: RegionExpr, lead: Expression[], rest: Expression[]): RegionExpr 
   return { ...r, children: [...lead, ...rest] } as RegionExpr;
 }
 
+/**
+ * One step of the lowering: it yields a step it needs done and is given that step's result. The
+ * steps call each other once a nesting level, so {@link run} keeps the open ones on a list of its
+ * own instead of the host stack (open-work 60 B2b), as `mapWithSequences` does.
+ */
+type Steps<T> = Generator<Steps<unknown>, T, unknown>;
+
+function run<T>(root: Steps<T>): T {
+  const open: Steps<unknown>[] = [root];
+  let input: unknown;
+  for (;;) {
+    const step = open[open.length - 1]!.next(input);
+    input = undefined;
+    if (!step.done) {
+      open.push(step.value);
+      continue;
+    }
+    open.pop();
+    if (open.length === 0) return step.value as T;
+    input = step.value;
+  }
+}
+
 /** One function's lowering. */
 class Lowering {
   /** The parametrised loops whose bodies are being lowered, by label. */
   private readonly loops = new Map<string, Slots>();
+  /** {@link needs}' answers while `loops` is what it is: a loop's body starts a map of its own. */
+  private needed = new Map<Expression, boolean>();
 
   declare private readonly f: WasmFunction;
   constructor(f: WasmFunction) {
     this.f = f;
   }
 
+  /** A sequence, lowered. */
+  lower(children: readonly Expression[]): Expression[] {
+    return run(this.sequence(children));
+  }
+
   /** A sequence, lowered: each statement, split where it must be. */
-  sequence(children: readonly Expression[]): Expression[] {
+  private *sequence(children: readonly Expression[]): Steps<Expression[]> {
     const out: Expression[] = [];
     for (const c of children) {
-      if (this.needs(c)) pushAll(out, this.split(c));
-      else out.push(this.inside(c));
+      if (this.needs(c)) yield this.split(c, out);
+      else out.push((yield this.inside(c)) as Expression);
     }
     return out;
   }
@@ -221,25 +251,68 @@ class Lowering {
    * of its own and is lowered there.
    */
   private needs(e: Expression): boolean {
-    if (paramsOf(e) !== undefined || this.backEdge(e) !== undefined) return true;
-    return operandsInOrder(e).some((c) => this.needs(c));
+    const known = this.needed.get(e);
+    if (known !== undefined) return known;
+    const itself = (n: Expression) => paramsOf(n) !== undefined || this.backEdge(n) !== undefined;
+    // The path from `e` down, each node with its operands: a hit is the answer for all of them.
+    const path: { e: Expression; ops: Expression[]; i: number }[] = [];
+    let n: Expression = e;
+    for (;;) {
+      if (this.needed.get(n) ?? itself(n)) {
+        this.needed.set(n, true);
+        for (const p of path) this.needed.set(p.e, true);
+        return true;
+      }
+      if (!this.needed.has(n)) path.push({ e: n, ops: operandsInOrder(n), i: 0 });
+      let top = path[path.length - 1];
+      while (top !== undefined && top.i === top.ops.length) {
+        this.needed.set(top.e, false);
+        path.pop();
+        top = path[path.length - 1];
+      }
+      if (top === undefined) return false;
+      n = top.ops[top.i++]!;
+    }
   }
 
   /** `e`, with every region under it lowered and nothing split. */
-  private inside(e: Expression): Expression {
+  private *inside(e: Expression): Steps<Expression> {
     if (e.kind === ExpressionKind.Block || e.kind === ExpressionKind.Region) {
-      return { ...e, children: this.sequence(e.children) } as Expression;
+      return { ...e, children: yield this.sequence(e.children) } as Expression;
     }
-    const mapped = mapChildrenShallow(e, (c) => this.inside(c));
+    const mapped = (yield this.children(e)) as Expression;
     return mapped.kind === ExpressionKind.TryTable ? this.landCatches(mapped) : mapped;
   }
 
-  /** Statements that leave `e`'s values on the stack, lowered. */
-  private split(e: Expression): Expression[] {
+  /** `e` with each direct child {@link inside}, or what `replaced` has for it. */
+  private *children(
+    e: Expression,
+    replaced?: ReadonlyMap<Expression, Expression>,
+  ): Steps<Expression> {
+    const kids: Expression[] = [];
+    mapChildrenShallow(e, (c) => {
+      kids.push(c);
+      return c;
+    });
+    for (const [i, c] of kids.entries()) {
+      kids[i] = replaced?.get(c) ?? (yield this.inside(c)) as Expression;
+    }
+    let i = 0;
+    return mapChildrenShallow(e, () => kids[i++]!);
+  }
+
+  /** Statements that leave `e`'s values on the stack, lowered, added to `out`. */
+  private *split(e: Expression, out: Expression[]): Steps<void> {
     const params = paramsOf(e);
-    if (params !== undefined) return this.construct(e, params);
+    if (params !== undefined) {
+      yield this.construct(e, params, out);
+      return;
+    }
     const loop = this.backEdge(e);
-    if (loop !== undefined) return this.branch(e, loop);
+    if (loop !== undefined) {
+      yield this.branch(e, loop, out);
+      return;
+    }
 
     // Anything else: its operands up to the last one that needs splitting
     // become statements before it, and it takes each from the stack.
@@ -248,27 +321,25 @@ class Lowering {
     ops.forEach((c, i) => {
       if (this.needs(c)) last = i;
     });
-    const out: Expression[] = [];
     const replaced = new Map<Expression, Expression>();
-    ops.forEach((c, i) => {
-      if (i > last) return;
-      pushAll(out, this.hoist(c));
+    for (const c of ops.slice(0, last + 1)) {
+      yield this.hoist(c, out);
       replaced.set(c, c.kind === ExpressionKind.Pop ? c : popFor(c));
-    });
-    out.push(mapChildrenShallow(e, (c) => replaced.get(c) ?? this.inside(c)));
-    return out;
+    }
+    out.push((yield this.children(e, replaced)) as Expression);
   }
 
-  /** `e` as statements of its own; a `pop` is already on the stack, so it is none. */
-  private hoist(e: Expression): Expression[] {
-    if (e.kind === ExpressionKind.Pop) return [];
-    return this.needs(e) ? this.split(e) : [this.inside(e)];
+  /** `e` as statements of its own, added to `out`; a `pop` is already on the stack, so it is none. */
+  private *hoist(e: Expression, out: Expression[]): Steps<void> {
+    if (e.kind === ExpressionKind.Pop) return;
+    if (this.needs(e)) yield this.split(e, out);
+    else out.push((yield this.inside(e)) as Expression);
   }
 
   /**
    * Statements that take `values` — then, when given, a `last` operand
    * evaluated after them — off the stack into `into` (and a fresh local for
-   * `last`, returned as the local to read it from).
+   * `last`, returned as the local to read it from), added to `out`.
    *
    * Where every value is one plain value, each is written as it is evaluated:
    * nothing between them can read these locals, since only the construct's own
@@ -277,46 +348,52 @@ class Lowering {
    * the top. ⚠️ Then `last` must go FIRST: it is on top of them, and so is
    * anything a `pop` in it would take.
    */
-  private take(
+  private *take(
     values: readonly Expression[],
     into: Slots,
+    out: Expression[],
     last?: Expression,
-  ): { out: Expression[]; last?: Expression } {
+  ): Steps<Expression | undefined> {
     const plain = values.length === into.slots.length &&
       values.every((v) =>
         v.kind !== ExpressionKind.Pop && slots(typeOf(v)).length === 1 && !this.needs(v)
       );
     if (plain) {
-      const out = values.map((v, i) => makeLocalSet(varIndex(into.slots[i]!), this.inside(v)));
-      if (last === undefined) return { out };
-      if (!this.needs(last)) return { out, last: this.inside(last) };
-      return { out: [...out, ...this.hoist(last)], last: popFor(last) };
+      for (const [i, v] of values.entries()) {
+        out.push(makeLocalSet(varIndex(into.slots[i]!), (yield this.inside(v)) as Expression));
+      }
+      if (last === undefined) return undefined;
+      if (!this.needs(last)) return (yield this.inside(last)) as Expression;
+      yield this.hoist(last, out);
+      return popFor(last);
     }
-    const out: Expression[] = [];
-    for (const v of values) pushAll(out, this.hoist(v));
+    for (const v of values) yield this.hoist(v, out);
     let lastRead: Expression | undefined;
     if (last !== undefined) {
       // The TOP value: `if.0`'s condition is a call returning `(i64 i32)`, whose
       // first value is the parameter and whose last is the condition.
       const type = (popFor(last) as { type: ValueType }).type;
       const temp = this.local(type);
-      pushAll(out, this.hoist(last));
+      yield this.hoist(last, out);
       out.push(makeLocalSet(varIndex(temp), makePop(type)));
       lastRead = makeLocalGet(varIndex(temp), type);
     }
     for (let i = into.slots.length - 1; i >= 0; i--) {
       out.push(makeLocalSet(varIndex(into.slots[i]!), makePop(into.types[i]!)));
     }
-    return lastRead === undefined ? { out } : { out, last: lastRead };
+    return lastRead;
   }
 
   /** A parametrised construct: its entry values into locals, its regions reading them back. */
-  private construct(c: Expression, params: BlockParams): Expression[] {
+  private *construct(c: Expression, params: BlockParams, out: Expression[]): Steps<void> {
     const into: Slots = { slots: params.types.map((t) => this.local(t)), types: params.types };
     const reads = () => into.slots.map((s, i) => makeLocalGet(varIndex(s), into.types[i]!));
-    const region = (r: RegionExpr) => led(r, reads(), this.sequence(r.children));
+    const sequence = this.sequence.bind(this);
+    const region = function* (r: RegionExpr, lead = reads()): Steps<RegionExpr> {
+      return led(r, lead, (yield sequence(r.children)) as Expression[]);
+    };
     const condition = c.kind === ExpressionKind.If ? c.condition : undefined;
-    const { out, last } = this.take(params.values, into, condition);
+    const last = (yield this.take(params.values, into, out, condition)) as Expression | undefined;
 
     // The written index named a type WITH parameters (7c); without them the
     // header is derived again.
@@ -325,42 +402,49 @@ class Lowering {
     delete bare.typeIndex;
     switch (c.kind) {
       case ExpressionKind.Block:
-        (bare as { children: Expression[] }).children = [...reads(), ...this.sequence(c.children)];
+        (bare as { children: Expression[] }).children = [
+          ...reads(),
+          ...(yield this.sequence(c.children)) as Expression[],
+        ];
         break;
       case ExpressionKind.Loop: {
         const label = c.label;
         const outer = this.loops.get(label);
+        const needed = this.needed;
         this.loops.set(label, into);
-        (bare as { body: RegionExpr }).body = region(c.body);
+        this.needed = new Map();
+        (bare as { body: RegionExpr }).body = (yield region(c.body)) as RegionExpr;
         if (outer === undefined) this.loops.delete(label);
         else this.loops.set(label, outer);
+        this.needed = needed;
         break;
       }
       case ExpressionKind.If:
         (bare as { condition: Expression }).condition = last!;
-        (bare as { ifTrue: RegionExpr }).ifTrue = region(c.ifTrue);
+        (bare as { ifTrue: RegionExpr }).ifTrue = (yield region(c.ifTrue)) as RegionExpr;
         // 🔧 A one-armed `if` must now leave the stack as it found it, and it
         // leaves its results — "start-arity and end-arity of one-armed if must
         // match". The missing arm passed the parameters through; it reads them.
-        (bare as { ifFalse: RegionExpr }).ifFalse = region(c.ifFalse ?? makeRegion([], None));
+        (bare as { ifFalse: RegionExpr }).ifFalse = (yield region(
+          c.ifFalse ?? makeRegion([], None),
+        )) as RegionExpr;
         break;
-      case ExpressionKind.Try:
-        (bare as { body: RegionExpr }).body = region(c.body);
+      case ExpressionKind.Try: {
+        (bare as { body: RegionExpr }).body = (yield region(c.body)) as RegionExpr;
         // A handler's entry values are the TAG's, not the try's.
-        (bare as { catches: unknown }).catches = c.catches.map((k) => ({
-          ...k,
-          body: led(k.body, [], this.sequence(k.body.children)),
-        }));
+        const catches: unknown[] = [];
+        for (const k of c.catches) catches.push({ ...k, body: yield region(k.body, []) });
+        (bare as { catches: unknown }).catches = catches;
         break;
+      }
       case ExpressionKind.TryTable:
-        (bare as { body: RegionExpr }).body = region(c.body);
+        (bare as { body: RegionExpr }).body = (yield region(c.body)) as RegionExpr;
         out.push(this.landCatches(bare as typeof c));
-        return out;
+        return;
       default:
         throw new Error(`lower-block-params: ${String(c.kind)} keeps parameters`);
     }
     out.push(bare);
-    return out;
   }
 
   /**
@@ -410,16 +494,16 @@ class Lowering {
    * landing blocks around it could not reach them on the stack — then the
    * instruction, reading them back, through a landing.
    */
-  private landBrOn(
+  private *landBrOn(
     n: Expression & { kind: typeof ExpressionKind.BrOn },
     into: Slots,
-  ): Expression[] {
-    const out: Expression[] = [];
+    out: Expression[],
+  ): Steps<void> {
     if (operandsInOrder(n).some((o) => typeOf(o) === Unreachable)) {
       // Never reached: the operands for their effects, then a barrier.
-      for (const o of operandsInOrder(n)) pushAll(out, this.hoist(o));
+      for (const o of operandsInOrder(n)) yield this.hoist(o, out);
       out.push(makeUnreachable());
-      return out;
+      return;
     }
     // The values carried below the ref: those the node holds, and before them
     // any it leaves on the stack — the decoder's route holds none (`BrOnExpr`).
@@ -429,7 +513,7 @@ class Lowering {
     const ops = [...implicit.map((t) => makePop(t)), ...operandsInOrder(n)];
     const types = ops.flatMap((o) => slots(typeOf(o)));
     const temps: Slots = { slots: types.map((t) => this.local(t)), types };
-    pushAll(out, this.take(ops, temps).out);
+    yield this.take(ops, temps, out);
     const gets = temps.slots.map((s, i) => makeLocalGet(varIndex(s), types[i]!));
     const label = this.fresh('$land');
     const rebuilt = {
@@ -442,31 +526,34 @@ class Lowering {
     const through = [...types.slice(0, all), ...refThrough(rebuilt)];
     const loop = this.labelOf(n.target);
     out.push(this.land(rebuilt, through, [{ label, loop, into }]));
-    return out;
   }
 
   /** A branch to a parametrised loop: the loop's locals written, nothing carried. */
-  private branch(n: Expression, loop: Slots): Expression[] {
+  private *branch(n: Expression, loop: Slots, out: Expression[]): Steps<void> {
     if (n.kind === ExpressionKind.Break) {
       const hasCondition = n.condition !== undefined && n.condition !== null;
-      const { out, last } = this.take(n.values, loop, hasCondition ? n.condition! : undefined);
-      out.push({ ...n, values: [], ...(hasCondition ? { condition: last! } : {}) } as Expression);
+      const last = yield this.take(n.values, loop, out, hasCondition ? n.condition! : undefined);
+      out.push({ ...n, values: [], ...(hasCondition ? { condition: last } : {}) } as Expression);
       // Not taken, a `br_if` leaves its values: they are what it just wrote.
       if (hasCondition) {
         pushAll(out, loop.slots.map((s, i) => makeLocalGet(varIndex(s), loop.types[i]!)));
       }
-      return out;
+      return;
     }
     if (n.kind === ExpressionKind.Switch) {
       const all = [...n.targets, n.defaultTarget];
       if (all.every((v) => this.loopAt(v) === loop)) {
-        const { out, last } = this.take(n.values, loop, n.condition);
-        out.push({ ...n, values: [], condition: last! } as Expression);
-        return out;
+        const last = yield this.take(n.values, loop, out, n.condition);
+        out.push({ ...n, values: [], condition: last } as Expression);
+        return;
       }
-      return this.trampoline(n, loop.types);
+      yield this.trampoline(n, loop.types, out);
+      return;
     }
-    if (n.kind === ExpressionKind.BrOn) return this.landBrOn(n, loop);
+    if (n.kind === ExpressionKind.BrOn) {
+      yield this.landBrOn(n, loop, out);
+      return;
+    }
     throw new Error(`lower-block-params: ${String(n.kind)} is not a branch`);
   }
 
@@ -489,12 +576,13 @@ class Lowering {
    *
    * The decoder's lowering built the same trampoline (`multivalue.test.ts`).
    */
-  private trampoline(
+  private *trampoline(
     n: Expression & { kind: typeof ExpressionKind.Switch },
     types: readonly ValueType[],
-  ): Expression[] {
+    out: Expression[],
+  ): Steps<void> {
     const temps: Slots = { slots: types.map((t) => this.local(t)), types };
-    const { out, last } = this.take(n.values, temps, n.condition);
+    const last = (yield this.take(n.values, temps, out, n.condition)) as Expression;
     const reads = () => temps.slots.map((s, i) => makeLocalGet(varIndex(s), types[i]!));
 
     // One case per DISTINCT target, in order of first appearance.
@@ -523,7 +611,7 @@ class Lowering {
     const select = makeSwitch(
       indices.slice(0, -1).map((i) => labels[i]!),
       labels[indices[indices.length - 1]!]!,
-      last!,
+      last,
     );
     // Innermost first: case k's code follows the end of block $c_k.
     let chain: Expression[] = [select];
@@ -535,7 +623,6 @@ class Lowering {
     chain = [makeBlock(chain, lastLabel, None)];
     pushAll(out, chain);
     pushAll(out, branchTo(cases[cases.length - 1]!));
-    return out;
   }
 
   /** A label the function does not already use. */
@@ -610,7 +697,7 @@ export function lowerBlockParams(module: WasmModule): number {
   if (targets.length === 0) return 0;
   for (const f of targets) {
     const lowering = new Lowering(f);
-    f.body = led(f.body, [], lowering.sequence(f.body.children));
+    f.body = led(f.body, [], lowering.lower(f.body.children));
   }
   // Every node this built or rebuilt is typed by the one set of rules, and the
   // new `pop`s by what they will find.

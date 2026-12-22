@@ -436,14 +436,20 @@ function rewriteRegion(
   // `array.get`, whose `pop` still waited for a `block` that was no longer
   // anywhere: the block was deleted and the module invalid, or, where the types
   // allowed it, silently wrong. Found by the block-parameter lowering (R15),
-  // which leaves such chains wherever it splits a statement.
+  // which leaves such chains wherever it splits a statement. A producer always stands BEFORE its
+  // consumer, so in statement order it is done by the time it is needed: resolved from the
+  // consumer back, a chain cost one host frame a link (open-work 60 B2b).
+  const moved = new Map<Expression, Expression>();
   const resolve = (n: Expression): Expression => {
     const r = replacement.get(n);
-    return r === undefined ? n : mapExpression(r, resolve);
+    return r === undefined ? n : moved.get(r) ?? r;
   };
   const rebuilt: Expression[] = [];
   for (const [j, child] of children.entries()) {
-    if (nested.has(j)) continue; // moved into its consumer
+    if (nested.has(j)) { // moved into its consumer
+      moved.set(child, mapExpression(child, resolve));
+      continue;
+    }
     const local = spilled.get(j);
     const held = local !== undefined
       ? makeLocalSet(varIndex(local), child)

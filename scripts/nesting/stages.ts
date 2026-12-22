@@ -134,6 +134,9 @@ export function notMeasurable(stage: string, shape: string): string | undefined 
   if (stage === 'ctoreval' && shape === 'constgc') {
     return 'wasm-ctor-eval keeps no GC reference in a global';
   }
+  if (stage === 'ctoreval' && shape === 'nonnull') {
+    return 'wasm-ctor-eval keeps no reference in a local';
+  }
   return undefined;
 }
 

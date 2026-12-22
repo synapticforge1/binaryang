@@ -21,7 +21,7 @@
 - **Internal, no behaviour change (the limit stays 256):** nesting option 2 stages 1–4 — name
   resolution, the interpreter, `ExprVisitor`, type derivation, the parser, the writers, the CFG
   and the passes walk without recursion, with recursive twins for speed (hardening.md § "Nesting
-  option 2"); `scripts/nesting/` probes 55 shapes × 16 stages (the tools included) on every
+  option 2"); `scripts/nesting/` probes 59 shapes × 16 stages (the tools included) on every
   runtime and browser, under a 64 MB memory budget. README: the interpreter's call depth no longer drops with nested blocks
   (2026-12-06). No release-note line until the limit itself rises.
 - **Behaviour fix (text reader):** an implicit function type is reused only from a final type

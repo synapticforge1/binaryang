@@ -37,6 +37,8 @@ interface Shape {
   };
   /** The chain is a global's initializer, `f` reads it: `[global type bytes, f's body bytes, f's body text, global type text]`. */
   global?: [number[], number[], string, string];
+  /** The locals of `f`: `[its local declarations' bytes, their text]`. */
+  locals?: [number[], string];
   /** Uses the GC types (3–6): declared only then, since `wasm-bundle` refuses a module with any. */
   gc?: boolean;
   /** Its memory is shared (atomics): only then, since `wasm-bundle` refuses a shared memory. */
@@ -50,6 +52,9 @@ const ZERO_V128 = [0xfd, 0x0c, ...new Array<number>(16).fill(0)];
 const SPLAT0 = [0x41, 0x00, 0xfd, 0x11];
 const EXTRACT0 = [0xfd, 0x1b, 0x00];
 const IS_NULL = 0xd1;
+const LOAD = [0x28, 0x02, 0x00];
+/** `loop (type 1) end`: one i32 in, the same out. */
+const LOOP_PARAM = [0x03, 0x01, 0x0b];
 const I31_0 = [0x41, 0x00, 0xfb, 0x1c];
 /** `(i32.and … (i32.const 0))` around the chain: `f` returns 0 whatever the chain gives. */
 const MASK = { bin: [0x41, 0x00, 0x71], pre: '(i32.and ', post: ' (i32.const 0))' };
@@ -489,6 +494,64 @@ export const MORE: Record<string, Shape> = {
       post: ')',
     },
   },
+  // Where a pass has a walk of its own for what the chain feeds (open-work 60 B2b). Loads, not
+  // constants: a chain of constants is folded away before the pass runs.
+  loopparam: { // lower-block-params: the chain is a loop's parameter
+    nodes: 1,
+    want: () => 0,
+    bin: { seed: I0, close: LOAD, post: LOOP_PARAM },
+    text: {
+      open: '(i32.load ',
+      seed: '(i32.const 0)',
+      close: ')',
+      post: ' (loop (param i32) (result i32))',
+    },
+  },
+  overparam: { // lower-block-params: the chain's innermost operand is such a loop, so all of it is split
+    nodes: 1,
+    want: () => 0,
+    bin: { seed: [...I0, ...LOOP_PARAM], close: LOAD },
+    text: {
+      open: '(i32.load ',
+      seed: '(i32.const 0) (loop (param i32) (result i32))',
+      close: ')',
+    },
+  },
+  signedload: { // pick-load-signs: the chain is the address of a narrow load kept in a local
+    nodes: 1,
+    want: () => 0,
+    locals: [[0x01, 0x01, 0x7f], '(local i32) '],
+    bin: {
+      seed: I0,
+      close: LOAD,
+      post: [0x2d, 0x00, 0x00, 0x21, 0x00, 0x20, 0x00, 0x41, 0xff, 0x01, 0x71],
+    },
+    text: {
+      pre: '(local.set 0 (i32.load8_u ',
+      open: '(i32.load ',
+      seed: '(i32.const 0)',
+      close: ')',
+      post: ')) (i32.and (local.get 0) (i32.const 255))',
+    },
+  },
+  nonnull: { // non-nullable-locals: the chain is the value of a non-null local
+    nodes: 1,
+    want: () => 0,
+    gc: true,
+    locals: [[0x01, 0x01, 0x64, 0x6c], '(local (ref i31)) '],
+    bin: {
+      seed: I0,
+      close: LOAD,
+      post: [0xfb, 0x1c, 0x21, 0x00, 0x20, 0x00, 0xfb, 0x1d],
+    },
+    text: {
+      pre: '(local.set 0 (ref.i31 ',
+      open: '(i32.load ',
+      seed: '(i32.const 0)',
+      close: ')',
+      post: ')) (i31.get_s (local.get 0))',
+    },
+  },
   // Constant expressions: the chain is a global's initializer.
   constexpr: {
     nodes: 1,
@@ -573,7 +636,7 @@ function moduleText(s: Shape, body: string, init: string): string {
   (export "f" (func $f))
   (elem (i32.const 0) func $id)
   (data "\\00\\00\\00\\00")
-  (func $f (type $t0) ${body})
+  (func $f (type $t0) ${s.locals?.[1] ?? ''}${body})
   (func $id (type $t1) (local.get 0)))`;
 }
 
@@ -625,7 +688,7 @@ export function moreBinary(name: string, n: number): Uint8Array {
     ]);
   }
   const chain = chainBytes(s, n);
-  const fBody = [0x00, ...(s.global ? s.global[1] : chain), 0x0b];
+  const fBody = [...(s.locals?.[0] ?? [0x00]), ...(s.global ? s.global[1] : chain), 0x0b];
   const idBody = [0x00, 0x20, 0x00, 0x0b];
   return new Uint8Array([
     0x00,
