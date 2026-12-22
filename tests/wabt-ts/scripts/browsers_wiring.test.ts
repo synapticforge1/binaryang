@@ -18,6 +18,7 @@ import process from 'node:process';
 import {
   browserSpecs,
   guarded,
+  isFirefoxEsr,
   isVendorBinary,
   judgeDriverOutput,
   parseOnly,
@@ -31,10 +32,11 @@ describe('the real-browser job', () => {
   it("runs the owner's browsers, each on its engine", () => {
     const byName = new Map(browserSpecs().map((s) => [s.name, s.engine]));
     expect([...byName.keys()].sort()).toEqual(
-      ['brave', 'chrome', 'chromium', 'edge', 'firefox', 'opera', 'safari'],
+      ['brave', 'chrome', 'chromium', 'edge', 'firefox', 'firefox-esr', 'opera', 'safari'],
     );
     expect(byName.get('safari')).toBe('webkit');
     expect(byName.get('firefox')).toBe('firefox');
+    expect(byName.get('firefox-esr')).toBe('firefox');
     for (const n of ['chromium', 'chrome', 'edge', 'brave', 'opera']) {
       expect([n, byName.get(n)]).toEqual([n, 'chromium']);
     }
@@ -123,6 +125,32 @@ describe('the real-browser job', () => {
       expect(resolve(s.executablePath!)).toBe(join(dir, 'brave.exe'));
     } finally {
       if (named !== undefined) process.env['BINARYANG_BRAVE'] = named;
+      rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  // Every Firefox's executable has one name: only its application.ini says it is an ESR.
+  it('Firefox ESR: an ESR build, started without Playwright; another Firefox is refused', () => {
+    const root = mkdtempSync(join(tmpdir(), 'binaryang-esr-'));
+    try {
+      const exe = join(root, 'firefox.exe');
+      writeFileSync(exe, '');
+      const source = (repo: string) =>
+        writeFileSync(
+          join(root, 'application.ini'),
+          `[App]\r\nName=Firefox\r\nSourceRepository=https://hg.mozilla.org/releases/${repo}\r\n`,
+        );
+      expect(isFirefoxEsr(exe)).toBe(false); // no application.ini
+      source('mozilla-release');
+      expect(isFirefoxEsr(exe)).toBe(false);
+      expect(withEnv('BINARYANG_FIREFOX_ESR', exe, 'firefox-esr').missing).toContain(
+        'not a Firefox ESR',
+      );
+      source('mozilla-esr153');
+      expect(isFirefoxEsr(exe)).toBe(true);
+      const s = withEnv('BINARYANG_FIREFOX_ESR', exe, 'firefox-esr');
+      expect([s.missing, s.stock, s.executablePath]).toEqual([undefined, true, exe]);
+    } finally {
       rmSync(root, { recursive: true, force: true });
     }
   });
@@ -244,11 +272,11 @@ describe('the real-browser job', () => {
 
   // LOCAL work since 2026-11-18 (workspace review standard, letter H37: every gate runs locally,
   // CI only publishes). The gate REQUIRES the browsers the dev machine runs — a missing one fails,
-  // never skips; Brave is in Chrome's place (owner, 2026-12-22), Opera `pending` (cmem/platforms.md).
+  // never skips: one per engine version that matters (owner, 2026-12-22; cmem/platforms.md).
   it('is a gate step that requires every browser this machine runs', () => {
     const gate = readFileSync(new URL('../../../scripts/gate.ts', import.meta.url), 'utf8');
     expect(gate).toMatch(
-      /'browsers',\s+bun\('run', 'browsers', '--require-all', '--only=chromium,firefox,safari,brave,edge'\)/,
+      /'browsers',\s+bun\('run', 'browsers', '--require-all', '--only=brave,firefox,firefox-esr,safari'\)/,
     );
   });
 });

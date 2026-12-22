@@ -35,9 +35,8 @@ Status `runtime`: covered by the runtime and by `host`'s result for that OS.
 | Bun | 1.5.0 (CI, win-x64, WSL) since 12-22; memory64 on | full suite (both legs) | full Bun leg, corpora |
 | Node | 22.18, 24, 26 (LTS lines) | V8 test leg on 24; `lts` on all three | not installed there |
 | Deno | 2.9.6 (npm, locked) | CLI smoke, JSR dry run | not installed there |
-| Browsers | Chromium, Brave, Edge, Firefox, Safari | gate step `browsers` (all required) | — |
-| Browsers | Chrome | on request, `--only=chrome`: Brave has its place in the gate (owner, 2026-12-22) | — |
-| Browsers | Opera | pending (not installed) | — |
+| Browsers | Brave, Firefox, Firefox ESR, Safari (WebKit) | gate step `browsers` (all required) | the same four; WebKit waits on its system libraries |
+| Browsers | Chromium, Chrome, Edge, Opera | on request, `--only=<name>`: Brave stands for V8 (owner, 2026-12-22) | on request |
 
 ## Linux distros (linux-x64)
 
@@ -86,6 +85,9 @@ Status `runtime`: covered by the runtime and by `host`'s result for that OS.
   output — first run 2026-11-20: v22, v24, v26 all `7dbdcd45…`, as on win-x64), the byte
   baseline, the spec suite, the interpreter checks and the privacy scan. A line that becomes LTS
   needs `fnm install <major>` here too, or `bun run lts` fails naming it.
+- **Browsers in this WSL** (2026-12-22, owner): Brave and Firefox ESR unpacked under `~/.local/opt` (`brave/`,
+  `firefox-esr/`, sha256 checked), Playwright's Firefox and WebKit in `~/.cache/ms-playwright`. WebKit needs
+  Ubuntu's libraries: `node node_modules/playwright/cli.js install-deps webkit firefox` (sudo: the owner).
 - **The reference tools in this WSL** (installed 2026-11-20 on the owner's word, the same versions as
   win-x64, under `~/.local/opt`, on PATH from `~/.bashrc`): binaryen 134.a (`wasm-opt`; updated 2026-12-08
   from 133 with the baseline — its Linux build prints `version 134` without the tag, so the

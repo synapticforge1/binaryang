@@ -6,13 +6,18 @@
  * Runs on NODE, which Playwright supports (`check-browsers.ts`, on Bun, builds and serves the page
  * and starts this on the referee Node). For each browser spec: launch it headless, open the page,
  * wait for the harness's `__result`, and print one JSON line, `{ name, version, result }` or
- * `{ name, error }`.
+ * `{ name, error }`. A `stock` spec (Firefox ESR) is started without Playwright: the page POSTs its
+ * result to this process.
  *
  *   node scripts/browsers/driver.ts <page-url> '<BrowserSpec[] as JSON>'
  */
 
+import { randomUUID } from 'node:crypto';
+import { createServer } from 'node:http';
+import type { AddressInfo } from 'node:net';
 import process from 'node:process';
 import { chromium, firefox, type Page, webkit } from 'playwright';
+import { visitStock } from './stock.ts';
 
 /** One browser to run: an engine Playwright drives, and how to find this browser's build. */
 export interface BrowserSpec {
@@ -22,6 +27,8 @@ export interface BrowserSpec {
   channel?: string;
   /** Any other Chromium-based browser (Brave, Opera): its executable. */
   executablePath?: string;
+  /** Started as its users run it, by `executablePath`, not through Playwright. */
+  stock?: true;
 }
 
 const ENGINES = { chromium, firefox, webkit };
@@ -74,8 +81,43 @@ function errorReport(e: unknown, head = 300, tail = 2000): string {
   return m.length <= head + tail ? m : `${m.slice(0, head)} … ${m.slice(-tail)}`;
 }
 
+/** The harness's result from a stock browser: the page POSTs it here, to a path only it is told. */
+async function runStock(spec: BrowserSpec): Promise<{ version: string; result: unknown }> {
+  const path = `/${randomUUID()}`;
+  let report!: (body: string) => void;
+  const done = new Promise<string>((ok) => (report = ok));
+  const server = createServer((req, res) => {
+    if (req.method !== 'POST' || req.url !== path) return void res.writeHead(404).end();
+    let body = '';
+    req.setEncoding('utf8').on('data', (d: string) => (body += d)).on('end', () => {
+      res.end();
+      report(body);
+    });
+  });
+  await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+  const to = `http://127.0.0.1:${(server.address() as AddressInfo).port}${path}`;
+  try {
+    const kind = spec.engine === 'firefox' ? 'firefox' : 'chromium';
+    const body = await visitStock(
+      { name: spec.name, exe: spec.executablePath!, kind },
+      `${url}?report=${encodeURIComponent(to)}`,
+      done,
+      20 * 60_000,
+    );
+    const result = JSON.parse(body) as { userAgent?: string };
+    const version = /(?:Firefox|Chrome)\/([\d.]+)/.exec(result.userAgent ?? '')?.[1] ?? '?';
+    return { version, result };
+  } finally {
+    server.close();
+  }
+}
+
 for (const spec of JSON.parse(specsJson) as BrowserSpec[]) {
   try {
+    if (spec.stock) {
+      console.log(JSON.stringify({ name: spec.name, ...await runStock(spec) }));
+      continue;
+    }
     const { page, version, close } = await open(spec);
     // Every step bounded and named, so a step that never settles is reported by name (Vivaldi on
     // CI exited 13 in silence before this).

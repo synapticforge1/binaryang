@@ -20,7 +20,7 @@
  * ```sh
  * bun run browsers                       # the installed ones; the rest are named and skipped
  * bun run browsers --only=firefox,safari
- * bun run browsers --require-all         # CI: a browser that cannot be launched fails
+ * bun run browsers --require-all         # a browser that cannot be launched fails
  * ```
  */
 
@@ -30,7 +30,7 @@ import { existsSync, mkdtempSync, readFileSync, realpathSync, rmSync } from 'nod
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
-import { basename, join } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { bundleExports, bundleName } from './check-browser.ts';
@@ -40,6 +40,20 @@ import type { HarnessResult, RecipeResult } from './browsers/harness.ts';
 import { RECIPE_MODULES } from './browsers/shared.ts';
 import { wat2wasm } from '../src/tools/wat2wasm.ts';
 import { wasmOpt } from '../src/tools/wasm-opt.ts';
+
+/**
+ * Whether the Firefox at `exe` is an ESR build: the `application.ini` beside its real path names
+ * Mozilla's `mozilla-esr<N>` source. Every Firefox's executable has one name, so the name proves
+ * nothing (Debian's and Mozilla's `firefox-esr` packages, and Scoop's, all carry the file).
+ */
+export function isFirefoxEsr(exe: string): boolean {
+  try {
+    const ini = readFileSync(join(dirname(realpathSync(exe)), 'application.ini'), 'utf8');
+    return /^SourceRepository=.*\/mozilla-esr\d+\s*$/m.test(ini);
+  } catch {
+    return false;
+  }
+}
 
 /** The cli-smoke module (scripts/cli-smoke.ts): every runtime's `wat2wasm` gives one hash for it. */
 export const SMOKE_WAT = `(module
@@ -80,6 +94,9 @@ export const VENDOR_FILES: Readonly<Record<string, readonly string[]>> = {
 
 /** The browsers, in the owner's words, and how each is found. */
 export function browserSpecs(): (BrowserSpec & { missing?: string })[] {
+  /** Scoop's folder (win-x64), and a user's own installs (linux-x64: no root needed). */
+  const SCOOP = env['SCOOP'] || `${env['USERPROFILE'] ?? ''}/scoop`;
+  const OPT = `${env['HOME'] ?? ''}/.local/opt`;
   const path = (name: string, envVar: string, ...candidates: string[]) => {
     const p = firstExisting(env[envVar], ...candidates);
     if (!p) {
@@ -93,6 +110,21 @@ export function browserSpecs(): (BrowserSpec & { missing?: string })[] {
       })`,
     };
   };
+  // Firefox ESR, started without Playwright (it drives only its own Firefox).
+  const firefoxEsr = () => {
+    const base = { name: 'firefox-esr', engine: 'firefox' as const, stock: true as const };
+    const p = firstExisting(
+      env['BINARYANG_FIREFOX_ESR'],
+      `${SCOOP}/apps/firefox-esr/current/firefox.exe`,
+      '/usr/lib/firefox-esr/firefox-esr',
+      '/opt/firefox-esr/firefox',
+      `${OPT}/firefox-esr/firefox`,
+    );
+    if (!p) return { ...base, missing: 'not installed (or set BINARYANG_FIREFOX_ESR)' };
+    return isFirefoxEsr(p)
+      ? { ...base, executablePath: p }
+      : { ...base, missing: `${p} is not a Firefox ESR build (its application.ini)` };
+  };
   return [
     { name: 'chromium', engine: 'chromium' },
     { name: 'chrome', engine: 'chromium', channel: 'chrome' },
@@ -100,12 +132,12 @@ export function browserSpecs(): (BrowserSpec & { missing?: string })[] {
     path(
       'brave',
       'BINARYANG_BRAVE',
-      // win-x64: Scoop's install (owner, 2026-12-22), under `SCOOP` or its default folder.
-      `${env['SCOOP'] || `${env['USERPROFILE'] ?? ''}/scoop`}/apps/brave/current/brave.exe`,
+      `${SCOOP}/apps/brave/current/brave.exe`,
       'C:/Program Files/BraveSoftware/Brave-Browser/Application/brave.exe',
       `${LOCALAPP}/BraveSoftware/Brave-Browser/Application/brave.exe`,
       '/usr/bin/brave-browser',
       '/opt/brave.com/brave/brave',
+      `${OPT}/brave/brave`,
     ),
     path(
       'opera',
@@ -120,6 +152,7 @@ export function browserSpecs(): (BrowserSpec & { missing?: string })[] {
     // chromium distributions are applicable"): headless under Playwright on CI's Linux it never
     // became usable (a new context's `newPage()`, then a default context's launch, never settled).
     { name: 'firefox', engine: 'firefox' },
+    firefoxEsr(),
     // Safari's engine, JavaScriptCore, as Playwright ships it: Safari itself is automatable only
     // on macOS (safaridriver).
     { name: 'safari', engine: 'webkit' },

@@ -6,7 +6,8 @@
  * served with the export bundles; it never imports the library directly, it LOADS the bundles a
  * page would, by URL, so what is tested is what ships.
  *
- * It reports, on `globalThis.__result`:
+ * It reports, on `globalThis.__result` (and, for a browser no automation drives, by a POST to the
+ * page's `?report=` address):
  * - which export bundles load and which throw;
  * - the smoke module's `wat2wasm` SHA-256 (it must equal the Deno / Node / Bun hash);
  * - per corpus module: the SHA-256 of `wat2wasm`'s bytes and of `wasmOpt -O2`'s, and whether THIS
@@ -187,14 +188,21 @@ async function run(): Promise<HarnessResult> {
 }
 
 const g = globalThis as { __result?: HarnessResult };
+function finish(r: HarnessResult): void {
+  g.__result = r;
+  const to = new URLSearchParams(location.search).get('report');
+  // Another origin (the driver's own server): `no-cors` sends it, and nothing is read back.
+  if (to) void fetch(to, { method: 'POST', mode: 'no-cors', body: JSON.stringify(r) });
+}
 run().then(
-  (r) => (g.__result = r),
-  (e) => (g.__result = {
-    userAgent: navigator.userAgent,
-    loaded: [],
-    loadFailed: [],
-    smoke: '',
-    modules: [],
-    error: message(e),
-  }),
+  (r) => finish(r),
+  (e) =>
+    finish({
+      userAgent: navigator.userAgent,
+      loaded: [],
+      loadFailed: [],
+      smoke: '',
+      modules: [],
+      error: message(e),
+    }),
 );

@@ -10,7 +10,7 @@
  * `browser-driver.ts` on Node (Playwright) for each installed browser: every probe a fresh page.
  * The browsers are `check-browsers.ts`' (`browserSpecs`); one not installed is reported, not run.
  *
- * Usage: bun scripts/nesting/browsers.ts [--only=chromium,firefox,safari,brave,edge]
+ * Usage: bun scripts/nesting/browsers.ts [--only=brave,firefox,safari]
  *   [--stages=…] [--shapes=…] [--at=342]
  *
  * `--at=N`: does every stage hold N levels? One probe each, as `capacity.ts --at`; exits 1 if not.
@@ -136,7 +136,10 @@ if (import.meta.main) {
     const jobs = stages.flatMap((s) =>
       shapes.filter((h) => notMeasurable(s, h) === undefined).map((h) => [s, h])
     );
-    const specs = selectSpecs(browserSpecs(), arg('only'));
+    // A probe is a fresh page driven by Playwright, which does not drive Firefox ESR.
+    const specs = selectSpecs(browserSpecs(), arg('only')).map((s) =>
+      s.stock ? { ...s, missing: 'Playwright does not drive it' } : s
+    );
     for (const s of specs.filter((x) => x.missing)) {
       console.log(`- ${s.name}: not run, ${s.missing}`);
     }

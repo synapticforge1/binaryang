@@ -106,12 +106,12 @@ const steps: Step[] = [
   ['proposals', bun('scripts/check-proposals.ts', suite, prop!)],
   ['interp', bun('scripts/check-interp.ts', spec!, legacy!)],
   ['hostile', bun('scripts/v8.ts', 'scripts/check-hostile.ts', spec!)],
-  // Real browsers, REQUIRED (a missing one fails, never skips): the five this repo's dev machine
-  // runs (win-x64), Brave in Chrome's place (owner, 2026-12-22). Opera is `pending`, and Chrome
-  // runs only when named: `--only=chrome` (cmem/platforms.md).
+  // Real browsers, REQUIRED (a missing one fails, never skips), one per engine version that matters
+  // (owner, 2026-12-22): Brave for every Chromium browser, Firefox, Firefox ESR, and Safari's
+  // engine. Chromium, Chrome, Edge and Opera run only when named, `--only=edge` (cmem/platforms.md).
   [
     'browsers',
-    bun('run', 'browsers', '--require-all', '--only=chromium,firefox,safari,brave,edge'),
+    bun('run', 'browsers', '--require-all', '--only=brave,firefox,firefox-esr,safari'),
   ],
 ];
 

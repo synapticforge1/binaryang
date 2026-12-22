@@ -11,20 +11,21 @@
  * JavaScript engines and browsers at their DEFAULTS (what their users get) — D4's `rules.engines`.
  * `wasm-interp` and binaryang's interpreter run too, reported and not defining.
  *
- * Stock browsers (Chrome, Edge, Firefox release and ESR) are found through the gitignored
+ * Stock browsers (Brave, Edge, Firefox release and ESR) are found through the gitignored
  * `cmem/local/probe-browsers.json` (owner, 2026-10-24: their paths are machine facts):
- * `{ "chrome": { "exe": "<path>", "kind": "chromium", "label": "Chrome" }, "firefox-esr": { … } }`
- * (`label` names the build as D4 does, `Chrome 156, stock`; the key, when absent).
+ * `{ "brave": { "exe": "<path>", "kind": "chromium", "label": "Brave", "engine": "chrome" }, … }`
+ * (`label` names the build as D4 does, `Chrome 156, stock`, and `engine` the D4 engine it
+ * measures; the key, when absent). Brave measures D4's `chrome` (owner, 2026-12-22): the build it
+ * reports says Brave, and D4's own says Chrome until D4 is measured again.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, readFileSync } from 'node:fs';
 import { createServer } from 'node:http';
-import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
-import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { chromium, firefox, webkit } from 'playwright';
+import { visitStock } from '../browsers/stock.ts';
 import { nodeCommand, REFEREE } from '../v8.ts';
 
 export type Outcome = 'ok' | 'trap' | 'refused' | 'error';
@@ -254,7 +255,13 @@ function playwright(kind: 'chromium' | 'firefox' | 'webkit'): Executor {
  * A STOCK browser as its users run it, no automation: a local server serves a page and the
  * modules; the browser (headless) runs each and POSTs the results back.
  */
-function stock(name: string, exe: string, kind: 'chromium' | 'firefox', label: string): Executor {
+function stock(
+  name: string,
+  exe: string,
+  kind: 'chromium' | 'firefox',
+  label: string,
+  engine: string,
+): Executor {
   const PAGE = `<!doctype html><meta charset="utf-8"><title>probe</title><script type="module">
 const index = await (await fetch('/index.json')).json();
 const out = { ua: navigator.userAgent, results: {} };
@@ -278,88 +285,44 @@ await fetch('/result', { method: 'POST', body: JSON.stringify(out) });
 </script>`;
   let ua: string | null = null;
   const visit = async (dir: string) => {
-    const profile = mkdtempSync(join(tmpdir(), `probe-${name}-`));
-    // Stop EVERY process whose command line names this run's profile: killing the launcher is not
-    // enough (Edge's helpers outlived it, 2026-10-23, and a relaunched helper is not in its tree).
-    // win-x64 / win-arm64: no process groups, so the profile's processes are found by command line.
-    const stop = () =>
-      process.platform === 'win32'
-        ? spawnSync('powershell', [
-          '-NoProfile',
-          '-Command',
-          `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${
-            basename(profile)
-          }*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
-        ], { stdio: 'ignore' })
-        : spawnSync('pkill', ['-f', basename(profile)], { stdio: 'ignore' });
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    let server: ReturnType<typeof createServer> | undefined;
-    try {
-      return await new Promise<{ ua: string; results: Record<string, Result> }>(
-        (resolve, reject) => {
-          server = createServer((req, res) => {
-            const url = req.url ?? '/';
-            if (req.method === 'POST' && url === '/result') {
-              let body = '';
-              req.on('data', (d) => (body += d));
-              req.on('end', () => {
-                res.end('ok');
-                resolve(JSON.parse(body));
-              });
-              return;
-            }
-            const file = url === '/' ? null : join(dir, decodeURIComponent(url));
-            if (file === null) {
-              res.writeHead(200, { 'content-type': 'text/html' });
-              res.end(PAGE);
-            } else if (existsSync(file)) {
-              res.writeHead(200, {
-                'content-type': file.endsWith('.wasm') ? 'application/wasm' : 'application/json',
-              });
-              res.end(readFileSync(file));
-            } else {
-              res.writeHead(404);
-              res.end();
-            }
-          });
-          server.listen(0, '127.0.0.1', () => {
-            const url = `http://127.0.0.1:${(server!.address() as { port: number }).port}/`;
-            const args = kind === 'firefox'
-              ? ['-headless', '-no-remote', '-profile', profile, url]
-              : [
-                '--headless=new',
-                `--user-data-dir=${profile}`,
-                '--no-first-run',
-                '--no-default-browser-check',
-                url,
-              ];
-            spawn(exe, args, { stdio: 'ignore' }).on('error', reject);
-            timer = setTimeout(
-              () => reject(new Error(`${name}: no results in 10 minutes`)),
-              600_000,
-            );
-          });
-        },
-      );
-    } finally {
-      clearTimeout(timer);
-      server?.close();
-      await new Promise((r) => setTimeout(r, 1000));
-      stop();
-      for (let i = 0; i < 10; i++) {
-        try {
-          rmSync(profile, { recursive: true, force: true });
-          break;
-        } catch {
-          await new Promise((r) => setTimeout(r, 1000));
-          stop();
-        }
+    let report!: (r: { ua: string; results: Record<string, Result> }) => void;
+    const done = new Promise<Parameters<typeof report>[0]>((ok) => (report = ok));
+    const server = createServer((req, res) => {
+      const url = req.url ?? '/';
+      if (req.method === 'POST' && url === '/result') {
+        let body = '';
+        req.on('data', (d) => (body += d));
+        req.on('end', () => {
+          res.end('ok');
+          report(JSON.parse(body));
+        });
+        return;
       }
+      const file = url === '/' ? null : join(dir, decodeURIComponent(url));
+      if (file === null) {
+        res.writeHead(200, { 'content-type': 'text/html' });
+        res.end(PAGE);
+      } else if (existsSync(file)) {
+        res.writeHead(200, {
+          'content-type': file.endsWith('.wasm') ? 'application/wasm' : 'application/json',
+        });
+        res.end(readFileSync(file));
+      } else {
+        res.writeHead(404);
+        res.end();
+      }
+    });
+    await new Promise<void>((ok) => server.listen(0, '127.0.0.1', ok));
+    const url = `http://127.0.0.1:${(server.address() as { port: number }).port}/`;
+    try {
+      return await visitStock({ name, exe, kind }, url, done, 600_000);
+    } finally {
+      server.close();
     }
   };
   return {
     id: name,
-    engine: name,
+    engine,
     defining: true,
     browser: true,
     // The build is the user agent's, so it is known after a run; before one, only whether it exists.
@@ -380,10 +343,10 @@ function stockBrowsers(): Executor[] {
   if (!existsSync(path)) return [];
   const conf = JSON.parse(readFileSync(path, 'utf8')) as Record<
     string,
-    { exe: string; kind: 'chromium' | 'firefox'; label?: string }
+    { exe: string; kind: 'chromium' | 'firefox'; label?: string; engine?: string }
   >;
-  return Object.entries(conf).map(([name, { exe, kind, label }]) =>
-    stock(name, exe, kind, label ?? name)
+  return Object.entries(conf).map(([name, { exe, kind, label, engine }]) =>
+    stock(name, exe, kind, label ?? name, engine ?? name)
   );
 }
 
