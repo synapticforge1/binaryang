@@ -77,6 +77,8 @@ interface World {
   reviewThrows?: string;
   /** `git diff --name-only <reviewed>`: the files changed since the review. */
   changedSinceReview: string;
+  /** README.md's "Tested on" lines for the version. */
+  tested: string[];
   /** Every gate passed. */
   gates: boolean;
 }
@@ -100,6 +102,7 @@ const READY: World = {
   pushFails: false,
   reviewed: 'e'.repeat(40),
   changedSinceReview: 'jsr.json\nmain.ts\ncmem/release.md\n',
+  tested: ['Tested on: Windows 11 (win-x64)'],
   gates: true,
 };
 
@@ -155,6 +158,7 @@ async function release(over: Partial<World> = {}) {
       if (w.reviewThrows !== undefined) throw new Error(w.reviewThrows);
       return w.reviewed;
     },
+    testedOn: () => w.tested,
     runGates: () => w.gates,
     log: (l) => out.push(l),
     error: (l) => out.push(l),
@@ -232,6 +236,7 @@ describe('the release: every refusal runs, and changes nothing', () => {
       { changedSinceReview: 'jsr.json\nsrc/x.ts\n' },
       'changed since the reviewed commit',
     ],
+    ['a README without "Tested on" for the version', { tested: [] }, 'what 9.9.9 was tested on'],
     ['a failed gate', { gates: false }, 'a gate failed'],
     ['an untracked file', { porcelain: '?? new.ts\n M jsr.json\n' }, 'not clean'],
     ['a modified file outside the release files', { porcelain: ' M src/x.ts\n' }, 'not clean'],
@@ -652,9 +657,13 @@ describe('the release workflows, off Deno except for the publish itself', () => 
     expect(runs(jobs['release']!)).toEqual(['bun scripts/release/github.ts release "$TAG"']);
     for (const job of ['tag', 'release']) {
       expect(jobs[job]).toMatch(/permissions:\n\s+contents: write\n/);
-      expect(sparse(job)).toEqual([
-        ['/jsr.json', '/scripts/release/github.ts', '/.github/actions/install-pinned/'],
-      ]);
+      // The page copies README.md's "Tested on" lines; the tag needs no README.
+      expect(sparse(job)).toEqual([[
+        '/jsr.json',
+        ...(job === 'release' ? ['/README.md'] : []),
+        '/scripts/release/github.ts',
+        '/.github/actions/install-pinned/',
+      ]]);
     }
     // `checks` decides first, and holds no write.
     expect(runs(jobs['checks']!)[0]).toBe('bun scripts/release/workflow.ts release-state');

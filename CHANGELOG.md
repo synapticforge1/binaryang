@@ -9,6 +9,9 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   (README, "Moving to npm only").
 - **Bun 1.5.0 is the minimum Bun** (it was 1.4.4). Nothing known fails on 1.4.4 or 1.4.5; the floor
   is the latest Bun release the project tests on (README, "Runtime support").
+- The opcode definitions (`./definitions`, D1) state that `encoding` is each entry's unique key and
+  `name` is not unique (`select` names two). Data version 1.0.2: the rule's text only, no entry
+  changed.
 - An error the library or the CLI reports in place of another (a file that cannot be opened, nesting
   too deep for the optimizer, a `wabt-compat` failure) now carries the original as `cause`. The
   messages are unchanged.

@@ -23,13 +23,14 @@
  *   1. the tag EXISTS on GitHub and peels (annotated tags followed) to `GITHUB_SHA` — because
  *      `POST /releases` CREATES a tag that is missing;
  *   2. a Release already there for the tag is done: no write, so a re-run is safe;
- *   3. `POST` with GitHub's generated notes and the JSR link on top, then read the page back
- *      and check the tag again.
+ *   3. `POST` with GitHub's generated notes, and on top the JSR link and what the version was
+ *      tested on ({@link testedOn}: README.md's own lines), then read the page back and check the
+ *      tag again.
  * Every request has its own time limit.
  *
  * Standalone on purpose: `node:` builtins and `fetch`, no import from this repository, and only
- * `jsr.json` read. The `tag` and `release` jobs check out THIS file and `jsr.json` alone and
- * install nothing, so no package code runs beside the write token (workspace correspondence C30).
+ * `jsr.json` and (for `release`) `README.md` read. The `tag` and `release` jobs check out THIS
+ * file and those alone and install nothing, so no package code runs beside the write token (workspace correspondence C30).
  * Reads `GITHUB_API_URL`, `GITHUB_REPOSITORY`, `GITHUB_SHA` and `GITHUB_TOKEN`.
  */
 
@@ -104,6 +105,26 @@ export async function peelTag(hub: GitHub, tag: string): Promise<string | null> 
   return obj.sha;
 }
 
+/**
+ * README.md's record of the platforms `version` was tested on (workspace `platforms.md`: every
+ * release says it): the list under the line `Version X.Y.Z was tested on:`, each platform
+ * `- Tested on: <OS and version> (<platform ID>)`, then `- Other platforms: not yet tested` where
+ * that is so. Empty when the README has no such list for this version, or it names no platform.
+ */
+export function testedOn(readme: string, version: string): string[] {
+  const lines = readme.split(/\r?\n/);
+  const at = lines.indexOf(`Version ${version} was tested on:`);
+  if (at < 0) return [];
+  const items: string[] = [];
+  for (const l of lines.slice(at + 1)) {
+    if (l.startsWith('- ')) items.push(l.slice(2).trim());
+    else if (l.trim() !== '' || items.length > 0) break;
+  }
+  const platform = /^Tested on: \S.* \((?:win|mac|linux)-(?:x64|arm64)\)$/;
+  const known = (l: string) => platform.test(l) || l === 'Other platforms: not yet tested';
+  return items.some((l) => platform.test(l)) && items.every(known) ? items : [];
+}
+
 /** The outcome of {@link release}: the exit code and what to print. */
 export interface Outcome {
   code: number;
@@ -113,10 +134,14 @@ export interface Outcome {
 /** H32's three steps, in their order. Never creates a tag. */
 export async function release(
   hub: GitHub,
-  o: { tag: string; sha: string; jsrName: string; version: string },
+  o: { tag: string; sha: string; jsrName: string; version: string; tested: string[] },
 ): Promise<Outcome> {
   const lines: string[] = [];
   const fail = (m: string): Outcome => ({ code: 1, lines: [...lines, `::error::${m}`] });
+
+  if (o.tested.length === 0) {
+    return fail(`README.md does not say what ${o.version} was tested on; no Release made`);
+  }
 
   // 1. The tag is on GitHub and names the commit this run built.
   const peeled = await peelTag(hub, o.tag);
@@ -143,7 +168,8 @@ export async function release(
   const made = await call(hub, 'POST', '/releases', {
     tag_name: o.tag,
     name: `binaryang ${o.tag}`,
-    body: `JSR: https://jsr.io/${o.jsrName}@${o.version}`,
+    body: [`JSR: https://jsr.io/${o.jsrName}@${o.version}`, '', ...o.tested.map((l) => `- ${l}`)]
+      .join('\n'),
     generate_release_notes: true,
   });
   if (made.status !== 201) return fail(`creating release ${o.tag}: HTTP ${made.status}`);
@@ -220,15 +246,19 @@ export async function main(argv: string[]): Promise<number> {
     console.log('::error::GITHUB_SHA is not set');
     return 1;
   }
-  // Both writes name jsr.json's version and nothing else.
+  // Both writes name jsr.json's version and no other.
   const m = JSON.parse(readFileSync('jsr.json', 'utf8')) as { name: string; version: string };
   if (`v${m.version}` !== a) {
     console.log(`::error::tag ${a} is not jsr.json's version (${m.version})`);
     return 1;
   }
-  const out = cmd === 'tag'
-    ? await tag(hub, { tag: a, sha })
-    : await release(hub, { tag: a, sha, jsrName: m.name, version: m.version });
+  const out = cmd === 'tag' ? await tag(hub, { tag: a, sha }) : await release(hub, {
+    tag: a,
+    sha,
+    jsrName: m.name,
+    version: m.version,
+    tested: testedOn(readFileSync('README.md', 'utf8'), m.version),
+  });
   for (const l of out.lines) console.log(l);
   return out.code;
 }

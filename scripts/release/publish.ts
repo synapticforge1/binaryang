@@ -42,6 +42,7 @@
 import { readCurrentVersion } from './version.ts';
 import { checkEntry } from './entry-check.ts';
 import { DENO, denoCommand } from '../deno.ts';
+import { testedOn } from './github.ts';
 import { jsrHas, npmState } from './registry.ts';
 import { runRelease } from './release-run.ts';
 import { readReviewRecord } from './review-record.ts';
@@ -99,6 +100,7 @@ const code = await runRelease({
   // The latest completed review: the record `bun run review:record` writes (review-record.ts).
   // Throws when it is malformed; runRelease turns that into a named refusal.
   reviewedCommit: () => readReviewRecord(),
+  testedOn: () => testedOn(readFileSync('README.md', 'utf8'), version),
   runGates() {
     console.log('$ bun run gate --release   (every gate, locally: CI only publishes)');
     return spawnSync('bun', ['run', 'gate', '--release'], { stdio: 'inherit' }).status === 0;

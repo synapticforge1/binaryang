@@ -8,6 +8,10 @@
 - **Notice (owner, 2026-12-18):** 4.3.0 is the last JSR publish and the last tested on Deno; npm
   only after it (README "Moving to npm only"; design-decisions.md).
 - **Bun floor 1.4.4 → 1.5.0** (2026-12-22, rule H31; gate 32/32 on 1.5.0 at fd982534a).
+- **D1 1.0.2** (2026-12-22, open-work 55 closed; letter C52): the `encoding` rule says it is the
+  entry's unique key and `name` is not (582 entries, 582 encodings, 581 names).
+- **"Tested on" (open-work 59 closed 2026-12-22):** README's list for the version; the release page
+  copies it (`github.ts` `testedOn`), `bun run release` refuses without it (release.md).
 - **Repo only:** `bun lint` replaces Biome (2026-12-22; bun-migration-tooling.md). With it, errors
   `host.ts`, `wabt-compat.ts` and the optimizer rethrow carry the first one as `cause` (CHANGELOG).
 - **Fixed, wrong output:** `passes/cfg.ts` gave a `br_on_*` no edge to its target, so -O2/-O3

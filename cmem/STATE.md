@@ -7,7 +7,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
   publish.yml run 45712317393 green in every job, first attempt
 - 4.1.2 on 2026-11-20, run 44782414500 green in every job, first attempt
 - 4.1.1 on 2026-11-19 (release.md § 4.1.1), run 44639032099 green on the owner's re-run; 4.1.0 the same day, run 44621909375 green in every job
-- Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
+- Unreleased on main: nothing; on the branch: 4.3.0's, review next (unreleased.md, CHANGELOG § Unreleased)
 - Working branch, the only one: `fix/defects-gaps` (pushed 2026-12-22 to 03bfdff3c). Owner
   12-17: `opt/below-upstream` (item 31, steps 17–68) merged into it, so 4.3.0 ships it; item 60 here
 
@@ -36,7 +36,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
    prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable, 45 equivalent locals, 46 LocalCSE keys + tee fact; 47–51 the "Not built" ports
 3. Nesting, open-work 60: RESUMED (owner 12-17): next after step 68, before 4.3.0. The gated optimizer
    (option 1 where optimal), ✅ A–D done 12-22, gate 32/32 at c0f5f965f; 256 stands for every pass (owner)
-4. Item 63 (owner 12-16): group 1 done (opt's copy kept at the 12-17 merge; DAE guard 290bc83ba); 2–3 next release. Letters: H37, reflog; ours open: C73; C59, H12, H19 wait; "Tested on" before 4.3.0
+4. Item 63 (owner 12-16): group 1 done (opt's copy kept at the 12-17 merge; DAE guard 290bc83ba); 2–3 next release. Letters: H37, reflog; ours open: C73; C59, H12, H19 wait; 55, 59 ("Tested on") done
 5. After 4.3.0 is officially published (owner 12-18): npm only; remove every Deno tie (design-decisions.md § npm only); `bun fmt` replaces dprint
 
 ## Pushed

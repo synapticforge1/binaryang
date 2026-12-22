@@ -47,6 +47,8 @@ export interface ReleaseDeps {
    * § 9). THROWS when the record is malformed; the release refuses, naming it.
    */
   reviewedCommit(): string | null;
+  /** README.md's "Tested on" lines for this version (`github.ts` `testedOn`); none = missing. */
+  testedOn(): string[];
   /** Every gate, run locally (`scripts/gate.ts`): true when all passed. */
   runGates(): boolean;
   log(line: string): void;
@@ -151,6 +153,14 @@ export async function runRelease(d: ReleaseDeps): Promise<number> {
       `Refusing to release ${tag}: ${unreviewed.length} file(s) changed since the reviewed commit:`,
       ...unreviewed.slice(0, 10).map((f) => `    ${f}`),
       '  Review them first (a re-review of the changes, or a new review).',
+    );
+  }
+  // Every release says what it was tested on, and CI's page copies the README's lines: a missing
+  // list would stop the run after the tag is made (open-work 59; missed in 4.1.2 and 4.2.0).
+  if (d.testedOn().length === 0) {
+    return refuse(
+      `Refusing to release ${tag}: README.md does not say what ${d.version} was tested on.`,
+      `  Under "Runtime support": "Version ${d.version} was tested on:" and its list.`,
     );
   }
   if (!d.runGates()) {

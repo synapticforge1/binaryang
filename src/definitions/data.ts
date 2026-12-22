@@ -16,13 +16,13 @@ import type {
 export const OPCODE_DEFINITIONS: OpcodeDefinitions = {
   'definition': 'D1',
   'title': 'WebAssembly instructions: encoding, immediates, stack signature, gating feature',
-  'dataVersion': '1.0.1',
-  'sha256': '7552497df510ee2117d87e54f71081390e6ad80f27d6f0a6bcd4f705dcfb3cdc',
+  'dataVersion': '1.0.2',
+  'sha256': '96ca654a9a1baf71573cb52333dd27e491356d975b188bd5599f9994a93cc2aa',
   'rules': {
     'name':
       "The text mnemonic, as binaryang prints it. Two opcodes may share one (select, 0x1b / 0x1c); a name may carry its form ('ref.test null'). Structural markers (else, end, catch, catch_all, delegate) are entries too.",
     'encoding':
-      'The opcode bytes, hex: the prefix byte and the sub-opcode as an unsigned LEB128 (fd 80 02 is relaxed SIMD 0x100).',
+      "The opcode bytes, hex: the prefix byte and the sub-opcode as an unsigned LEB128 (fd 80 02 is relaxed SIMD 0x100). The entry's unique key; name is not unique.",
     'prefix': 'null, or the prefix byte: 0xfb GC, 0xfc misc, 0xfd SIMD, 0xfe threads.',
     'opcode': 'The single byte, or the sub-opcode after the prefix.',
     'immediates':

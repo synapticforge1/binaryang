@@ -26,6 +26,10 @@ LOCALLY** — the review set and every gate, before the bump is pushed. CI runs 
 1. **U2 Merge first.** The release notes (`CHANGELOG.md` § X.Y.Z, from
    [unreleased.md](unreleased.md)) on a `release/X.Y.Z` branch, gated, merged `--no-ff` into
    `main`; push `main` unbumped and let CI go green.
+   🔒 **README's "Version X.Y.Z was tested on:" list** (since 2026-12-22, open-work 59; missed in 4.1.2
+   and 4.2.0) is written for the new version with the notes, one `- Tested on: <OS> (<platform
+   ID>)` per full run, and copied into the entry below. `bun run release` refuses without it, and
+   CI's page copies it. ⚠️ It is a claim: release only once each run listed has passed.
 2. **U3 `bun run bump <level>`** — fetches GitHub's tags first (CI makes them) and refuses unless
    the last release tag reachable from HEAD is `v<jsr.json's version>`; refuses a stale
    `api-surface.json`; computes the FLOOR from the surface diff since that tag and refuses a lower

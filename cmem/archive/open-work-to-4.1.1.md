@@ -966,3 +966,11 @@ JavaScriptCore).
     -Oz 137,232 (−0.283%). **Target → binaryen 134** (owner, 2026-12-08; baseline re-recorded:
     corpus −0.901%, six -Oz −0.085%, -O2 unchanged). **Step 30:** CoalesceLocals declares no
     local the code never names — corpus 801,560 (−0.972% vs 134), six -Oz 137,204 (−0.106%).
+
+## Closed 2026-12-22
+
+- **55** (letter C52): D1's `encoding` rule names the encoding as the entry's unique key; data
+  1.0.2. The uniqueness itself was already tested (`tests/definitions/opcodes.test.ts`).
+- **59** ("Tested on", letter H37's answer): README's list for the version, copied by the release
+  page, required by `bun run release`; the rule for each release is in release.md § "How a release
+  is made".

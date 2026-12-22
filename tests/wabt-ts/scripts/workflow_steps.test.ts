@@ -15,7 +15,13 @@ import {
   main,
   releaseState,
 } from '../../../scripts/release/workflow.ts';
-import { main as githubMain, peelTag, release, tag } from '../../../scripts/release/github.ts';
+import {
+  main as githubMain,
+  peelTag,
+  release,
+  tag,
+  testedOn,
+} from '../../../scripts/release/github.ts';
 import {
   jsrHas,
   jsrRekor,
@@ -577,7 +583,13 @@ function mockGitHub(state: MockState) {
   return { hub: { api: 'https://api.test', repo: 'o/r', token: 'tok', fetch: f }, posts };
 }
 
-const rel = { tag: 'v9.9.9', sha: SHA, jsrName: '@jrmarcum/binaryang', version: '9.9.9' };
+const rel = {
+  tag: 'v9.9.9',
+  sha: SHA,
+  jsrName: '@jrmarcum/binaryang',
+  version: '9.9.9',
+  tested: ['Tested on: Windows 11 (win-x64)', 'Other platforms: not yet tested'],
+};
 
 describe('github.ts: the GitHub writes, through the REST API (no GitHub CLI)', () => {
   it('release: an annotated tag on the built commit, no page yet → one POST, read back', async () => {
@@ -593,10 +605,43 @@ describe('github.ts: the GitHub writes, through the REST API (no GitHub CLI)', (
     expect(posts[0]?.body).toEqual({
       tag_name: 'v9.9.9',
       name: 'binaryang v9.9.9',
-      body: 'JSR: https://jsr.io/@jrmarcum/binaryang@9.9.9',
+      body: 'JSR: https://jsr.io/@jrmarcum/binaryang@9.9.9\n\n' +
+        '- Tested on: Windows 11 (win-x64)\n- Other platforms: not yet tested',
       generate_release_notes: true,
     });
     expect(out.lines.join('\n')).toContain('author bot');
+  });
+
+  it('release: a README that does not say what was tested is refused with no write', async () => {
+    const { hub, posts } = mockGitHub({
+      refs: { 'v9.9.9': { type: 'commit', sha: SHA } },
+      tagObjects: {},
+      releases: {},
+    });
+    const out = await release(hub, { ...rel, tested: [] });
+    expect(out.code).toBe(1);
+    expect(out.lines.join('\n')).toContain('what 9.9.9 was tested on');
+    expect(posts.length).toBe(0);
+  });
+
+  it("testedOn: the version's own list, whole or not at all", () => {
+    const win = '- Tested on: Windows 11 Pro 10.0.26300 (win-x64)';
+    const doc = (head: string, ...items: string[]) =>
+      ['x', '', head, '', ...items, '', 'y'].join('\n');
+    const head = 'Version 9.9.9 was tested on:';
+    const good = doc(head, win, '- Other platforms: not yet tested');
+    const want = [win.slice(2), 'Other platforms: not yet tested'];
+    expect(testedOn(good, '9.9.9')).toEqual(want);
+    expect(testedOn(good.replaceAll('\n', '\r\n'), '9.9.9')).toEqual(want);
+    // Another version's list (the last release's, left in place) is not this one's.
+    expect(testedOn(good, '9.9.8')).toEqual([]);
+    expect(testedOn(good, '9.9.90')).toEqual([]);
+    expect(testedOn(doc('y'), '9.9.9')).toEqual([]);
+    expect(testedOn(doc(head), '9.9.9')).toEqual([]);
+    expect(testedOn(doc(head, '- Other platforms: not yet tested'), '9.9.9')).toEqual([]);
+    // An unknown platform ID, or a line in another form, is a mistake to fix, not to publish.
+    expect(testedOn(doc(head, win, '- Tested on: Solaris (sun-x64)'), '9.9.9')).toEqual([]);
+    expect(testedOn(doc(head, win, '- and others'), '9.9.9')).toEqual([]);
   });
 
   it('release: a lightweight tag peels to itself', async () => {

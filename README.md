@@ -250,9 +250,15 @@ library in each of these browsers, headless (WebKit is Safari's engine): every e
 browser's engine accepts. The browser recipe below runs there too. Brave and Opera (Chromium
 engines) are not yet run on the test machine.
 
-The checks run on the maintainer's machine before each release (`bun run gate`, on Windows x64; a
-Linux x64 run covers the Bun test leg, the spec suite and the byte baseline); GitHub Actions only
-publishes.
+Version 4.3.0 was tested on:
+
+- Tested on: Windows 11 Pro 10.0.26300 (win-x64)
+- Tested on: Ubuntu 26.04.1 LTS, under WSL (linux-x64)
+- Other platforms: not yet tested
+
+The checks run on the maintainer's machine before each release (`bun run gate`, on Windows x64; the
+Linux x64 run covers both test legs, the spec suite and the corpora, not the browsers); GitHub
+Actions only publishes.
 A failed gate step's whole output (it holds absolute paths, so your user name) is kept in a private
 folder under the system temp directory, named on the failing row: at most 7 days, and at most the
 5 newest failing runs (the one in progress counts).
