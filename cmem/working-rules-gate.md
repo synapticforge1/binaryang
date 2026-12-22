@@ -18,7 +18,7 @@ for JSR only (owner, 2026-10-12) ([bun-migration.md](bun-migration.md) § "The e
 CI's steps first, read from `.github/workflows/ci.yml` rather than from memory of it:
 
 `bun install --frozen-lockfile` · `bun run fmt:check` (dprint + its canary, since B3, 2026-10-13; it
-replaced `deno fmt --check`) · `bun run lint` (Biome, since B3, 2026-10-13; it replaced `deno lint`)
+replaced `deno fmt --check`) · `bun run lint` (`bun lint` + its canary, since 2026-12-22; Biome before)
 · `bun run check` (THE type check: tests since B5, alone since B7; `bun check` since 2026-10-15,
 `tsc` before, kept as `bun run check:tsc` — [jsr-deno-exit-guide.md](jsr-deno-exit-guide.md) § "Type
 checking: `bun check`") · `bun run test` (node:test on Node 24, the referee) · `bun run test:bun`

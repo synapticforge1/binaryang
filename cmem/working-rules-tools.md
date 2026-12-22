@@ -61,7 +61,7 @@ Main file: [working-rules.md](working-rules.md).
   `main.ts`'s "Bun X+", README's runtime table and floor paragraph, [project.md](project.md)
   § "Runtime floors") and every current-tense "is installed" line; the release that carries a
   raised floor says so. A DATED measurement ("measured on Bun 1.4.3, 2026-10-12") stays as
-  written until that test is re-run. 1.5.0 since 2026-12-22 (WSL still 1.4.4).
+  written until that test is re-run. 1.5.0 since 2026-12-22.
 - ⚠️ **`cmem/` is outside `deno fmt`'s `include`, and naming a file formats it anyway.** The gate's
   `deno fmt --check` never reads cmem, so nothing requires it to be formatted — and
   [wabt-ts.md](wabt-ts.md) / [binaryen-ts.md](binaryen-ts.md) use long lines by design. 2026-09-14:
@@ -85,7 +85,7 @@ Main file: [working-rules.md](working-rules.md).
   - version: —
   - commands: ⬚ not installed and never will be (owner, 2026-11-08, § Git above): `git ls-remote`, the REST API
 - **tool:** Bun
-  - version: 1.5.0 (WSL: 1.4.4)
+  - version: 1.5.0
   - commands: Windows and WSL, `bun --version` 2026-12-22 — the version every pin and the floor carry (rule below)
 - **tool:** the wider wasmtk set
   - version: —

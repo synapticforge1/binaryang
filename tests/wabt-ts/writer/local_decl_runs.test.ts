@@ -27,7 +27,7 @@ import { wasm2wat } from '../../../src/tools/wasm2wat.ts';
 function codeSection(b: Uint8Array): Uint8Array {
   let p = 8;
   const leb = () => {
-    let r = 0, s = 0, x = 0;
+    let r = 0, s = 0, x: number;
     do {
       x = b[p++]!;
       r |= (x & 0x7f) << s;

@@ -539,7 +539,7 @@ async function main(): Promise<number> {
         ? second
         : undefined;
       let outcome: Outcome;
-      let detail: string[] = [];
+      let detail: string[];
       if (ref === undefined) {
         outcome = ours === undefined ? 'nobody' : 'neither';
         detail = [

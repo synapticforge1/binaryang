@@ -255,7 +255,9 @@ describe('T13.7 - every named reference encodes', () => {
       } catch (x) {
         // A THROW here is the signature of the shipped bug: the writer's
         // fail-loud path on an unresolved name-var.
-        throw new Error(`threw while encoding ${name}: ${String((x as Error).message)}\n${src}`);
+        throw new Error(`threw while encoding ${name}: ${String((x as Error).message)}\n${src}`, {
+          cause: x,
+        });
       }
       assert(binary && binary.length > 8, `empty binary for ${name}`);
       assertV8Accepts(binary, name, src);
@@ -604,7 +606,9 @@ describe('T13.11 - a named reference in every OPERAND slot encodes', () => {
         binary = r.binary;
       } catch (x) {
         // The T13.11 signature: an operand's name-var reached the writer.
-        throw new Error(`threw while encoding ${name}: ${String((x as Error).message)}\n${src}`);
+        throw new Error(`threw while encoding ${name}: ${String((x as Error).message)}\n${src}`, {
+          cause: x,
+        });
       }
       assert(binary && binary.length > 8, `empty binary for ${name}`);
       assertV8Accepts(binary, name, src);

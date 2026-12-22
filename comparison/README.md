@@ -36,7 +36,8 @@ the network for the first `bun install`.
   itself — only `bun run comparison`, which names them, runs them. The gate runs that step; CI does
   not — its tools are not installed there.
 - **Not type-checked by `bun run check`:** that check runs in CI, where binaryen.js is not
-  installed; `bun run comparison` checks this tree itself. Not linted (Biome's scope excludes it).
+  installed; `bun run comparison` checks this tree itself. Not linted (the `lint` script does not
+  name it).
 - **Formatted:** dprint covers it, as everything else.
 - **One direction only:** nothing outside this directory imports from it; it imports from `src/` and
   from `tests/binaryen-ts/passes/asyncify_helpers.ts`, never the other way.

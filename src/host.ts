@@ -337,7 +337,10 @@ async function writeFifo(path: string, data: Uint8Array | string): Promise<void>
       const example = printable(path) === path && !/[\\!]/.test(path)
         ? ` (for example \`cat ${quoted}\`)`
         : '';
-      throw new Error(`it is a FIFO with no reader: start the reader first${example}, then write`);
+      throw new Error(
+        `it is a FIFO with no reader: start the reader first${example}, then write`,
+        { cause: e },
+      );
     }
     throw e;
   }
@@ -495,6 +498,7 @@ export async function fsWrite(path: string, data: Uint8Array | string): Promise<
         const hint = name === 'CON' ? ' (this process has no console)' : '';
         throw new Error(
           `${path} is the ${name} device, which cannot be opened here${hint}: ${why}`,
+          { cause: e },
         );
       }
       try {

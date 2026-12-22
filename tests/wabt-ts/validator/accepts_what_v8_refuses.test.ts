@@ -137,8 +137,7 @@ test('a SIMD sub-opcode past 0xffff is unknown, not an alias of a real one', () 
   assert(at > 0, 'found f32x4.abs');
   // e0 01 → e0 80 (20): the LEB runs on into the next byte, 0x80060.
   const mutant = patched(bytes, at + 2, 0x80);
-  let said: string[] = [];
-  said = wasmValidate(mutant, { features: allFeatures() }).errors.map((e) => e.message);
+  const said = wasmValidate(mutant, { features: allFeatures() }).errors.map((e) => e.message);
   assert(said.some((m) => m.includes('unknown SIMD opcode: 0xfd 0x80060')), said.join(' | '));
   assertEquals(WebAssembly.validate(mutant as BufferSource), false);
 });

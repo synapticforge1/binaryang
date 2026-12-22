@@ -11,6 +11,9 @@ write to it) and what was measured. All of it is on binaryang's `main`.
 
 ### Lint off Deno: Biome and the tsc lint flags (2026-10-13)
 
+**Since 2026-12-22 binaryang lints with `bun lint` (Bun ≥ 1.5.0), not Biome:** the record is
+binaryang `cmem/bun-migration-tooling.md` § "Lint: `bun lint`". The tsc flags below still hold.
+
 Full record: binaryang `cmem/bun-migration.md` § "B3 lint". What carries over:
 - **tsc lint flags** (the `@tsconfig/strictest` set): `noUnusedLocals`, `noUnusedParameters`,
   `noImplicitOverride`, `noPropertyAccessFromIndexSignature`, `allowUnreachableCode: false`,
@@ -180,9 +183,8 @@ says whether binaryang RE-MEASURED it (2026-10-28: Deno 2.9.8, Bun 1.4.4, Node 2
 3. **Bun 1.4.4 ships `bun fmt`** (Prettier-style; JS/TS, CSS, HTML, JSON, YAML, Markdown;
    `--check`), and **`bun lint` is still absent** (`Script not found "lint"`). Re-measured.
    Bare `bun fmt` formats EVERY supported file, so name the paths in the script (S3D's scope
-   would otherwise have rewritten `cmem/` and byte-checked HTML). binaryang's own move to
-   `bun lint` / `bun format` stays SHELVED by the owner until a Bun release ships `bun lint`
-   (binaryang `open-work.md` § Not tasks); the formatter half is now available, the lint half not.
+   would otherwise have rewritten `cmem/` and byte-checked HTML). binaryang moved to
+   `bun lint` on 2026-12-22 (Bun 1.5.0); its formatter is still dprint.
 4. **Biome's binaries are OPTIONAL, per-platform dependencies**: with `.npmrc` `omit=optional`,
    npm installs a `@biomejs/biome` wrapper with no binary (`Cannot find module
    '@biomejs/cli-win32-x64/biome.exe'`); `bunx @biomejs/biome@<pin>` works. Read, not

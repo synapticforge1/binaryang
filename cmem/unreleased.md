@@ -8,6 +8,8 @@
 - **Notice (owner, 2026-12-18):** 4.3.0 is the last JSR publish and the last tested on Deno; npm
   only after it (README "Moving to npm only"; design-decisions.md).
 - **Bun floor 1.4.4 → 1.5.0** (2026-12-22, rule H31; gate 32/32 on 1.5.0 at fd982534a).
+- **Repo only:** `bun lint` replaces Biome (2026-12-22; bun-migration-tooling.md). With it, errors
+  `host.ts`, `wabt-compat.ts` and the optimizer rethrow carry the first one as `cause` (CHANGELOG).
 - **Fixed, wrong output:** `passes/cfg.ts` gave a `br_on_*` no edge to its target, so -O2/-O3
   could rewrite a local read on the branch path (any GC module; `cfg_br_on.test.ts`).
 - **Open-work 52's last part:** LowerBlockParams lowers a `br_on_*` / `try_table` catch to a

@@ -227,7 +227,7 @@ function _mapSeqRecursive(expr: Expression, fn: (e: Expression) => Mapped): Mapp
     return c;
   });
   const out: Expression[] = [];
-  let before: Expression[] = [];
+  const before: Expression[] = [];
   let hoisted: Expression[] | null = null;
   for (const c of kids) {
     if (hoisted !== null) {
@@ -243,7 +243,7 @@ function _mapSeqRecursive(expr: Expression, fn: (e: Expression) => Mapped): Mapp
       }
       continue;
     }
-    if (c.kind !== ExpressionKind.Region) before = [...before, asEvaluated(r)];
+    if (c.kind !== ExpressionKind.Region) before.push(asEvaluated(r));
     out.push(r);
   }
   if (hoisted !== null) return { sequence: hoisted };
@@ -287,7 +287,7 @@ function* _mapSeqSteps(
     return c;
   });
   const out: Expression[] = [];
-  let before: Expression[] = [];
+  const before: Expression[] = [];
   let hoisted: Expression[] | null = null;
   for (const c of kids) {
     if (hoisted !== null) {
@@ -303,7 +303,7 @@ function* _mapSeqSteps(
       }
       continue;
     }
-    if (c.kind !== ExpressionKind.Region) before = [...before, asEvaluated(r)];
+    if (c.kind !== ExpressionKind.Region) before.push(asEvaluated(r));
     out.push(r);
   }
   if (hoisted !== null) return { sequence: hoisted };

@@ -43,7 +43,7 @@ function assertValidAtEveryLevel(wat: string, what: string): void {
     try {
       new WebAssembly.Module(out as BufferSource);
     } catch (e) {
-      throw new Error(`${what} at -O${o} shrink ${s}: ${(e as Error).message}`);
+      throw new Error(`${what} at -O${o} shrink ${s}: ${(e as Error).message}`, { cause: e });
     }
   }
 }

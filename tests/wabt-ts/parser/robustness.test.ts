@@ -40,7 +40,7 @@ function parseNoThrow(src: string): { errored: boolean } {
   try {
     return { errored: hasErrors(parseWastScript(src).errors) };
   } catch (e) {
-    throw new Error(`parser threw instead of reporting: ${(e as Error).message}`);
+    throw new Error(`parser threw instead of reporting: ${(e as Error).message}`, { cause: e });
   }
 }
 

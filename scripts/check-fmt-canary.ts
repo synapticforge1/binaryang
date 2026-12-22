@@ -65,7 +65,7 @@ if (import.meta.main) {
   const count = listed.stdout.split('\n').filter((l) =>
     l.trim() && !l.startsWith('Compiling')
   ).length;
-  let out = '';
+  let out: string;
   try {
     for (const f of FILES) writeFileSync(f.path, f.code);
     const r = spawnSync(bin, ['check'], { encoding: 'utf8', maxBuffer: 64 << 20 });

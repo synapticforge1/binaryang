@@ -254,6 +254,7 @@ describe('security round 2 — output paths', () => {
             `on Windows turn on Developer Mode or run as an administrator (${
               (e as Error).message
             })`,
+          { cause: e },
         );
       }
       await fsWrite(link, 'new');

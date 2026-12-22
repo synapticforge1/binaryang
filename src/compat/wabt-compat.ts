@@ -275,6 +275,7 @@ function makeWasmModuleHandle(ir: WabtIrModule | null, features: Features): Wabt
           `toBinary: the module could not be encoded: ${
             e instanceof Error ? e.message : String(e)
           }`,
+          { cause: e },
         );
       }
       // Match upstream's `{ buffer }` shape. Copy into a fresh ArrayBuffer

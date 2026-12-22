@@ -421,7 +421,7 @@ export class PassRunner {
     try {
       this.runQueue();
     } catch (e) {
-      if (isStackExhausted(e)) throw new Error(`optimizer: ${NESTING_TOO_DEEP}`);
+      if (isStackExhausted(e)) throw new Error(`optimizer: ${NESTING_TOO_DEEP}`, { cause: e });
       throw e;
     } finally {
       if (!reentrant) underRunner.delete(this._module);

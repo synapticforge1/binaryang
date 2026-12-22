@@ -13,7 +13,8 @@ guide, letter H38, step 2). Last verified 2026-11-18.
   jsr.json, publish.yml's `jsr` job, `publish:dry`, the pinned Deno install, the JSR badges and
   install text; Deno in the gate's smoke, cli-smoke, the CLI tests and the nesting probes;
   src/ comments and JSDoc naming Deno.
-- Owner's answers: (1) the API surface from the TypeScript compiler (Bun has no `doc`), not
+- Owner's answers: (1) the API surface from the TypeScript compiler if Bun has no such
+  feature (12-22: Bun 1.5.0 emits declarations, `bun build --dts`; try that first), not
   `deno doc` (surface:check, `ir_subpath.test.ts`): re-baseline in its own commit; (2) Deno's
   profile leaves `./definitions`, a marked CHANGELOG change; (3) `host.ts` stops reading
   `process.versions.deno`; (4) history keeps Deno (CHANGELOG, archive); records written from

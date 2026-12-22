@@ -312,6 +312,7 @@ test('optimize fuzz: full -Oz preserves validity + behavior on random i32 functi
     } catch (e) {
       throw new Error(
         `[seed ${seed}] UNOPTIMIZED build invalid: ${(e as Error).message}\nIR: ${ir}`,
+        { cause: e },
       );
     }
 
@@ -339,6 +340,7 @@ test('optimize fuzz: full -Oz preserves validity + behavior on random i32 functi
         `[seed ${seed}] -Oz produced INVALID wasm (first bad pass: ${firstBad}): ${
           (e as Error).message
         }\nIR: ${ir}`,
+        { cause: e },
       );
     }
 

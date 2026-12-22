@@ -70,7 +70,7 @@ function elemSection(b: Uint8Array): string {
   let i = 8;
   while (i < b.length) {
     const id = b[i]!;
-    let size = 0, shift = 0, byte = 0, j = i + 1;
+    let size = 0, shift = 0, byte: number, j = i + 1;
     do {
       byte = b[j++]!;
       size |= (byte & 0x7f) << shift;

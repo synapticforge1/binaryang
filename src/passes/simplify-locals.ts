@@ -58,7 +58,7 @@ import {
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
-import { expressionHeight, MAX_NESTING_DEPTH } from '../ir/nesting.ts';
+import { MAX_NESTING_DEPTH } from '../ir/nesting.ts';
 import {
   branchTargets,
   mapChildrenShallow,
@@ -166,7 +166,7 @@ interface OpenValue {
   base: number;
   /** The deepest level under the root (root = 1), counting the sinks done into it so far. */
   height: number;
-  /** The deepest level of a node in the value as it stands ({@link expressionHeight}). */
+  /** The deepest level of a node in the value as it stands (ir/nesting.ts's `expressionHeight`). */
   deepest: number;
   /** The walk's count of nodes when the value opened: a set counted before it lies outside. */
   start: number;

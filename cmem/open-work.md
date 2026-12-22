@@ -277,24 +277,10 @@ can name both of binaryang's purges).
     (checked 2026-09-29).
 - (29, npm as a second registry, was PARKED here from 2026-10-13; REOPENED 2026-10-20 — see item
   29 under "Repo work".)
-- **`bun lint` / `bun format` in place of Biome / dprint — SHELVED** (owner, 2026-10-15: "We will
-  shelve that decision until it become available in a later release"). Merged to Bun's main
-  (oven-sh/bun PR #44805) and documented at bun.com/docs/lint, but NOT in Bun 1.4.3, the release
-  CI and publish pin (`bun lint` there: `Script not found "lint"`); canary only.
-  **Re-measured 2026-10-28 on Bun 1.4.4** (workspace correspondence C21, from s3d-reportcompiler):
-  `bun fmt` EXISTS (Prettier-style, `--check`; s3d-reportcompiler adopted it) and `bun lint` still
-  does not. The trigger below is unchanged — the lint half; whether the formatter half alone is
-  worth deciding now (a `bun fmt` vs dprint byte comparison, below) is the owner's call. Still
-  shelved.
-  - **Trigger to reopen:** a Bun RELEASE that ships `bun lint` (check its release notes, then
-    `bun lint --rules` outside the repo: our `lint` script shadows it inside).
-  - **What deciding needs then**, the `bun check` method ([jsr-deno-exit-guide.md](jsr-deno-exit-guide.md)
-    § "Type checking: `bun check`"): Biome's recommended preset minus `biome.jsonc`'s eight
-    switched-off rules against `bun lint`'s defaults; the six canary rules map to `no-explicit-any`,
-    `no-debugger`, `eqeqeq`, `require-await`, `no-var`, `prefer-const`; a run over the tree with
-    every difference explained; the canary moved; config in `bunfig.toml`. `bun format` against
-    dprint must be byte-identical over the formatted files (dprint reproduces `deno fmt`), or
-    one deliberate reformat commit.
+- **`bun fmt` in place of dprint: not decided.** The lint half is DONE (2026-12-22: Bun 1.5.0 ships
+  `bun lint`, Biome is gone; [bun-migration-tooling.md](bun-migration-tooling.md)). `bun fmt` is
+  Prettier-style and dprint reproduces `deno fmt`: taking it needs byte-identical output over the
+  formatted files, or one deliberate reformat commit (the owner's call). Not measured.
 - **A local directory path in git history — leave it** (owner, 2026-09-14). The copies in
   `4da931fb7` and `29652f51e` name no account, token or secret, and are not worth a force push. Do
   not re-open.

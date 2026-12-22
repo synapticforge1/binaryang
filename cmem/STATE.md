@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-18, win-x64: item 60 A1 done at -O2 and -Oz (8 fixes, last 69754b8c2; 10 small -Oz flags linear); gate 32/32 at bf6bb0e8d; pushed; paused by owner; next B2
+Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 at fd982534a on it); `bun lint` replaced Biome; next the workspace letter, then item 60 B2
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -16,8 +16,8 @@ Updated: 2026-12-18, win-x64: item 60 A1 done at -O2 and -Oz (8 fixes, last 6975
   50 / CL7, CL8; nesting stages 1–4, the traced tail too (hardening.md); see open-work
 - 2026-12-16: owner posted binaryen#9540 (OnceReduction nops a redundant return_call; ours keeps it; optimizer.md 63)
 - Bun runs with memory64 on; the Bun known-differences list is EMPTY; no test skips anywhere
+- 2026-12-22: `bun lint` (bunfig.toml) replaced Biome, 30 findings settled (bun-migration-tooling.md); local, not pushed
 - H39 is merged and reviewed (`src/host.ts`, its gate, `--self-check`; `-o NUL` on Deno fixed)
-- H38 is done in all seven steps (4–6 on 2026-11-20); `check-cmem`: all limits hold
 - H49 (2026-12-11): THIRD-PARTY-NOTICES.md for committed test modules; all non-src .ts headed and audited (licensing.md)
 - H43 (Tooling rule 15) recorded: working-rules (scratch bounded, "commit" empties it), review-process
 

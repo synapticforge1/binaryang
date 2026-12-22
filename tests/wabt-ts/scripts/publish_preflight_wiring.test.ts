@@ -435,8 +435,8 @@ describe('publish.ts wires in the real checks', () => {
       JSON.parse(
         fsx.readTextFileSync(path).replace(/^\s*\/\/.*$/gm, '').replace(/,(\s*[}\]])/g, '$1'),
       );
-    const biome = jsonc('biome.jsonc') as { files: { includes: string[] } };
-    expect(biome.files.includes).toContain('scripts/**');
+    const { scripts } = jsonc('package.json') as { scripts: { lint: string } };
+    expect(scripts.lint).toMatch(/^bun lint --max-warnings 0 [^&]*\bscripts\b/);
     const dprint = jsonc('dprint.json') as { includes: string[] };
     expect(dprint.includes).toContain('scripts/**');
     const ts = jsonc('tsconfig.json') as { include: string[] };

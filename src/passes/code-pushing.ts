@@ -192,7 +192,9 @@ function optimizeIntoIf(
 ): boolean {
   const at = list[pushPoint]!;
   if (at.kind !== ExpressionKind.If) return false;
-  let iff: IfExpr = at;
+  const iff: IfExpr = at;
+  // What moves into each arm, last first: joined to the arm once, at the end.
+  const intoTrue: Expression[] = [], intoFalse: Expression[] = [];
   const cumulative = ignoringTransfers(iff.condition);
   const trueEffects = deepEffects(iff.ifTrue);
   const falseEffects = iff.ifFalse === null ? undefined : deepEffects(iff.ifFalse);
@@ -230,10 +232,10 @@ function optimizeIntoIf(
       return true;
     };
     if (into(iff.ifTrue, iff.ifFalse, trueEffects, falseEffects)) {
-      iff = { ...iff, ifTrue: { ...iff.ifTrue, children: [e, ...iff.ifTrue.children] } };
+      intoTrue.push(e);
       mergeEffects(trueEffects, deepEffects(e));
     } else if (iff.ifFalse !== null && into(iff.ifFalse, iff.ifTrue, falseEffects, trueEffects)) {
-      iff = { ...iff, ifFalse: { ...iff.ifFalse, children: [e, ...iff.ifFalse.children] } };
+      intoFalse.push(e);
       mergeEffects(falseEffects!, deepEffects(e));
     } else {
       // Not pushed anywhere: what comes before must pass it.
@@ -243,7 +245,15 @@ function optimizeIntoIf(
     list[i] = makeNop();
     changed = true;
   }
-  if (changed) list[pushPoint] = iff;
+  if (changed) {
+    const front = (arm: RegionExpr, moved: Expression[]): RegionExpr =>
+      moved.length === 0 ? arm : { ...arm, children: [...moved.reverse(), ...arm.children] };
+    list[pushPoint] = {
+      ...iff,
+      ifTrue: front(iff.ifTrue, intoTrue),
+      ifFalse: iff.ifFalse === null ? null : front(iff.ifFalse, intoFalse),
+    };
+  }
   return changed;
 }
 

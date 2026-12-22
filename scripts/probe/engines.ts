@@ -105,7 +105,7 @@ function cli(
     id,
     engine,
     defining,
-    build: async () => build(),
+    build: () => Promise.try(build),
     async run(dir, files) {
       const out = new Map<string, Result>();
       let next = 0;
@@ -363,7 +363,7 @@ await fetch('/result', { method: 'POST', body: JSON.stringify(out) });
     defining: true,
     browser: true,
     // The build is the user agent's, so it is known after a run; before one, only whether it exists.
-    build: async () => (existsSync(exe) ? (ua ?? 'installed') : null),
+    build: () => Promise.try(() => (existsSync(exe) ? (ua ?? 'installed') : null)),
     async run(dir, files) {
       const r = await visit(dir);
       // D4's form: `<label> <major>, stock`, the major from the browser's own token (Edge's is Edg/).
@@ -399,8 +399,8 @@ export function executors(featureOf: (file: string) => string): Executor[] {
     id,
     engine: id,
     defining: true,
-    build: async () => build(),
-    run: async (dir) => lines(cmd, [...args, dir]),
+    build: () => Promise.try(build),
+    run: (dir) => Promise.try(lines, cmd, [...args, dir]),
   });
   return [
     cli(
@@ -435,8 +435,9 @@ export function executors(featureOf: (file: string) => string): Executor[] {
       id: `wazero-${mode}`,
       engine: 'wazero',
       defining: true,
-      build: async () => (goAvailable() ? `${wazeroBuild()}, compiler and interpreter` : null),
-      run: async (dir) => lines('go', ['run', '.', dir, mode], wazeroDir),
+      build: () =>
+        Promise.try(() => (goAvailable() ? `${wazeroBuild()}, compiler and interpreter` : null)),
+      run: (dir) => Promise.try(lines, 'go', ['run', '.', dir, mode], wazeroDir),
     })),
     js(
       'node',

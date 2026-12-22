@@ -291,6 +291,7 @@ describe('security round 1 — fsWrite replaces a file whole, never in place', (
           `this account may not make a symbolic link, so writing through one cannot be tested: on Windows turn on Developer Mode or run as an administrator (${
             (e as Error).message
           })`,
+          { cause: e },
         );
       }
       await fsWrite(join(dir, 'link.wasm'), 'new');

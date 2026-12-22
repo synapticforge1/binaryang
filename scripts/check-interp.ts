@@ -555,7 +555,7 @@ for (const root of roots) {
       }
 
       let ok: boolean;
-      let detail = '';
+      let detail: string;
       if (cmd.type === 'assert_return') {
         // One expected list — or, for a relaxed-SIMD `either`, several
         // single-value alternatives, any of which is a pass.

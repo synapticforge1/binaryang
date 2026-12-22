@@ -1,0 +1,71 @@
+# `bun lint` (built into Bun since 1.5.0) replaces Biome (owner, 2026-12-22; it had replaced
+# `deno lint` 2026-10-13; cmem/bun-migration-tooling.md). Run: `bun run lint`, whose
+# `--max-warnings 0` fails on a warning too: by itself `bun lint` exits 0 on those.
+#
+# Bun's defaults (ESLint's and typescript-eslint's recommended rules) stay on; below is what they
+# leave out of the Biome rules this project held to, and the options that fit the code. An unknown
+# rule name is an error. scripts/check-lint-canary.ts proves after every lint that rules fire.
+
+[lint]
+# The vendored corpus is not ours to lint.
+ignorePatterns = ["tests/wabt-ts/wasmtk/"]
+
+[lint.rules]
+# Kept since `deno lint`. `no-var` and `prefer-const` are Bun defaults too, spelled out on purpose.
+"eqeqeq" = ["error", "always", { null = "ignore" }] # `x == null` is null or undefined, on purpose
+"no-var" = "error"
+"prefer-const" = "error"
+"require-await" = "error"
+
+# Options that fit the code.
+"no-fallthrough" = ["error", { allowEmptyCase = true }] # a comment between stacked empty cases
+"no-labels" = ["error", { allowLoop = true }] # `continue outer`
+"@typescript-eslint/no-this-alias" = ["error", { allowedNames = ["r"] }] # walking a linked chain from `this`
+"@typescript-eslint/no-extraneous-class" = ["error", { allowEmpty = true }]
+"@typescript-eslint/consistent-type-imports" = ["error", { disallowTypeAnnotations = false }]
+# Only what is a use before declaration at run time in one scope.
+"@typescript-eslint/no-use-before-define" = ["error", { functions = false, classes = false, variables = false, typedefs = false, enums = false, ignoreTypeReferences = true, allowNamedExports = true }]
+"no-restricted-globals" = ["error", "isNaN", "isFinite"] # they coerce; `Number.isNaN` does not
+
+# In Biome's recommended set, off in Bun's.
+"no-inner-declarations" = "error"
+"prefer-rest-params" = "error"
+"no-extra-label" = "error"
+"no-label-var" = "error"
+"no-useless-rename" = "error"
+"no-unneeded-ternary" = "error"
+"no-undef-init" = "error"
+"no-constructor-return" = "error"
+"no-eval" = "error"
+"no-script-url" = "error"
+"no-proto" = "error"
+"no-self-compare" = "error"
+"no-sequences" = "error"
+"no-template-curly-in-string" = "error"
+"no-useless-escape" = "error"
+"default-case-last" = "error"
+"radix" = "error"
+"prefer-numeric-literals" = "error"
+"prefer-regex-literals" = "error"
+"prefer-exponentiation-operator" = "error"
+"@typescript-eslint/adjacent-overload-signatures" = "error"
+"@typescript-eslint/no-array-constructor" = "error"
+"@typescript-eslint/no-empty-interface" = "error"
+"@typescript-eslint/no-invalid-void-type" = "error"
+"@typescript-eslint/no-useless-constructor" = "error"
+"@typescript-eslint/no-useless-empty-export" = "error"
+"@typescript-eslint/prefer-function-type" = "error"
+"@typescript-eslint/prefer-literal-enum-member" = "error"
+"oxc/approx-constant" = "error"
+"oxc/bad-min-max-func" = "error"
+"oxc/misrefactored-assign-op" = "error"
+"oxc/no-accumulating-spread" = "error" # broader than Biome's: loops too, not only `reduce`
+"oxc/no-const-enum" = "error"
+"unicorn/no-document-cookie" = "error"
+"unicorn/no-instanceof-array" = "error"
+"unicorn/no-thenable" = "error"
+"unicorn/prefer-array-flat" = "error"
+"unicorn/prefer-array-flat-map" = "error"
+"unicorn/prefer-array-index-of" = "error"
+"unicorn/prefer-date-now" = "error"
+"unicorn/prefer-node-protocol" = "error"

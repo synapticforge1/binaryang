@@ -1,9 +1,40 @@
-# Bun migration — lint and formatting tools (Biome, tsc flags, dprint)
+# Bun migration — lint and formatting tools (`bun lint`, tsc flags, dprint; Biome until 2026-12-22)
 
-Summary: why Biome and dprint are configured as they are, and the canaries that keep them honest. Last verified 2026-11-20.
+Summary: why the linter and dprint are configured as they are, and the canaries that keep them honest. Last verified 2026-12-22.
 The main file is [bun-migration.md](bun-migration.md); the Deno role, the test runner and B7/B8 are in [bun-migration-deno-tests.md](bun-migration-deno-tests.md).
 
-## B3 lint: Biome and the tsc lint flags (2026-10-13)
+## Lint: `bun lint` replaces Biome (2026-12-22)
+
+Owner: "evaluate the new version of bun which is 1.5.0 for new features that could potentially
+eliminate the need for Biome". Bun 1.5.0 ships `bun lint`: 1,048 rules with ESLint's names,
+configured in `bunfig.toml` § `[lint]`. One dev dependency fewer (74 MB installed).
+
+- **The script:** `bun lint --max-warnings 0 src tests scripts main.ts examples`, then the canary.
+  Scope = Biome's: both lint the same 776 TypeScript files. 0.2 s (Biome 0.7 s).
+- ⚠️ **Warnings alone exit 0**: `--max-warnings 0` is what makes them fail.
+- ⚠️ **A `lint` script shadows `bun lint`** on the command line; `bun lint --no-script` is the linter.
+  Inside the script itself `bun lint` is the linter.
+- An unknown rule name or a bad option in `bunfig.toml` is an error (exit 2), not ignored.
+- **Rules compared by running, not by name:** 208 Biome rules were on; the 129 whose own examples
+  could be run were given to `bun lint`: 50 caught by its defaults, 48 more once enabled in
+  `bunfig.toml`; most of the other 31 are caught in part or under another name.
+- **Lost:** `noShadowRestrictedNames` (it once caught a helper named `unescape`; `no-shadow` with
+  globals reports 3,717 names here, not usable), `noUselessContinue`, `noThisInStatic`,
+  `noUselessStringRaw`, `noDynamicNamespaceImportAccess`, `noRedundantUseStrict`,
+  `noStringCaseMismatch`; and the lint of our 15 JSON files (Bun's JSON rules need an ESLint config).
+- **30 findings Biome did not have, 28 fixed in the code, 2 by an option, none suppressed:** 12
+  rethrown errors now carry `cause`; 6 first values nothing read; 6 `async` functions with nothing to
+  await (`scripts/probe/engines.ts`, now `Promise.try`); 3 lists copied whole per item added
+  (`ir/walk.ts` twice, `code-pushing.ts`; output unchanged); 1 import only a doc comment used.
+  Options: `allowNamedExports` (`inlining.ts`'s `export { … }`), `allowedNames = ["r"]`
+  (`remove-unused-brs.ts` walks a linked chain from `this`).
+- **The canary** has seven rules: four Bun has on by default, three only `bunfig.toml` turns on, so
+  it fails when the file is not read. Shown: `no-var` off fails it naming that rule; no
+  `bunfig.toml` fails it naming `eqeqeq`, `require-await`, `no-restricted-globals`.
+- The wiring test reads the `lint` script: `scripts` in its paths, `--max-warnings 0` present.
+- `bun fmt` against dprint is a separate question, not measured (open-work.md § Not tasks).
+
+## B3 lint: Biome and the tsc lint flags (2026-10-13; the Biome half is history)
 
 Owner: "we need to add the tsc lint flags and use Biome to replace deno lint", and "lets add that
 to the bun migration notes".

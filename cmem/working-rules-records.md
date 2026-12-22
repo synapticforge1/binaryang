@@ -88,7 +88,7 @@ Main file: [working-rules.md](working-rules.md).
   overlapping items, that should match the spec also, lets note those also"); keep its rows
   current. The precedent is D1's opcodes, re-derived from the spec ([definitions.md](definitions.md)).
 - **A change that needs an ignore statement is not a fix** (owner, 2026-10-28: "if it needs an
-  ignore statement it is not a fix"). No `biome-ignore`, `@ts-ignore`, `eslint-disable` or other
+  ignore statement it is not a fix"). No `eslint-disable`-style comment, `@ts-ignore` or other
   suppression to get a change through lint or the type checker: change the design, or leave the
   item OPEN and give the owner the options with their costs. (`052e8f5fa` reverted the one that
   was made.) This is about suppressing a check to pass it; a test's `@ts-expect-error` that
