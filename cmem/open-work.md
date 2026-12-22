@@ -278,10 +278,8 @@ can name both of binaryang's purges).
     (checked 2026-09-29).
 - (29, npm as a second registry, was PARKED here from 2026-10-13; REOPENED 2026-10-20 — see item
   29 under "Repo work".)
-- **`bun fmt` in place of dprint: not decided.** The lint half is DONE (2026-12-22: Bun 1.5.0 ships
-  `bun lint`, Biome is gone; [bun-migration-tooling.md](bun-migration-tooling.md)). `bun fmt` is
-  Prettier-style and dprint reproduces `deno fmt`: taking it needs byte-identical output over the
-  formatted files, or one deliberate reformat commit (the owner's call). Not measured.
+- **`bun fmt` in place of dprint: after 4.3.0** (owner, 2026-12-22), with the Deno removal, as one
+  reformat commit. Measured: [bun-migration-tooling.md](bun-migration-tooling.md).
 - **A local directory path in git history — leave it** (owner, 2026-09-14). The copies in
   `4da931fb7` and `29652f51e` name no account, token or secret, and are not worth a force push. Do
   not re-open.

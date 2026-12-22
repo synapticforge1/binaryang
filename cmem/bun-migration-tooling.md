@@ -32,7 +32,11 @@ configured in `bunfig.toml` § `[lint]`. One dev dependency fewer (74 MB install
   it fails when the file is not read. Shown: `no-var` off fails it naming that rule; no
   `bunfig.toml` fails it naming `eqeqeq`, `require-await`, `no-restricted-globals`.
 - The wiring test reads the `lint` script: `scripts` in its paths, `--max-warnings 0` present.
-- `bun fmt` against dprint is a separate question, not measured (open-work.md § Not tasks).
+- `bun fmt` replaces dprint AFTER 4.3.0, with the Deno removal (owner, 2026-12-22; also in C73).
+  Measured on 1.5.0 (width 100, single quotes, `--quote-props=preserve`): 543 of 810 files change
+  (+12,874 / −17,597 lines), as the layout is Prettier's, not `deno fmt`'s; check 0.55 s against
+  2.6 s. `--debug-check` passes (src, scripts, tests/ir), so do types and lint, and a second run
+  changes nothing; the suites were not run on it. One reformat commit, in `.git-blame-ignore-revs`.
 
 ## B3 lint: Biome and the tsc lint flags (2026-10-13; the Biome half is history)
 
