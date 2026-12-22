@@ -11,7 +11,9 @@
  * The browsers are `check-browsers.ts`' (`browserSpecs`); one not installed is reported, not run.
  *
  * Usage: bun scripts/nesting/browsers.ts [--only=chromium,firefox,safari,chrome,edge]
- *   [--stages=…] [--shapes=…]
+ *   [--stages=…] [--shapes=…] [--at=342]
+ *
+ * `--at=N`: does every stage hold N levels? One probe each, as `capacity.ts --at`; exits 1 if not.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -78,16 +80,16 @@ const q = new URLSearchParams(location.search);
 );
 `;
 
-function run(cmd: string, argv: string[]): Promise<string> {
+/** Runs the driver, its output shown; whether it exited 0. */
+function run(cmd: string, argv: string[]): Promise<boolean> {
   return new Promise((resolve) => {
     const p = spawn(cmd, argv, { stdio: ['ignore', 'pipe', 'inherit'] });
-    let out = '';
-    p.stdout.on('data', (d) => {
-      out += d;
-      process.stdout.write(d);
+    p.stdout.on('data', (d) => process.stdout.write(d));
+    p.on('close', (code) => resolve(code === 0));
+    p.on('error', (e) => {
+      console.log(`error ${e.message}`);
+      resolve(false);
     });
-    p.on('close', () => resolve(out));
-    p.on('error', (e) => resolve(`error ${e.message}`));
   });
 }
 
@@ -147,9 +149,10 @@ if (import.meta.main) {
           `http://127.0.0.1:${port}/`,
           JSON.stringify(spec),
           JSON.stringify(jobs),
+          ...(arg('at') ?? []),
         ],
       );
-      await run(cmd, argv);
+      if (!await run(cmd, argv)) process.exitCode = 1;
     }
     server.close();
   } finally {

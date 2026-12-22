@@ -248,9 +248,11 @@ describe('one nesting limit — a module the reader did not make', () => {
 
 describe('the limit is a promise, written down', () => {
   it('README states the same number, and it stays under the lowest measured capacity', async () => {
-    // 425: the lowest cold capacity of any stage on any V8 runtime, 2026-11-13. A new limit is
-    // measured on every runtime first (the depth report's method), then moved here and in README.
-    const LOWEST_MEASURED_CAPACITY = 425;
+    // 342 = 256 / 0.75, and a floor: every stage on every nesting shape holds it on Bun, Deno, Node
+    // 22, 24 and 26 (stack, 120 s and 64 MB) and in five browsers, 2026-12-22 (`scripts/nesting/
+    // capacity.ts --at=342`, `browsers.ts --at=342`). A new limit is measured that way first, then
+    // moved here and in README.
+    const LOWEST_MEASURED_CAPACITY = 342;
     assert(MAX_NESTING_DEPTH <= LOWEST_MEASURED_CAPACITY * 0.75, String(MAX_NESTING_DEPTH));
     const readme = await (await import('../../test_fs.ts')).readTextFile('README.md');
     assert(

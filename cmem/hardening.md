@@ -268,15 +268,10 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   31,744 — every one bound by memory, so **memory, not stack, may set the limit** (-O2 on nested
   `if` grows 27 MB at 256 levels, 255–509 MB at 2,000). Run 3 (all runtimes, 55 shapes × 16
   stages, budget 64) started 2026-12-07 07:27; the browsers follow, stack only, one at a time.
-  **Run 3, Bun done (775 figures, 769 bound by memory, 2 by stack):** -O2+ on the six SIMD shapes
-  and `table.get` report `<256` — over 64 MB below the CURRENT limit. ⚠️ **That is Bun's
-  measurement, not the stage:** at 256, -O2 `simdload` grows Bun's process 109 MB but Node 24's
-  24 MB, and under the V8 cap (baseline 19 + 64) the stage passes, growing 9 MB; `table.get` 74
-  vs 29 MB. Peak process memory counts what JavaScriptCore has not collected yet, so Bun's figures
-  measure its collector's laziness. **Before Bun's figures count:** a better Bun reading (e.g.
-  `bun --smol`, JSC's `forceRAMSize` through `BUN_JSC_`, or `bun:jsc` heap figures after a full
-  collection), and the search must bisect BELOW 256 when its first probe fails (it reports
-  `<256` and stops). V8 runtimes in progress; peak probe memory on this machine ~60 MB.
+  **Run 3 on Bun** read `<256` for -O2+ on the six SIMD shapes and `table.get`: its collector's
+  laziness (peak process memory), not the stage (Node +24 MB). Since the B3 fixes Bun passes too:
+  **2026-12-22, every runtime and browser holds 342 (256 / 0.75) on every stage and shape**
+  (`--at=342`, open-work 60 D), so 256 stands. A bisection now goes below 256 as well.
 - **Run 3 stopped (owner, 2026-12-07, to scope the gated optimizer — open-work 60):** Bun
   complete (862 figures, judged on peak process memory: not yet usable), Node 22 at 483 of 862,
   Node 24 / 26 and Deno not started. Logs of runs 1–3: `cmem/local/nesting-runs/` (private).

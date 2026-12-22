@@ -19,7 +19,10 @@
  *
  * Usage: bun scripts/nesting/capacity.ts [--stages=a,b] [--runtimes=bun,node22,node24,node26,deno]
  *   [--shapes=chain,blocks,…] (default every one of SHAPES, stages.ts) [--budget-mb=64] (0: none)
- *   [--workers=3]
+ *   [--workers=3] [--at=342]
+ *
+ * `--at=N` asks one question instead of bisecting: does every stage hold N levels? It prints what
+ * does not and exits 1. 342 is 256 / 0.75, the depth all must hold for the limit to stand.
  */
 
 import { spawn, spawnSync } from 'node:child_process';
@@ -68,6 +71,9 @@ const BUDGET_MB = Number(arg('budget-mb')?.[0] ?? 64);
 const WORKERS = Number(arg('workers')?.[0] ?? 3);
 /** A probe above this is killed, whatever the budget: it protects the machine, not a figure. */
 const WATCHDOG_MB = 1024;
+
+/** `--at`: the one depth to try, instead of a bisection. */
+const AT = arg('at') === undefined ? undefined : Number(arg('at')![0]);
 
 /** V8's young generation kept small, so the old-space cap is most of the heap. */
 const SEMI_SPACE_MB = 4;
@@ -158,16 +164,29 @@ function probe(
   });
 }
 
+/** The heap a stage starts from, MB: one probe per runtime and stage (the shape is 1 deep there). */
+const baselines = new Map<string, Promise<string>>();
+function baseline(runtime: string, root: string, stage: string, shape: string): Promise<string> {
+  const key = `${runtime} ${stage}`;
+  let b = baselines.get(key);
+  if (b === undefined) baselines.set(key, b = probe(runtime, root, stage, shape, 'baseline'));
+  return b;
+}
+
 async function capacity(runtime: string, root: string, stage: string, shape: string) {
   // V8 under a budget: the heap capped at what the stage starts from plus the budget.
   let heapMb: number | undefined;
   if (BUDGET_MB > 0 && runtime !== 'bun') {
-    const b = await probe(runtime, root, stage, shape, 'baseline');
+    const b = await baseline(runtime, root, stage, shape);
     const m = /^baseline (\d+)$/.exec(b);
-    if (m === null) return `<256 (no baseline: ${b.slice(0, 100)})`;
+    if (m === null) return `0 (no baseline: ${b.slice(0, 100)})`;
     heapMb = Number(m[1]) + BUDGET_MB;
   }
   const at = (d: number) => probe(runtime, root, stage, shape, d, heapMb);
+  if (AT !== undefined) {
+    const r = await at(AT);
+    return r === 'ok' ? `>=${AT}` : `fails at ${AT}: ${r.slice(0, 100)}`;
+  }
   let lo = 0;
   let hi = 0;
   let cause = '';
@@ -191,7 +210,6 @@ async function capacity(runtime: string, root: string, stage: string, shape: str
     return `${kind}: ${cause.slice(0, 100)}`;
   };
   if (hi === 0) return `>=${lo}`;
-  if (lo === 0) return `<256 (${why()})`;
   while (hi - lo > Math.max(2, lo * 0.02)) {
     const mid = Math.floor((lo + hi) / 2);
     const r = await at(mid);
@@ -233,12 +251,17 @@ if (import.meta.main) {
           const c = await capacity(runtime!, root, stage!, shape!);
           const line = `${runtime!.padEnd(7)} ${stage!.padEnd(9)} ${shape!.padEnd(7)} ${c}`;
           lines.push(line);
-          console.log(line);
+          if (AT === undefined || !c.startsWith('>=')) console.log(line);
         }
       }),
     );
     clearInterval(dog);
-    console.log('\n== sorted\n' + lines.sort().join('\n'));
+    if (AT === undefined) console.log('\n== sorted\n' + lines.sort().join('\n'));
+    else {
+      const failed = lines.filter((l) => !l.includes('>=')).length;
+      console.log(`${lines.length - failed} of ${lines.length} hold ${AT} levels`);
+      if (failed > 0) process.exitCode = 1;
+    }
   } finally {
     cleanup();
   }

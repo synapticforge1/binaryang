@@ -106,15 +106,11 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       jump threading on brtable stays (512 / 1,024: 111 / 456 ms): each level rebuilds the inner
       block down to a `br_table` naming every level (our IR is immutable). Only a limit near 1,000
       would bring the gate back.
-    - **D. Re-measure, then the limit.** (D1) Bun's memory reading (peak process memory counts
-      uncollected garbage: -O2 `simdload` at 256 Bun +109 MB vs Node +24 MB) — try `bun --smol`,
-      JSC's `forceRAMSize` (`BUN_JSC_`), `bun:jsc` heap figures after a full collection; and
-      `capacity.ts` must bisect BELOW 256 when its first probe fails (it reports `<256`). (D2)
-      `capacity.ts --budget-mb=64` on all five runtimes (three probes at a time), then
-      `browsers.ts` stack only, one browser at a time, Chromium's heap capped at 1 GB (not yet
-      built: the flag and skipping figures already measured). (D3) the limit by the 0.75 rule on
-      the lowest of stack, memory and time → the owner; `MAX_NESTING_DEPTH`,
-      `LOWEST_MEASURED_CAPACITY` and the README in one commit.
+    - **D. ✅ 256 stands** (2026-12-22, win-x64; the owner kept it, C). By the 0.75 rule every stage must
+      hold 342: `capacity.ts --at=342` 4,620 / 4,620 (16 stages × 59 shapes; Bun, Deno, Node 22 / 24
+      / 26; stack, 120 s, 64 MB) and `browsers.ts --at=342` 4,620 / 4,620 (Chromium, Chrome, Edge,
+      Firefox, WebKit; stack and time, their memory not capped). ~10 minutes each: rerun after a new
+      stage, shape or runtime. Exact maxima were not bisected again. Item 60 is done but for "Later".
     - **Later, agreed in direction (2026-12-07):** memory by INPUT SIZE is a separate limit no
       nesting work changes (Node 24: 167 KB → -O2 peak +175–182 MB; 614 KB → +522 MB; so a 128 MB
       Worker optimizes only modules under ~60–75 KB) — a README row, then profiling the IR's

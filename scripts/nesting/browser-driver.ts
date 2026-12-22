@@ -8,7 +8,10 @@
  * the page sets `globalThis.__probe` to `ok`, `deep …` or `error …` (`stages.ts`' `verdict`).
  * Prints one JSON line per job: `{ browser, version, stage, shape, capacity }`.
  *
- * Usage: node browser-driver.ts <url> <BrowserSpec JSON> <[stage, shape][] JSON>
+ * With a depth last, that depth alone is tried, a few pages at once: only what fails is printed,
+ * then a count, and the exit code is 1 if anything failed (`browsers.ts --at`).
+ *
+ * Usage: node browser-driver.ts <url> <BrowserSpec JSON> <[stage, shape][] JSON> [depth]
  */
 
 import process from 'node:process';
@@ -17,7 +20,9 @@ import type { BrowserSpec } from '../browsers/driver.ts';
 
 const ENGINES = { chromium, firefox, webkit };
 const CAP = 100_000;
-const [url, specJson, jobsJson] = process.argv.slice(2);
+/** Pages at once when one depth is tried. */
+const PAGES = 4;
+const [url, specJson, jobsJson, atText] = process.argv.slice(2);
 if (!url || !specJson || !jobsJson) {
   console.error('usage: node browser-driver.ts <url> <BrowserSpec JSON> <jobs JSON>');
   process.exit(2);
@@ -53,7 +58,7 @@ async function probe(stage: string, shape: string, depth: number): Promise<strin
     await page.waitForFunction(
       () => (globalThis as { __probe?: string }).__probe !== undefined,
       null,
-      { timeout: PROBE_MS, polling: 500 },
+      { timeout: PROBE_MS, polling: atText === undefined ? 500 : 20 },
     );
     return await page.evaluate(() => (globalThis as { __probe?: string }).__probe!);
   } catch (e) {
@@ -94,9 +99,26 @@ async function capacity(stage: string, shape: string): Promise<string> {
 
 try {
   const version = browser.version();
-  for (const [stage, shape] of jobs) {
-    const c = await capacity(stage, shape);
-    console.log(JSON.stringify({ browser: spec.name, version, stage, shape, capacity: c }));
+  if (atText === undefined) {
+    for (const [stage, shape] of jobs) {
+      const c = await capacity(stage, shape);
+      console.log(JSON.stringify({ browser: spec.name, version, stage, shape, capacity: c }));
+    }
+  } else {
+    let next = 0;
+    let failed = 0;
+    await Promise.all(Array.from({ length: PAGES }, async () => {
+      while (next < jobs.length) {
+        const [stage, shape] = jobs[next++]!;
+        const r = await probe(stage, shape, Number(atText));
+        if (r === 'ok') continue;
+        failed++;
+        console.log(`${spec.name} ${stage} ${shape} fails at ${atText}: ${r.slice(0, 120)}`);
+      }
+    }));
+    const held = `${jobs.length - failed} of ${jobs.length} hold ${atText} levels`;
+    console.log(`${spec.name} ${version}: ${held}`);
+    if (failed > 0) process.exitCode = 1;
   }
 } finally {
   await browser.close().catch(() => {});
