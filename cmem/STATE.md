@@ -8,7 +8,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
 - 4.1.2 on 2026-11-20, run 44782414500 green in every job, first attempt
 - 4.1.1 on 2026-11-19 (release.md § 4.1.1), run 44639032099 green on the owner's re-run; 4.1.0 the same day, run 44621909375 green in every job
 - Unreleased on main: nothing; on the branch: 4 changes (unreleased.md, CHANGELOG § Unreleased)
-- Working branch, the only one: `fix/defects-gaps` (pushed 2026-12-18, all of it). Owner
+- Working branch, the only one: `fix/defects-gaps` (pushed 2026-12-22 to 03bfdff3c). Owner
   12-17: `opt/below-upstream` (item 31, steps 17–68) merged into it, so 4.3.0 ships it; item 60 here
 
 ## Now
@@ -16,7 +16,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
   50 / CL7, CL8; nesting stages 1–4, the traced tail too (hardening.md); see open-work
 - 2026-12-16: owner posted binaryen#9540 (OnceReduction nops a redundant return_call; ours keeps it; optimizer.md 63)
 - Bun runs with memory64 on; the Bun known-differences list is EMPTY; no test skips anywhere
-- 2026-12-22: `bun lint` (bunfig.toml) replaced Biome, 30 findings settled (bun-migration-tooling.md); local, not pushed
+- 2026-12-22: `bun lint` (bunfig.toml) replaced Biome, 30 findings settled (bun-migration-tooling.md)
 - H39 is merged and reviewed (`src/host.ts`, its gate, `--self-check`; `-o NUL` on Deno fixed)
 - H49 (2026-12-11): THIRD-PARTY-NOTICES.md for committed test modules; all non-src .ts headed and audited (licensing.md)
 - H43 (Tooling rule 15) recorded: working-rules (scratch bounded, "commit" empties it), review-process
@@ -41,8 +41,8 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
 
 ## Pushed
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes
-  to 12a91d4a0; 2026-12-07 (owner: "push") to 3e69684a2; 2026-12-18 (owner: "push") to this record's
-  commit, a fast-forward (the 12-17 merge, item 60). `main` unchanged, 72fcae3e0.
+  to 12a91d4a0; 2026-12-07 (owner: "push") to 3e69684a2; 2026-12-18 to fd982534a;
+  2026-12-22 (owner: "yes") to 03bfdff3c, a fast-forward (Bun 1.5.0, `bun lint`, item 60). `main` unchanged, 72fcae3e0.
 - 2026-11-27: 58 merged local branches deleted (working-rules § Git), none unmerged; `main` at
   ff1178746 (the 4.2.0 record, run 46089585871 green); `fixes-batch-before-trailers` deleted.
 - 2026-11-25: tag `v4.2.0` at 3d7046355 (read back); `release/4.2.0`, `accept-4.2.0` kept.
