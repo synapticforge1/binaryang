@@ -16,6 +16,8 @@ import { allFeatures } from '../../../src/core/feature.ts';
 import { deepFn } from '../../../src/ir/deep.ts';
 import { readForPasses } from '../../../src/ir/prepare.ts';
 import { PassRunner } from '../../../src/passes/index.ts';
+import { varIndex } from '../../../src/ir/ir.ts';
+import { walkExpression } from '../../../src/ir/walk.ts';
 import { wat2wasm } from '../../../src/tools/wat2wasm.ts';
 
 const DEEP = 8_000;
@@ -234,6 +236,50 @@ describe('deep helpers: modules the optimizer accepts', () => {
         (if ${c} (then (global.set $g (i32.const 1)))) (global.get $g)))`,
       'SimplifyGlobals',
     );
+  });
+});
+
+describe('CodePushing reads nested sets once', () => {
+  it('a block with nothing to push past does not look into its sets', () => {
+    // How often the pass reads the innermost node: once a level around it, before.
+    const reads = (depth: number): number => {
+      const body = nest(
+        '(block (result i32) (local.set $x ',
+        '(i32.const 7)',
+        ') (local.get $x))',
+        depth,
+      );
+      const m = readForPasses(assemble(
+        `(module (func (export "f") (result i32) (local $x i32) ${body}))`,
+        { wat2wasm },
+      ));
+      // Each level its own local, set once: what the pass may push.
+      const fn = m.functions[0]!;
+      let count = 0;
+      let next = 0;
+      walkExpression(fn.body, (e) => {
+        if (e.kind === 'block') {
+          const [set, get] = e.children as unknown as { var: unknown }[];
+          set!.var = varIndex(next);
+          get!.var = varIndex(next++);
+        } else if (e.kind === 'const') {
+          Object.defineProperty(e, 'kind', {
+            enumerable: true,
+            get: () => {
+              count++;
+              return 'const';
+            },
+          });
+        }
+      });
+      while (fn.locals.length < next) fn.locals.push({ ...fn.locals[0]! });
+      count = 0;
+      new PassRunner(m, { optimizeLevel: 2 }).add('CodePushing').run();
+      return count;
+    };
+    const few = reads(10);
+    expect(few).toBeGreaterThan(0);
+    expect(reads(90)).toBe(few); // two nodes a level: under the 200 where the walks use a list
   });
 });
 

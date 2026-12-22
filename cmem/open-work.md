@@ -98,21 +98,14 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
       ✅ MergeSimilarFunctions hashes first, as upstream and DFE (getdesc 2,000: 769 → 58 ms). ✅ RUB
       `_optimizeIf` effects once per node (ifelse 2,000: 1,733 → 65 ms). ✅ CA
       `nestedSets` skips write-free subtrees (bron 2,000: 253 → 50 ms). Small flags linear; gated.
-    - **C. Option 2 where necessary.** (C1) the gate: a pass declares itself costly; `PassRunner`
-      measures each function's nesting (`nestingDepth`, already run for the re-check) and skips
-      a costly pass on a function deeper than `GATE_DEPTH`; a README row ("Limits on untrusted
-      input"); tests: a function at the gate is optimized, one level past it is left by the gated
-      passes, output below the gate unchanged (gate, size ratchet). (C2) candidates (A1 -O2,
-      after B3): RemoveUnusedBrs' jump threading on the brtable shape (2,000: ~1.2 s, ~240 MB):
-      each level rebuilds the inner block down to a `br_table` naming every level, so a local
-      fix still copies depth² nodes (upstream retargets in place; our IR is immutable).
-      SimplifyLocals and PrecomputePropagate are no longer candidates.
-      **Measured 12-22 (59 shapes, -O2 / -Oz, Node 24):** no pass over 42 ms at 256. Past it two are
-      quadratic: RUB on brtable (512 / 1,024: 111 / 456 ms) and CodePushing on nested calls (128 / 511
-      ms): `isPushable` reads a set's whole value per level, even in a list with no push point;
-      skipping such lists: 2,048 levels 817 → 2 ms (tried in a copy). Owner to say: fix it; gate or not.
-      (C3) `GATE_DEPTH` from A1: every pass that still runs stays within the 64 MB budget and well
-      under 120 s — the OWNER chooses it, with the figures.
+    - **C. Option 2 where necessary: no gate** (owner, 2026-12-22: "leave the depth gate at 256 levels
+      per pass"): the one limit, 256, holds for every pass (`PassRunner` checks it before the first
+      and after each), with no lower depth past which a pass is skipped. Measured (59 shapes, -O2 /
+      -Oz, Node 24): no pass over 42 ms at 256. Two were quadratic past it: ✅ CodePushing on nested
+      calls (looks for a push point before it reads a set's value: 2,048 levels 817 → 2 ms); RUB's
+      jump threading on brtable stays (512 / 1,024: 111 / 456 ms): each level rebuilds the inner
+      block down to a `br_table` naming every level (our IR is immutable). Only a limit near 1,000
+      would bring the gate back.
     - **D. Re-measure, then the limit.** (D1) Bun's memory reading (peak process memory counts
       uncollected garbage: -O2 `simdload` at 256 Bun +109 MB vs Node +24 MB) — try `bun --smol`,
       JSC's `forceRAMSize` (`BUN_JSC_`), `bun:jsc` heap figures after a full collection; and

@@ -108,7 +108,9 @@ function pushFunction(fn: WasmFunction): void {
       return e;
     }
     if (e.kind !== ExpressionKind.Block && e.kind !== ExpressionKind.Region) return e;
-    if (e.children.length < 2) return e;
+    // Nothing moves but past a push point, so look for one first: whether a set may move reads its
+    // whole value, which cost depth² on nested blocks (2,048 levels: 817 ms, now 2).
+    if (e.children.length < 2 || !e.children.some(isPushPoint)) return e;
     const list = [...e.children];
     if (!pushList(list, pushable)) return e;
     return { ...e, children: list } as Expression;
