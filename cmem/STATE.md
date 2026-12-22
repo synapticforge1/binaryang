@@ -9,7 +9,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
 - 4.1.1 on 2026-11-19 (release.md § 4.1.1), run 44639032099 green on the owner's re-run; 4.1.0 the same day, run 44621909375 green in every job
 - Unreleased on main: nothing; on the branch: 4.3.0's, review next (unreleased.md, CHANGELOG § Unreleased)
 - Working branch, the only one: `fix/defects-gaps` (pushed 2026-12-22 to 03bfdff3c). Owner
-  12-17: `opt/below-upstream` (item 31, steps 17–68) merged into it, so 4.3.0 ships it; item 60 here
+  12-17: `opt/below-upstream` (item 31, steps 17–68) merged into it, so 4.3.0 ships it (its label deleted 2026-12-22, owner)
 
 ## Now
 - 2026-11-30: open-work 52 (landing blocks), a CFG `br_on_*` edge defect found with it,
@@ -27,6 +27,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
 - Platforms passed at 36e6141c8: win-x64 (gate 32/32, 7,189 Bun tests; gate --release 34/34 at
   the bump), linux-x64 (fresh WSL clone: every step incl. spec, wat2wasm, size ratchet,
   --self-check); pending: four
+- 4.3.0: first review STARTED 2026-12-22, scope v4.2.0..this branch, class by class (review-issues.md)
 
 ## Next
 1. C67: merge and release this branch as 4.3.0 after the nesting work (owner 12-04; not yet "merge to main" / "release"),
@@ -36,7 +37,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
    prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable, 45 equivalent locals, 46 LocalCSE keys + tee fact; 47–51 the "Not built" ports
 3. Nesting, open-work 60: RESUMED (owner 12-17): next after step 68, before 4.3.0. The gated optimizer
    (option 1 where optimal), ✅ A–D done 12-22, gate 32/32 at c0f5f965f; 256 stands for every pass (owner)
-4. Item 63 (owner 12-16): group 1 done (opt's copy kept at the 12-17 merge; DAE guard 290bc83ba); 2–3 next release. Letters: H37, reflog; ours open: C73; H12, H19 wait; 55, 59 ("Tested on") done
+4. Item 63 (owner 12-16): group 1 done (opt's copy kept at the 12-17 merge; DAE guard 290bc83ba); 2–3 next release. Letters: H37, reflog; ours open: C73; H12 waits; 55, 59 ("Tested on") done
 5. After 4.3.0 is officially published (owner 12-18): npm only; remove every Deno tie (design-decisions.md § npm only); `bun fmt` replaces dprint
 
 ## Pushed
@@ -51,8 +52,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
   so CI tags). A history purge needs both switched off for it.
 
 ## Waiting on owner
-- Note on issue #1 that the fixes shipped in 4.1.1 (closed already)
-- Delete the merged `opt/below-upstream` label (all in `fix/defects-gaps` since ca30f5015; check `--merged`)
+- Note on issue #1 that the fixes shipped in 4.1.1: text ready, to be posted (owner asked 2026-12-22)
 
 ## Read next
 - design-decisions.md: Bun runs with memory64 on; engine limits; no skips

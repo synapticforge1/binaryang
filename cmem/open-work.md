@@ -224,8 +224,8 @@ fatigue.
     Standing rule from it: working-rules § Git, "Output changes are marked".
 
 Waiting, nothing for binaryang to do: **H12** (wasic → `./ts2wasm`, reserved; waits on wasmtk's
-audit: 2026-12-22 round 3's silent rows fixed, not converged, still unscoped) and **H19** (the owner's GitHub Support request for commits served by hash; one request
-can name both of binaryang's purges).
+audit: 2026-12-22 round 3's silent rows fixed, not converged, still unscoped).
+(H19's GitHub Support request: CANCELED for every project, owner 2026-12-22.)
 
 15. ⬚ **A2 — `wasm2ts` is a stub that throws.** The long-term goal is WASI Preview 1 capable
     TypeScript output. **Blocked, and not close:** as of 2026-09-02 the wasmtk side had a long way
