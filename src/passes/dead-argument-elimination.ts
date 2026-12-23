@@ -71,7 +71,7 @@ import { makeTypeInterner } from '../ir/synthesize-types.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import { branchTargets, mapExpression, walkExpression } from '../ir/walk.ts';
 import { LOCAL_GRAPH_MAX_WORDS, localGraphSummary } from './local-graph.ts';
-import { type Pass, type PassOptions, PassRunner, registerPass } from './pass.ts';
+import { optimizeFunctions, type Pass, type PassOptions, registerPass } from './pass.ts';
 
 type CallNode = Extract<Expression, { kind: typeof ExpressionKind.Call }>;
 
@@ -213,7 +213,8 @@ export class DeadArgumentEliminationPass implements Pass {
     if (callTargetsToLocalize.size > 0) {
       localizeCallsTo(module, callTargetsToLocalize);
     }
-    if (this.optimize && worthOptimizing.size > 0) reoptimize(module, options, worthOptimizing);
+    // Upstream's `optimizeAfterInlining`: precompute-propagate and the function passes, on these.
+    if (this.optimize) optimizeFunctions(module, options, worthOptimizing, ['PrecomputePropagate']);
     return worthOptimizing.size > 0 || callTargetsToLocalize.size > 0;
   }
 }
@@ -590,19 +591,4 @@ function childLocalize(
   // Upstream's block here is typed `unreachable`; ours declares the type the call stands for.
   if (unreachableChild) return makeBlock(sets, '', standsFor);
   return makeBlock([...sets, parent], '', typeOf(call) as never);
-}
-
-/** Upstream's `optimizeAfterInlining`: precompute-propagate and the function passes, on these. */
-function reoptimize(
-  module: WasmModule,
-  options: PassOptions,
-  changed: ReadonlySet<WasmFunction>,
-): void {
-  const functions = module.functions.map((f) => (changed.has(f) ? f : freshCopy(f)));
-  const view: WasmModule = { ...module, functions };
-  new PassRunner(view, options).add('PrecomputePropagate').addDefaultFunctionOptimizationPasses()
-    .run();
-  module.functions.forEach((f, i) => {
-    if (changed.has(f)) Object.assign(f, functions[i]!);
-  });
 }

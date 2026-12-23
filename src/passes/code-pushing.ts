@@ -57,7 +57,7 @@ import {
 import { requireIndex } from '../ir/ir.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { Unreachable } from '../ir/types.ts';
-import { branchTargets, mapExpression } from '../ir/walk.ts';
+import { branchTargets, mapExpression, walkExpression } from '../ir/walk.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 
 /** Pushes `local.set`s forward, past conditional branches and into `if` arms. */
@@ -112,14 +112,26 @@ function pushFunction(fn: WasmFunction): void {
     // whole value, which cost depth² on nested blocks (2,048 levels: 817 ms, now 2).
     if (e.children.length < 2 || !e.children.some(isPushPoint)) return e;
     const list = [...e.children];
-    if (!pushList(list, pushable)) return e;
+    if (!pushList(list, pushable, numGets)) return e;
     return { ...e, children: list } as Expression;
   }) as RegionExpr;
 }
 
 /** Upstream's `Pusher` on one block's list, in place. Returns whether anything moved. */
-function pushList(list: Expression[], isPushable: (e: Expression) => boolean): boolean {
+function pushList(
+  list: Expression[],
+  pushable: (e: Expression) => boolean,
+  numGets: readonly number[],
+): boolean {
   let changed = false;
+  // A statement is asked about again at each push point it is before, or was pushed past.
+  const asked = new Map<Expression, boolean>();
+  const isPushable = (e: Expression): boolean => {
+    let is = asked.get(e);
+    if (is === undefined) asked.set(e, is = pushable(e));
+    return is;
+  };
+  const effects = new SetEffects();
   let i = 0;
   let firstPushable = -1;
   while (i < list.length) {
@@ -130,10 +142,10 @@ function pushList(list: Expression[], isPushable: (e: Expression) => boolean): b
     }
     if (firstPushable !== -1 && isPushPoint(list[i]!)) {
       // Into the if first, which does not move the push point; then past the push point.
-      if (optimizeIntoIf(list, firstPushable, i, isPushable)) changed = true;
+      if (optimizeIntoIf(list, firstPushable, i, isPushable, effects, numGets)) changed = true;
       // Nothing needs to pass a final element: nothing could use it after.
       if (i < list.length - 1) {
-        const next = optimizeSegment(list, firstPushable, i, isPushable);
+        const next = optimizeSegment(list, firstPushable, i, isPushable, effects);
         if (next !== i + 1) changed = true;
         i = next;
       }
@@ -158,6 +170,7 @@ function optimizeSegment(
   firstPushable: number,
   pushPoint: number,
   isPushable: (e: Expression) => boolean,
+  setEffects: SetEffects,
 ): number {
   // The push point's own transfers do not matter: if it leaves, the value was not needed.
   const cumulative = ignoringTransfers(list[pushPoint]!);
@@ -165,7 +178,7 @@ function optimizeSegment(
   for (let i = pushPoint - 1;; i--) {
     const e = list[i]!;
     if (isPushable(e)) {
-      const effects = pushableEffects(e);
+      const effects = setEffects.of(e);
       if (invalidates(effects, cumulative, false)) mergeEffects(cumulative, effects);
       else toPush.push(e);
     } else {
@@ -191,6 +204,8 @@ function optimizeIntoIf(
   firstPushable: number,
   pushPoint: number,
   isPushable: (e: Expression) => boolean,
+  setEffects: SetEffects,
+  numGets: readonly number[],
 ): boolean {
   const at = list[pushPoint]!;
   if (at.kind !== ExpressionKind.If) return false;
@@ -200,10 +215,16 @@ function optimizeIntoIf(
   const cumulative = ignoringTransfers(iff.condition);
   const trueEffects = deepEffects(iff.ifTrue);
   const falseEffects = iff.ifFalse === null ? undefined : deepEffects(iff.ifFalse);
-  const postIfReads = new Set<number>();
-  for (let j = pushPoint + 1; j < list.length; j++) {
-    for (const l of deepEffects(list[j]!).localsRead) postIfReads.add(l);
-  }
+  // The reads of each local in each arm, counted once one is asked for.
+  const readsIn = new Map<RegionExpr, Map<number, number>>();
+  const readsOf = (arm: RegionExpr): Map<number, number> => {
+    let reads = readsIn.get(arm);
+    if (reads === undefined) {
+      readsIn.set(arm, reads = new Map());
+      countReads(arm, reads);
+    }
+    return reads;
+  };
   const leavesByLabel = (arm: RegionExpr) => iff.label !== '' && branchTargets(arm).has(iff.label);
   let changed = false;
   for (let i = pushPoint; i !== firstPushable;) {
@@ -214,7 +235,7 @@ function optimizeIntoIf(
       mergeEffects(cumulative, preciseEffects(e));
       continue;
     }
-    const effects = pushableEffects(e);
+    const effects = setEffects.of(e);
     if (invalidates(effects, cumulative, false)) {
       mergeEffects(cumulative, preciseEffects(e));
       continue;
@@ -232,17 +253,22 @@ function optimizeIntoIf(
       if (otherEffects !== undefined && otherEffects.localsRead.has(index)) return false;
       // Read after the if: only when the other arm never gets there is every such read through this
       // arm. 🔧 A branch to the `if`'s own label gets there too (an `if` of upstream's has none).
+      // A pushable set comes before every read of its local, and here none stands between it and
+      // the `if`: a read not in this arm is after the `if`. 🔧 The statements after it were read
+      // for each `if` of a list: 8,000 of them took 20 s (the 4.3.0 review).
       if (
-        postIfReads.has(index) &&
+        readsOf(arm).get(index)! < numGets[index]! &&
         (other === null || typeOf(other) !== Unreachable || leavesByLabel(other))
       ) return false;
       return true;
     };
     if (into(iff.ifTrue, iff.ifFalse, trueEffects, falseEffects)) {
       intoTrue.push(e);
+      countReads(e, readsOf(iff.ifTrue));
       mergeEffects(trueEffects, deepEffects(e));
     } else if (iff.ifFalse !== null && into(iff.ifFalse, iff.ifTrue, falseEffects, trueEffects)) {
       intoFalse.push(e);
+      countReads(e, readsOf(iff.ifFalse));
       mergeEffects(falseEffects!, deepEffects(e));
     } else {
       // Not pushed anywhere: what comes before must pass it.
@@ -264,11 +290,31 @@ function optimizeIntoIf(
   return changed;
 }
 
-/** The effects of a pushable set: its value has no transfer of control by upstream's measure. */
-function pushableEffects(set: Expression): Effects {
-  const e = deepEffects(set);
-  e.branches = false;
-  return e;
+/** Adds the reads of each local in `e` to `reads`. */
+function countReads(e: Expression, reads: Map<number, number>): void {
+  walkExpression(e, (x) => {
+    if (x.kind !== ExpressionKind.LocalGet) return;
+    const i = requireIndex(x.var, 'code-pushing');
+    reads.set(i, (reads.get(i) ?? 0) + 1);
+  });
+}
+
+/**
+ * The effects of each pushable set, worked out once (nothing may change them): its value has no
+ * transfer of control by upstream's measure.
+ */
+class SetEffects {
+  private readonly known = new Map<Expression, Effects>();
+
+  of(set: Expression): Effects {
+    let e = this.known.get(set);
+    if (e === undefined) {
+      e = deepEffects(set);
+      e.branches = false;
+      this.known.set(set, e);
+    }
+    return e;
+  }
 }
 
 /** Deep effects, with `branches` meaning upstream's `transfersControlFlow`. */

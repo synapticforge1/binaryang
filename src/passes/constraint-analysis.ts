@@ -52,7 +52,7 @@ import { type BlockResult, requireIndex, type ValueType, type Var } from '../ir/
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { isConcrete, isFloat, isRef, Unreachable, ValType } from '../ir/types.ts';
 import type { ExprType } from '../ir/ir.ts';
-import { mapChildrenShallow, visitChildren } from '../ir/walk.ts';
+import { mapChildrenShallow, visitChildren, walkExpression } from '../ir/walk.ts';
 import { Opcode } from '../core/opcode.ts';
 import { type CFGBlock, walkCFG } from './cfg-walker.ts';
 import {
@@ -75,6 +75,12 @@ import { type Pass, type PassOptions, registerPass } from './pass.ts';
 
 /** Upstream `MaxBinaryActions`: visits of one `x = y + 1` before it proves nothing. */
 const MAX_BINARY_ACTIONS = 20;
+
+/**
+ * The most entries the blocks' facts may hold together: they are blocks × locals, and past this the
+ * function is left as it is (as CoalesceLocals does, `COALESCE_MAX_LIVENESS_CELLS`).
+ */
+const MAX_FACTS = 1 << 20;
 
 /** A block's facts (upstream `Info`). */
 interface Info {
@@ -254,7 +260,14 @@ class FunctionAnalysis {
     this.fn = fn;
     // Per function: the analysis changes no node (`applyDecisions` rewrites after it).
     this.ctx = { ...ctx, setsBelow: new WeakMap() };
-    this.relevantLocals = fn.locals.map((l) => isRelevantType(l.type));
+    // Nothing asks about a local that is never read, nor teed into what reads the tee.
+    const asked = new Set<number>();
+    walkExpression(fn.body, (e) => {
+      if (e.kind === ExpressionKind.LocalGet || e.kind === ExpressionKind.LocalTee) {
+        asked.add(requireIndex(e.var, 'constraint-analysis'));
+      }
+    });
+    this.relevantLocals = fn.locals.map((l, i) => asked.has(i) && isRelevantType(l.type));
   }
 
   run(): boolean {
@@ -298,13 +311,16 @@ class FunctionAnalysis {
       exceptionHandling: true,
       bodyLabel: this.fn.bodyFrameLabel,
     });
-    this.flow(cfg.entry, cfg.blocks, cfg.loopTops.length > 0);
+    if (!this.flow(cfg.entry, cfg.blocks, cfg.loopTops.length > 0)) return false;
     this.optimize(cfg.blocks);
     return this.decisions.size > 0;
   }
 
-  /** Flow the constraints around until nothing more is learned (upstream `flow`). */
-  private flow(entry: Block, blocks: Block[], hasLoops: boolean): void {
+  /**
+   * Flow the constraints around until nothing more is learned (upstream `flow`); false when there
+   * are too many to hold.
+   */
+  private flow(entry: Block, blocks: Block[], hasLoops: boolean): boolean {
     const start = entry.contents.startConstraints;
     start.setReachable();
     const params = this.fn.sig.params.length;
@@ -318,7 +334,16 @@ class FunctionAnalysis {
     }
     const work = new WTOWorklist<Block>(blocks, hasLoops);
     work.push(entry);
+    let held = start.size;
+    const flowTo = (to: Block, facts: BasicBlockConstraintMap): void => {
+      const known = to.contents.startConstraints;
+      const before = known.size;
+      if (!known.approximateOr(facts)) return;
+      held += known.size - before;
+      work.push(to);
+    };
     work.run((block) => {
+      if (held > MAX_FACTS) return;
       const constraints = block.contents.startConstraints.clone();
       for (const action of block.contents.actions) {
         if (constraints.unreachable) break;
@@ -326,17 +351,15 @@ class FunctionAnalysis {
       }
       if (constraints.unreachable) return;
       for (const out of block.out) {
-        const outStart = out.contents.startConstraints;
         const branch = this.getBranchConstraints(block, out);
         if (branch.length > 0) {
           const sent = constraints.clone();
           this.applyBranchConstraints(branch, sent);
-          if (outStart.approximateOr(sent)) work.push(out);
-        } else if (outStart.approximateOr(constraints)) {
-          work.push(out);
-        }
+          flowTo(out, sent);
+        } else flowTo(out, constraints);
       }
     });
+    return held <= MAX_FACTS;
   }
 
   /** Decide each action's replacement from what holds where it runs (upstream `optimize`). */

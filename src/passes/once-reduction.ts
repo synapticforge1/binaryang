@@ -112,25 +112,27 @@ export class OnceReductionPass implements Pass {
     if (onceFuncGlobals.size === 0) return;
 
     // The once globals each function certainly writes, its own included.
-    let setInFuncs = new Map<string, Set<string>>();
+    const setInFuncs = new Map<string, Set<string>>();
+    let known = 0;
     for (const fn of module.functions) {
       const global = onceFuncGlobals.get(fn.name);
       setInFuncs.set(fn.name, new Set(global === undefined ? [] : [global]));
     }
-    let lastCount = 0;
-    for (;;) {
-      const next = new Map<string, Set<string>>();
-      for (const fn of module.functions) {
-        next.set(fn.name, optimizeFunction(fn, onceGlobals, onceFuncGlobals, setInFuncs));
-      }
-      setInFuncs = next;
-      let count = 0;
-      for (const globals of setInFuncs.values()) count += globals.size;
-      if (count > lastCount) {
-        lastCount = count;
-        continue;
-      }
-      break;
+    // To the fixed point, as upstream, but callees first, and again only the callers of a function
+    // that learned something. 🔧 Every function was done again each round, one round per call of
+    // the longest chain: 4,000 functions took 27 s (the 4.3.0 review).
+    const { order, callers } = calleesFirst(module);
+    const waiting = new Set(order);
+    for (const fn of waiting) {
+      waiting.delete(fn);
+      const before = setInFuncs.get(fn.name)!;
+      const now = optimizeFunction(fn, onceGlobals, onceFuncGlobals, setInFuncs);
+      // Past the bound nothing more is learned: a set may always say less.
+      if (now.size <= before.size || known + now.size - before.size > MAX_KNOWN_WRITES) continue;
+      known += now.size - before.size;
+      setInFuncs.set(fn.name, now);
+      // Added last, and reached by this same loop.
+      for (const caller of callers.get(fn.name) ?? []) waiting.add(caller);
     }
 
     optimizeOnceBodies(module, onceFuncGlobals);
@@ -138,6 +140,51 @@ export class OnceReductionPass implements Pass {
 }
 
 registerPass(OnceReductionPass);
+
+/** The most entries the sets of globals each function writes may hold together. */
+const MAX_KNOWN_WRITES = 1 << 21;
+
+/** The module's functions, a callee before its callers where no cycle forbids it, and who calls whom. */
+function calleesFirst(
+  module: WasmModule,
+): { order: WasmFunction[]; callers: Map<string, Set<WasmFunction>> } {
+  const byName = new Map(module.functions.map((fn) => [fn.name, fn] as const));
+  const callers = new Map<string, Set<WasmFunction>>();
+  const callees = new Map<WasmFunction, WasmFunction[]>();
+  for (const fn of module.functions) {
+    const called = new Set<WasmFunction>();
+    walkExpression(fn.body, (e) => {
+      if (e.kind !== ExpressionKind.Call) return;
+      const callee = byName.get(varName(e.func));
+      if (callee !== undefined) called.add(callee);
+    });
+    callees.set(fn, [...called]);
+    for (const { name } of called) {
+      const of = callers.get(name);
+      if (of === undefined) callers.set(name, new Set([fn]));
+      else of.add(fn);
+    }
+  }
+  const order: WasmFunction[] = [];
+  const seen = new Set<WasmFunction>();
+  for (const root of module.functions) {
+    if (seen.has(root)) continue;
+    seen.add(root);
+    const path = [{ fn: root, next: 0 }];
+    while (path.length > 0) {
+      const at = path[path.length - 1]!;
+      const callee = callees.get(at.fn)![at.next++];
+      if (callee === undefined) {
+        order.push(at.fn);
+        path.pop();
+      } else if (!seen.has(callee)) {
+        seen.add(callee);
+        path.push({ fn: callee, next: 0 });
+      }
+    }
+  }
+  return { order, callers };
+}
 
 /** Upstream's `getOnceGlobal`: the global of a body in the once pattern. */
 function getOnceGlobal(fn: WasmFunction): string | undefined {

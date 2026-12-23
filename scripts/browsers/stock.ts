@@ -13,6 +13,9 @@ import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import process from 'node:process';
 
+/** The most one round of stopping a browser may take: it is tried again. */
+const STOP_MS = 60_000;
+
 /**
  * Opens `url` in the browser at `exe`, headless, in a fresh profile, and waits for `done`: the
  * promise the caller settles when the page has reported. The browser's processes are then stopped
@@ -37,8 +40,8 @@ export async function visitStock<T>(
         `Get-CimInstance Win32_Process | Where-Object { $_.CommandLine -like '*${
           basename(profile)
         }*' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
-      ], { stdio: 'ignore' })
-      : spawnSync('pkill', ['-f', basename(profile)], { stdio: 'ignore' });
+      ], { stdio: 'ignore', timeout: STOP_MS })
+      : spawnSync('pkill', ['-f', basename(profile)], { stdio: 'ignore', timeout: STOP_MS });
   const args = kind === 'firefox' ? ['-headless', '-no-remote', '-profile', profile, url] : [
     '--headless=new',
     `--user-data-dir=${profile}`,

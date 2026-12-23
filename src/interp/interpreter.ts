@@ -1733,13 +1733,20 @@ export class Interpreter {
         }
         work.pop();
         this.pending = top.kids.length > 0 ? pending : undefined;
+        // One node may be several operands (the API can build it): how often each is still to be
+        // read once this one has run, and this one itself may have run before, for another use.
+        // 🔧 Both were taken for one: an operand left unread, or this node not run at all.
+        const ran = pending.get(top.e) ?? 0;
+        pending.delete(top.e);
+        const left = new Map<Expression, number>();
+        for (const k of top.kids) left.set(k, (left.get(k) ?? pending.get(k)!) - 1);
         this.exec(top.e, locals);
-        for (const k of top.kids) {
-          if (pending.has(k)) {
+        for (const [k, times] of left) {
+          if ((pending.get(k) ?? 0) !== times) {
             throw new Error(`interpreter: ${top.e.kind} left an operand it was given unread`);
           }
         }
-        if (top.e !== root) pending.set(top.e, (pending.get(top.e) ?? 0) + 1);
+        if (top.e !== root) pending.set(top.e, ran + 1);
       }
     } finally {
       this.pending = saved;

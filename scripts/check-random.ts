@@ -31,12 +31,27 @@ const option = (name: string): string | undefined =>
 const PROCESSES = 4;
 /** One seed takes well under a second. */
 const SILENT_MS = 30_000;
+/** One seed looked at by hand, a failing program made smaller included. */
+const ONE_SEED_MS = 120_000;
 
 const seconds = Number(option('seconds') ?? '60');
 const one = option('seed');
 const worker = option('worker');
 
-if (one !== undefined) {
+if (one !== undefined && !process.argv.includes('--here')) {
+  // In a process of its own, as the workers are: the optimizer, or the program it made, may not end,
+  // and neither may one of the smaller programs tried (each stopped alone would be a process each).
+  const { error, status } = spawnSync(process.execPath, [
+    ...process.execArgv,
+    fileURLToPath(import.meta.url),
+    ...process.argv.slice(2),
+    '--here',
+  ], { stdio: 'inherit', timeout: ONE_SEED_MS, killSignal: 'SIGKILL' });
+  if (error !== undefined) {
+    console.log(`seed ${one} did not end within ${ONE_SEED_MS / 1000} s: an endless loop`);
+  }
+  process.exitCode = error === undefined ? status ?? 1 : 1;
+} else if (one !== undefined) {
   const seed = Number(one);
   const text = randomProgram(seed);
   const bytes = assemble(text);
@@ -67,7 +82,8 @@ if (one !== undefined) {
   }
   console.log('done');
 } else {
-  const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8' }).stdout.trim();
+  const head = spawnSync('git', ['rev-parse', 'HEAD'], { encoding: 'utf8', timeout: 30_000 })
+    .stdout.trim();
   const from = Number(option('from') ?? (parseInt(head.slice(0, 6), 16) || 1) * 100);
   let ran = 0;
   let invalid = 0;

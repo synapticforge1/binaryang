@@ -84,6 +84,9 @@ export interface WalkedCFG<C> {
   readonly loopTops: CFGBlock<C>[];
 }
 
+/** The most edges from one try's throwing blocks to its catches before they share a block. */
+const MAX_THROW_EDGES = 4096;
+
 /** The key under which branches to the function frame collect. */
 const FRAME = '\u0000frame';
 
@@ -211,6 +214,19 @@ export function walkCFG<C>(
       if (t.kind === ExpressionKind.TryTable && t.catches.some((c) => c.tag === undefined)) break;
       i--;
     }
+  };
+
+  /**
+   * The blocks that throw to the innermost try's `catches` catches. Where that makes many edges, one
+   * empty block they all go to: 4,000 calls under 4,000 catches took 16 million (upstream's too).
+   */
+  const throwers = (catches: number): (CFGBlock<C> | null)[] => {
+    const preds = throwingInstsStack[throwingInstsStack.length - 1]!;
+    if (catches < 2 || preds.length * catches <= MAX_THROW_EDGES) return preds;
+    const dispatch = makeBlock();
+    blocks.push(dispatch);
+    for (const pred of preds) link(pred, dispatch);
+    return [dispatch];
   };
 
   const doEndCall = (): void => {
@@ -353,13 +369,15 @@ export function walkCFG<C>(
         }
         tasks.push(() => {
           // doStartCatches
+          // 🔧 In its catches the try is over: a `delegate` there to its label goes past it.
+          if (e.label !== '') labelScopes[labelScopes.length - 1]!.isTry = false;
           tryLastBlockStack.push(current);
           const last = current;
           const entries: (CFGBlock<C> | null)[] = [];
           for (let i = 0; i < e.catches.length; i++) entries.push(startBasicBlock());
           processCatchStack.push(entries);
           current = last;
-          for (const pred of throwingInstsStack[throwingInstsStack.length - 1]!) {
+          for (const pred of throwers(entries.length)) {
             for (const entry of entries) link(pred, entry);
           }
           throwingInstsStack.pop();
@@ -383,7 +401,7 @@ export function walkCFG<C>(
         });
         tasks.push(() => {
           // doEndTryTable: each catch's destination is reached from every throwing block.
-          const preds = throwingInstsStack[throwingInstsStack.length - 1]!;
+          const preds = throwers(e.catches.length);
           const seen = new Set<string>();
           for (const c of e.catches) {
             const target = labelName(c.target);

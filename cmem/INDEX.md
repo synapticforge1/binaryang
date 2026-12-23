@@ -16,6 +16,7 @@ Read STATE.md first. Open another file only when the task matches its line. A fi
 - [divergences.md](divergences.md): before refactoring, optimizing or porting a pass
 - [ir-convergence.md](ir-convergence.md): when working on the IR or the one front end
 - [hardening.md](hardening.md): when a change meets malformed input, limits or a refusal
+- [hardening-growth.md](hardening-growth.md): when a pass loops until nothing changes, or its cost by module size matters
 - [optimizer.md](optimizer.md): when comparing the optimizer with upstream `wasm-opt`
 - [interpreter.md](interpreter.md): when working on the interpreter, `wasm-interp` or ctor-eval
 - [bundle.md](bundle.md): when working on `wasm-bundle`

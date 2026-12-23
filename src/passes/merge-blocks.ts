@@ -51,7 +51,16 @@ import { None, Unreachable } from '../ir/types.ts';
 import { slots } from '../ir/derive-types.ts';
 import { branchTargets, mapChildrenShallow, mapExpression, walkExpression } from '../ir/walk.ts';
 import { operandsInOrder, pushesNothing } from '../ir/phantoms.ts';
-import { deepEffects, hasSideEffects, hasTry, invalidates, mergeEffects } from '../ir/effects.ts';
+import {
+  deepEffects,
+  type Effects,
+  hasSideEffects,
+  hasTry,
+  invalidates,
+  mergeEffects,
+  noEffects,
+  shallowEffects,
+} from '../ir/effects.ts';
 import { pushAll } from '../core/arrays.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 
@@ -252,20 +261,6 @@ function _dropBranchValues(block: Block): Expression[] {
   return block.children.map((c) => mapExpression(c, fix));
 }
 
-/** The statement as the statements it becomes, or `undefined` when no block can be lifted. */
-function _lift(statement: Expression): Expression[] | undefined {
-  let s = statement;
-  let out: Expression[] | undefined;
-  // A lifted block's last child may be a block again: lift until none is left.
-  for (;;) {
-    const once = _liftFrom(s, [], true);
-    if (once === undefined) return out === undefined ? undefined : [...out, s];
-    out ??= [];
-    pushAll(out, once.head);
-    s = once.node;
-  }
-}
-
 /** Constructs, and the list kinds: nothing is lifted from their children (but an `if`'s condition). */
 const STRUCTURES: ReadonlySet<string> = new Set<string>([
   ExpressionKind.Block,
@@ -277,24 +272,60 @@ const STRUCTURES: ReadonlySet<string> = new Set<string>([
 
 type Lifted = { head: Expression[]; node: Expression };
 
+/** An `if`'s condition is all that is entered of it, a `throw`'s operands maybe not all. */
+const isPartlyEntered = (e: Expression): boolean =>
+  e.kind === ExpressionKind.If || e.kind === ExpressionKind.Throw;
+
 /**
- * A block among `e`'s operands, followed through operands, lifted: its leading children and `e`
- * with the block replaced by its last child. `before` holds what is evaluated before `e`'s
- * operands; `first`, that nothing is.
- *
- * A loop over an explicit path, not recursion, and one `before` list pushed and popped, not a copy
- * per level: an operand chain thousands deep neither ran out of the call stack nor copied depth²
- * entries (open-work 60, A1).
+ * The effects of what was evaluated before an operand, merged as far as someone asked: most
+ * statements hold no block, and never ask.
  */
-function _liftFrom(
-  e: Expression,
-  before: readonly Expression[],
-  first: boolean,
-): Lifted | undefined {
-  type Frame = { e: Expression; ops: Expression[]; i: number; base: number; first: boolean };
-  const acc = [...before];
+class Earlier {
+  private readonly effects = noEffects();
+  private waiting: { e: Expression; own: boolean }[] = [];
+  /** Whether nothing is evaluated before. */
+  empty = true;
+
+  /** `e` was evaluated: all of it, or (`own`) what it does itself, its operands being here already. */
+  add(e: Expression, own: boolean): void {
+    this.waiting.push({ e, own });
+    this.empty = false;
+  }
+
+  /** All of it: once an operand of `x` is done, `x` only adds to what its operands gave. */
+  merged(): Effects {
+    for (const { e, own } of this.waiting) {
+      mergeEffects(this.effects, own ? shallowEffects(e) : deepEffects(e));
+    }
+    this.waiting = [];
+    return this.effects;
+  }
+}
+
+/**
+ * The statement as the statements it becomes, or `undefined` when no block can be lifted: each block
+ * among its operands, followed through operands, gives its leading children to the list and leaves
+ * its last child — which may be a block again, and is then asked in turn.
+ *
+ * A loop over an explicit path, not recursion: an operand chain thousands deep ran out of the call
+ * stack (open-work 60, A1). And one walk: 🔧 after each lifted block it began again from the
+ * statement, so a call of 1,000 block operands, or an `array.new_fixed` of 4,000, took their square
+ * (the 4.3.0 review). Nothing before a lifted block can lift after it: what is evaluated before
+ * *that* is unchanged.
+ */
+function _lift(statement: Expression): Expression[] | undefined {
+  /** `now`: the operands that are other nodes by now. */
+  type Frame = {
+    e: Expression;
+    ops: Expression[];
+    i: number;
+    first: boolean;
+    now: Map<Expression, Expression> | undefined;
+  };
+  const heads: Expression[] = [];
+  const earlier = new Earlier();
   const path: Frame[] = [];
-  const enter = (x: Expression, atFirst: boolean): boolean => {
+  const enter = (x: Expression, first: boolean): boolean => {
     if (STRUCTURES.has(x.kind)) return false;
     let ops: Expression[];
     if (x.kind === ExpressionKind.If) ops = [x.condition];
@@ -302,50 +333,46 @@ function _liftFrom(
       const at = x.operands.findIndex((o) => hasSideEffects(deepEffects(o)));
       ops = at === -1 ? x.operands : x.operands.slice(0, at);
     } else ops = operandsInOrder(x);
-    path.push({ e: x, ops, i: 0, base: acc.length, first: atFirst });
+    path.push({ e: x, ops, i: 0, first, now: undefined });
     return true;
   };
-  enter(e, first);
+  if (!enter(statement, true)) return undefined;
+  let node = statement;
+  let lifted = false;
   while (path.length > 0) {
     const f = path[path.length - 1]!;
     if (f.i === f.ops.length) {
-      // Nothing lifted below this node: back in its parent, past this operand.
       path.pop();
-      acc.length = f.base;
+      const { e, now } = f;
+      node = now === undefined ? e : mapChildrenShallow(e, (c) => now.get(c) ?? c);
       const parent = path[path.length - 1];
-      if (parent !== undefined) acc.push(parent.ops[parent.i++]!);
+      if (parent === undefined) break;
+      earlier.add(node, !isPartlyEntered(node));
+      if (now !== undefined) (parent.now ??= new Map()).set(parent.ops[parent.i]!, node);
+      parent.i++;
       continue;
     }
-    const op = f.ops[f.i]!;
-    const atFirst = f.first && f.i === 0;
-    if (op.kind !== ExpressionKind.Block) {
-      if (!enter(op, atFirst)) {
-        acc.push(op);
-        f.i++;
-      }
-      continue;
+    const was = f.ops[f.i]!;
+    const first = f.first && f.i === 0;
+    let op = was;
+    while (op.kind === ExpressionKind.Block) {
+      const r = _block(op, earlier, first);
+      if (r === undefined) break;
+      pushAll(heads, r.head);
+      op = r.node;
+      lifted = true;
     }
-    const r = _block(op, acc, atFirst);
-    if (r === undefined) {
-      acc.push(op);
+    if (op !== was) (f.now ??= new Map()).set(was, op);
+    if (!enter(op, first)) {
+      earlier.add(op, false);
       f.i++;
-      continue;
     }
-    // Rebuild the path, innermost first, with the block replaced by its last child.
-    let node = r.node;
-    for (let k = path.length - 1; k >= 0; k--) {
-      const { e: x, ops, i } = path[k]!;
-      const was = ops[i]!;
-      const now = node;
-      node = mapChildrenShallow(x, (c) => (c === was ? now : c));
-    }
-    return { head: r.head, node };
   }
-  return undefined;
+  return lifted ? [...heads, node] : undefined;
 }
 
 /** A block at an operand: its leading children, and its last child for it. */
-function _block(block: Block, before: readonly Expression[], first: boolean): Lifted | undefined {
+function _block(block: Block, earlier: Earlier, first: boolean): Lifted | undefined {
   const children = block.children;
   if (children.length === 0 || blockParamsOf(block) !== undefined) return undefined;
   if (block.label !== '' && children.some((c) => branchTargets(c).has(block.label))) {
@@ -365,9 +392,9 @@ function _block(block: Block, before: readonly Expression[], first: boolean): Li
   if (!first) {
     // Past what is evaluated before it: one value, and leading children that push nothing.
     if (blockSlots.length !== 1 || !pushesNothing(head)) return undefined;
-    if (before.length > 0) {
-      const earlier = before.map(deepEffects).reduce((a, b) => mergeEffects(a, b));
-      if (head.some((c) => invalidates(earlier, deepEffects(c), _caught))) return undefined;
+    if (!earlier.empty && head.length > 0) {
+      const before = earlier.merged();
+      if (head.some((c) => invalidates(before, deepEffects(c), _caught))) return undefined;
     }
   }
   return { head, node: last };

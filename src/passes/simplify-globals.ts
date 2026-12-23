@@ -47,7 +47,7 @@ import { type Global, type RegionExpr, type Var, varIndex, varName } from '../ir
 import { ExternalKind } from '../core/binary.ts';
 import { structuralJson } from '../ir/structural-json.ts';
 import { freshCopy } from '../ir/unshare.ts';
-import { type Pass, type PassOptions, PassRunner, registerPass } from './pass.ts';
+import { optimizeFunctions, type Pass, type PassOptions, registerPass } from './pass.ts';
 
 /** What is known of one global, in the global index space (imports first). */
 interface GlobalInfo {
@@ -459,18 +459,29 @@ class SimplifyGlobals {
   private removeUnneededWrites(): boolean {
     let more = false;
     const remove = new Set<number>();
-    this.slots.forEach((s, i) => {
+    const consider = (i: number): void => {
       const info = this.infos[i]!;
       if (info.written === 0 || info.imported || info.exported) return;
       const onlyReadOnlyToWrite = info.read === info.readOnlyToWrite;
       if (info.read === 0 || !info.nonInitWritten || onlyReadOnlyToWrite) {
         remove.add(i);
-        s.global.mutable = false;
+        this.slots[i]!.global.mutable = false;
         info.written = 0;
         if (onlyReadOnlyToWrite) more = true;
       }
-    });
+    };
+    this.slots.forEach((_, i) => consider(i));
     if (remove.size === 0) return more;
+    // A read that only fed a removed write goes with it, so the global it read may be next. 🔧 That
+    // was left to the next round, the function passes between: a chain of 1,000 copies took 16 s
+    // (the 4.3.0 review).
+    const fedBy = this.readsFeedingWrites();
+    for (const i of remove) {
+      for (const read of fedBy.get(i) ?? []) {
+        this.infos[read]!.read--;
+        consider(read); // added to `remove`, it is reached by this same loop
+      }
+    }
     const changed = new Set<WasmFunction>();
     for (const fn of this.module.functions) {
       let removed = false;
@@ -485,6 +496,27 @@ class SimplifyGlobals {
     return more;
   }
 
+  /** Per global written with values that do nothing but compute: the globals those values read. */
+  private readsFeedingWrites(): Map<number, number[]> {
+    const fedBy = new Map<number, number[]>();
+    for (const fn of this.module.functions) {
+      walkExpression(fn.body, (e) => {
+        if (e.kind !== ExpressionKind.GlobalSet) return;
+        const effects = deepEffects(e.value);
+        if (effects.globalsRead.size === 0 || hasUnremovableSideEffects(effects)) return;
+        const written = this.index(e.var);
+        const reads = fedBy.get(written) ?? [];
+        fedBy.set(written, reads);
+        walkExpression(e.value, (x) => {
+          if (x.kind !== ExpressionKind.GlobalGet) return;
+          const read = this.index(x.var);
+          if (read >= 0) reads.push(read);
+        });
+      });
+    }
+    return fedBy;
+  }
+
   /** A read of a copy of an immutable global reads the original (upstream `preferEarlierImports`). */
   private preferEarlierImports(): void {
     const parentOf = new Map<number, number>();
@@ -493,7 +525,9 @@ class SimplifyGlobals {
       const get = only(s.global.init);
       if (get?.kind !== ExpressionKind.GlobalGet) return;
       const parent = this.index(get.var);
-      if (parent >= 0 && !this.slots[parent]!.global.mutable) parentOf.set(i, parent);
+      // An earlier one, as validation asks. 🔧 In an invalid module two could be each other's copy,
+      // and the search for the original never ended.
+      if (parent >= 0 && parent < i && !this.slots[parent]!.global.mutable) parentOf.set(i, parent);
     });
     if (parentOf.size === 0) return;
     for (const [child] of parentOf) {
@@ -633,20 +667,9 @@ class SimplifyGlobals {
     }
   }
 
-  /**
-   * The function passes on each changed function (the optimizing variant): run on a copy of the
-   * module whose other functions are clones, the changed functions' results kept.
-   */
+  /** The function passes on each changed function (the optimizing variant). */
   private reoptimize(changed: ReadonlySet<WasmFunction>): void {
-    if (!this.optimize || changed.size === 0) return;
-    const module = this.module;
-    const functions = module.functions.map((f) => changed.has(f) ? f : freshCopy(f));
-    const view: WasmModule = { ...module, functions };
-    const runner = new PassRunner(view, this.options);
-    runner.addDefaultFunctionOptimizationPasses().run();
-    module.functions.forEach((f, i) => {
-      if (changed.has(f)) Object.assign(f, functions[i]!);
-    });
+    if (this.optimize) optimizeFunctions(this.module, this.options, changed);
   }
 }
 

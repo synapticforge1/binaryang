@@ -18,7 +18,27 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **Fixed: the optimizer refused some flat code as nested too deep.** Two places in a function
   ending in the same few thousand statements before an `unreachable` or a `return` stopped
   `--code-folding` with "the module nests deeper than this tool can follow" (from about 4,000
-  statements at `-Oz` on Node, more on Bun), though nothing in it nests.
+  statements at `-Oz` on Node, more on Bun), though nothing in it nests. And 250 or more pairs of
+  paths with equal endings in one function stopped it with "the module nests deeper than 256
+  levels": it now folds as many as fit.
+- **Output change. `--code-folding` folds every place it can in a long function.** It stopped after
+  1,000 rounds of one place each. Nothing in the benchmark modules or the corpus changes.
+- **Fixed: work and memory that grew with the square of a function's or module's size** in
+  `--coalesce-locals` (many `catch`es in one function) and `--code-folding` (many equal endings),
+  and memory in `--simplify-locals` (`-O4` on 4,000 plain statements needed over 330 MB, now under
+  100). Output is unchanged.
+- **Fixed: `wasm-objdump -x` on malformed custom sections.** In a `linking`, `reloc`,
+  `target_features` or `name` section that makes no sense it stopped without a word; it now warns,
+  with the offset, as upstream does (the exit code stays 0). What it prints is bounded by the size
+  of the input: subsections that overlapped made 106 KB print 8.6 GB.
+- **Fixed: `wasm-opt -pii` / `--partial-inlining-ifs` without a number is an error.** It took the
+  next word in its place, a file name included, and went on.
+- **Fixed: `wasm-opt` took a name every JavaScript object has (`constructor`) for an option, a
+  feature or a pass**, and failed on it or ignored it. An input file may have such a name.
+- **Fixed: an index with a sign is refused in the text format** ("expected var (name or index)").
+  `br -1` was reported as an internal error, and `call +0` was read as `call 0`.
+- **Fixed: the interpreter refused a module built through the API with one node as several operands**
+  ("left an operand it was given unread") when the node was deep.
 
 - **Output change. Fixed: `-O2` and above, `-Os` and `-Oz` could break a function that leaves one of
   a multi-value call's results on the stack.** After `call $two` and one `local.set`, the call's
@@ -29,8 +49,8 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **Output change. Fixed: `--dae` (and `-O2` and above, `-Os` and `-Oz`) wrote an invalid module
   when one operand of a call gave two of its parameters**, such as a `block (result i32 i32)`, and
   a parameter was removed. Such a call's function keeps its parameters. Through 4.2.0.
-- **Output change. Fixed: every `-O` level (and `--simplify-locals`) could lose a write to a local
-  at the end of a legacy `try`'s body.** When a `catch` read that local, the write moved into the
+- **Output change. Fixed: `-O2` and above, `-Os`, `-Oz` and `--simplify-locals` could lose a write
+  to a local at the end of a legacy `try`'s body.** When a `catch` read that local, the write moved into the
   handler, so after a `try` in which nothing threw the local still held its old value.
   `try_table` was not affected. Through 4.2.0.
 - **Output change. Fixed: `--simplify-locals` moved a call that can throw past a write to a local

@@ -15,8 +15,10 @@
 - **Repo only:** the gate's browsers are Brave (for every Chromium), Firefox, Firefox ESR, WebKit (owner,
   2026-12-22): 421 modules each, 0 refusals. ESR runs without Playwright (`scripts/browsers/stock.ts`).
 - **Release review, optimizer (2026-12-22):** the 15 reviewed bugs and those `bun run random` found, fixed.
-  In 4.2.0 too: a write lost at a legacy `try`'s end (every level), leftover multi-value results (-O2
+  In 4.2.0 too: a write lost at a legacy `try`'s end (-O2 up), leftover multi-value results (-O2
   up), DAE's one operand for two parameters, `--simplify-locals` past a throw (CHANGELOG, four); rules: divergences.md § checklist.
+- **Hardening review (2026-12-23):** all its findings fixed: growth (hardening-growth.md), objdump, `-pii`,
+  signed indices (CHANGELOG, eight entries).
 - **Repo only:** `bun lint` replaces Biome (2026-12-22; bun-migration-tooling.md). With it, errors
   `host.ts`, `wabt-compat.ts` and the optimizer rethrow carry the first one as `cause` (CHANGELOG).
 - **Fixed, wrong output:** `passes/cfg.ts` gave a `br_on_*` no edge to its target, so -O2/-O3

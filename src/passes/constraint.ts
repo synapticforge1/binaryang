@@ -1284,6 +1284,10 @@ export function valueShape(value: Expression, ctx: ConstraintContext): ValueShap
  * Unreachable: no map. A local that proves nothing is absent. A constraint between two locals
  * (`x == y`) appears on BOTH, so a local's constraints are all in one place; `refs` notes, for
  * each local, the locals whose constraints name it, so a write to it can wipe them.
+ *
+ * Copies share the sets in `map`, so none is changed in place: a changed one is a new one. 🔧 Each
+ * block of a function had its own copy of every local's set: 2,000 locals over 2,000 blocks took
+ * 5 GB (the 4.3.0 review).
  */
 export class BasicBlockConstraintMap {
   /** Blocks begin unreachable. */
@@ -1291,11 +1295,18 @@ export class BasicBlockConstraintMap {
   map = new Map<number, AndedConstraintSet>();
   refs = new Map<number, Set<number>>();
 
-  /** A deep copy. */
+  /** How many entries the maps hold. */
+  get size(): number {
+    let size = this.map.size;
+    for (const s of this.refs.values()) size += s.size;
+    return size;
+  }
+
+  /** A copy, changed apart from this one. */
   clone(): BasicBlockConstraintMap {
     const m = new BasicBlockConstraintMap();
     m.unreachable = this.unreachable;
-    for (const [k, v] of this.map) m.map.set(k, v.clone());
+    m.map = new Map(this.map);
     for (const [k, v] of this.refs) m.refs.set(k, new Set(v));
     return m;
   }
@@ -1411,15 +1422,22 @@ export class BasicBlockConstraintMap {
     }
     let changed = false;
     const oldSize = this.map.size;
-    const next = new Map<number, AndedConstraintSet>();
-    for (const index of [...this.map.keys()].sort((a, b) => a - b)) {
+    for (const [index, mine] of this.map) {
       const theirs = other.map.get(index);
-      if (theirs === undefined) continue;
-      const mine = this.map.get(index)!;
-      if (mine.approximateOr(theirs)) changed = true;
-      if (!mine.provesNothing()) next.set(index, mine);
+      if (theirs === mine) continue;
+      if (theirs === undefined) {
+        this.map.delete(index);
+        continue;
+      }
+      const either = mine.clone();
+      if (!either.approximateOr(theirs)) continue;
+      changed = true;
+      if (either.provesNothing()) this.map.delete(index);
+      else {
+        this.map.set(index, either);
+        for (const c of either.items) this.noteRefs(index, c);
+      }
     }
-    this.map = next;
     if (this.map.size !== oldSize) changed = true;
     if (this.map.size === 0) this.refs.clear();
     return changed;
@@ -1481,12 +1499,9 @@ export class BasicBlockConstraintMap {
       const lit = this.map.get(actual.term)?.getLiteral();
       if (lit !== undefined) actual = cons(actual.op, lit);
     }
-    let set = this.map.get(index);
-    if (set === undefined) {
-      set = AndedConstraintSet.provesNothing();
-      this.map.set(index, set);
-    }
+    const set = this.get(index);
     set.approximateAnd(actual);
+    this.map.set(index, set);
     if (set.provesEverything()) {
       // A contradiction: this code is unreachable.
       this.unreachable = true;
@@ -1494,7 +1509,8 @@ export class BasicBlockConstraintMap {
       this.refs.clear();
       return;
     }
-    this.noteRefs(index, actual);
+    // Only of a constraint the set kept: past MAX_CONSTRAINTS it keeps none.
+    if (set.items.some((k) => k.term === actual.term)) this.noteRefs(index, actual);
     if (!flip && typeof actual.term === 'number') {
       this.approximateAndInternal(index, actual, true, isCopy);
       if (this.unreachable) return;
@@ -1523,10 +1539,12 @@ export class BasicBlockConstraintMap {
     if (refIndexes === undefined) return;
     this.refs.delete(index);
     for (const refIndex of [...refIndexes].sort((a, b) => a - b)) {
-      const set = this.map.get(refIndex);
-      if (set === undefined) continue;
+      const old = this.map.get(refIndex);
+      if (old === undefined || !old.items.some((k) => k.term === index)) continue;
+      const set = old.clone();
       set.items = set.items.filter((k) => k.term !== index);
       if (set.items.length === 0) this.map.delete(refIndex);
+      else this.map.set(refIndex, set);
     }
   }
 }

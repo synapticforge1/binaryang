@@ -134,8 +134,11 @@ export function buildCFG(body: Expression, bodyLabel?: string): CFG {
   return { entry, blocks: builder.blocks, loopTops: builder.loopTops, handlers: builder.handlers };
 }
 
-/** The most entries {@link handlerLocals}' live sets may hold together (CoalesceLocals' bound). */
-const HANDLER_MAX_LIVENESS_CELLS = 1 << 23;
+/**
+ * The most entries {@link handlerLocals}' live sets may hold together. Under CoalesceLocals' bound:
+ * SimplifyLocals asks again after each round, and past it only loses some sinking.
+ */
+const HANDLER_MAX_LIVENESS_CELLS = 1 << 21;
 
 /**
  * The locals a handler of the function may read, before it writes them, once a throw has reached it:
@@ -197,18 +200,32 @@ class _CFGBuilder {
    * their own try's scope POPPED, so a throw inside a catch transfers to the
    * ENCLOSING handler (matching wasm's rethrow semantics).
    */
-  private handlerStack: BasicBlock[][] = [];
+  private handlerStack: { entries: BasicBlock[]; dispatch: BasicBlock | undefined }[] = [];
 
   /** Link `current` to every active handler catch-entry (all enclosing scopes —
    *  a conservative over-approximation that never strips a live local: if the
-   *  innermost catch doesn't match the thrown tag, an outer one might). */
+   *  innermost catch doesn't match the thrown tag, an outer one might).
+   *
+   *  Through one empty block per scope, made at its first throw, which goes on to the scope's
+   *  entries and to the block of the scope around it. 🔧 Each throwing instruction was linked to
+   *  each entry itself: 4,000 calls under 4,000 catches took 16 million edges (the 4.3.0 review). */
   private linkToHandlers(): void {
     if (this.current === null) return;
-    for (const scope of this.handlerStack) {
-      for (const h of scope) {
-        this.link(this.current, h);
+    let from = this.current;
+    for (let i = this.handlerStack.length - 1; i >= 0; i--) {
+      const scope = this.handlerStack[i]!;
+      if (scope.entries.length === 0) continue;
+      if (scope.dispatch !== undefined) {
+        this.link(from, scope.dispatch);
+        return; // and from there outwards, linked when it was made
+      }
+      scope.dispatch = this.newBlock();
+      this.link(from, scope.dispatch);
+      for (const h of scope.entries) {
+        this.link(scope.dispatch, h);
         this.handlers.add(h);
       }
+      from = scope.dispatch;
     }
   }
 
@@ -501,7 +518,7 @@ class _CFGBuilder {
         // Same as try_table above: the try's own label targets its end.
         if (e.label) this.pushLabel(e.label, merge);
         this.current = bodyEntry;
-        this.handlerStack.push(catchEntries);
+        this.handlerStack.push({ entries: catchEntries, dispatch: undefined });
         this.visitChild(e.body);
         this.handlerStack.pop();
         this.link(this.current, merge);
@@ -564,7 +581,7 @@ class _CFGBuilder {
         // (see linkToHandlers). `try_table` did not — purely because its catches
         // are branch targets rather than inline handlers. The shape differs; the
         // liveness requirement does not.
-        this.handlerStack.push(targets);
+        this.handlerStack.push({ entries: targets, dispatch: undefined });
         this.visitChild(e.body);
         this.handlerStack.pop();
         if (e.label) this.popLabel();
@@ -867,7 +884,7 @@ class _CFGBuilder {
         // Same as try_table above: the try's own label targets its end.
         if (e.label) this.pushLabel(e.label, merge);
         this.current = bodyEntry;
-        this.handlerStack.push(catchEntries);
+        this.handlerStack.push({ entries: catchEntries, dispatch: undefined });
         yield e.body;
         this.handlerStack.pop();
         this.link(this.current, merge);
@@ -930,7 +947,7 @@ class _CFGBuilder {
         // (see linkToHandlers). `try_table` did not — purely because its catches
         // are branch targets rather than inline handlers. The shape differs; the
         // liveness requirement does not.
-        this.handlerStack.push(targets);
+        this.handlerStack.push({ entries: targets, dispatch: undefined });
         yield e.body;
         this.handlerStack.pop();
         if (e.label) this.popLabel();

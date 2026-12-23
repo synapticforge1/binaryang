@@ -30,8 +30,14 @@
  */
 
 import { isStackExhausted, NESTING_TOO_DEEP } from '../core/error.ts';
-import type { WasmModule } from '../ir/module.ts';
-import { dropWrittenTypeIndex, type Expression, ExpressionKind } from '../ir/expressions.ts';
+import type { WasmFunction, WasmModule } from '../ir/module.ts';
+import {
+  dropWrittenTypeIndex,
+  type Expression,
+  ExpressionKind,
+  makeRegion,
+} from '../ir/expressions.ts';
+import { None } from '../ir/types.ts';
 import { mapExpression, stripCodeMetadata } from '../ir/walk.ts';
 import {
   expressionShape,
@@ -43,9 +49,9 @@ import { unshareInPlace } from '../ir/unshare.ts';
 import { lowerBlockParams } from './lower-block-params.ts';
 import { spillStackValues } from './spill-stack-values.ts';
 import { handleNonDefaultableLocals } from './non-nullable-locals.ts';
-import { CUSTOM_SECTION_NAME_CODE_METADATA } from '../core/binary.ts';
+import { CUSTOM_SECTION_NAME_CODE_METADATA, ExternalKind } from '../core/binary.ts';
 import { FidelityTable } from '../ir/fidelity.ts';
-import { recGroups, requireIndex } from '../ir/ir.ts';
+import { makeModule, recGroups, requireIndex } from '../ir/ir.ts';
 import { pushAll } from '../core/arrays.ts';
 
 /**
@@ -264,6 +270,12 @@ export function createPass(name: string): Pass {
   return pass;
 }
 
+/**
+ * What a runner checks and unshares of a module {@link optimizeFunctions} made: its functions. The
+ * rest was checked by the runner whose pass asked, and no function pass changes it.
+ */
+const changedPart = new WeakMap<WasmModule, WasmModule>();
+
 /** Modules a {@link PassRunner} is running now: their passes were checked at the runner's entry. */
 const underRunner = new WeakSet<WasmModule>();
 
@@ -272,11 +284,11 @@ const underRunner = new WeakSet<WasmModule>();
  * dead-argument-elimination (`wasm-opt --dae`), `dae-optimizing` its optimizing form. Keys are
  * spelled as {@link resolvePassName} normalises: lower case, no `-` or `_`.
  */
-const PASS_ALIASES: Readonly<Record<string, string>> = {
-  dae: 'DeadArgumentElimination',
-  daeoptimizing: 'DeadArgumentEliminationOptimizing',
-  rse: 'RedundantSetElimination',
-};
+const PASS_ALIASES: ReadonlyMap<string, string> = new Map([
+  ['dae', 'DeadArgumentElimination'],
+  ['daeoptimizing', 'DeadArgumentEliminationOptimizing'],
+  ['rse', 'RedundantSetElimination'],
+]);
 
 /**
  * The registered name `name` stands for: itself, its kebab-case or other spelling
@@ -288,7 +300,7 @@ export function resolvePassName(name: string): string {
   if (registry.has(name)) return name;
   const norm = (n: string): string => n.toLowerCase().replace(/[-_]/g, '');
   const want = norm(name);
-  const alias = PASS_ALIASES[want];
+  const alias = PASS_ALIASES.get(want);
   if (alias !== undefined) return alias;
   for (const key of registry.keys()) if (norm(key) === want) return key;
   throw new Error(`Unknown pass: "${name}". Registered passes: ${listPasses().join(', ')}.`);
@@ -413,9 +425,10 @@ export class PassRunner {
     // each REUSED object gets one per use, in place (ir/unshare.ts): the passes rewrite what they
     // reach once per path, so a reused `local.get`, `Var` or `locals` list came out wrong
     // (security review round 3, class 1, eighth and ninth retests).
-    const shape = moduleShape(this._module);
+    const part = changedPart.get(this._module) ?? this._module;
+    const shape = moduleShape(part);
     if (shape.problem !== undefined) throw new NestingLimitError('optimizer', shape.problem);
-    unshareInPlace(this._module);
+    unshareInPlace(part);
     const reentrant = underRunner.has(this._module);
     underRunner.add(this._module);
     try {
@@ -473,7 +486,8 @@ export class PassRunner {
       // pass, and refused in its words — not left to the host's stack, which ended a run on V8
       // and not on Bun (C-H2). Depth, cycles and sharing only: the held data's walk (the
       // entry's) costs a full pass of its own.
-      const grown = expressionShape([this._module]).problem;
+      const part = changedPart.get(this._module) ?? this._module;
+      const grown = expressionShape([part]).problem;
       if (grown !== undefined) throw new NestingLimitError(`optimizer (after ${pass.name})`, grown);
     }
     this._queue.length = 0;
@@ -526,6 +540,38 @@ export class PassRunner {
   get queue(): readonly Pass[] {
     return this._queue;
   }
+}
+
+/**
+ * The function passes of `options`' levels on the functions in `changed` alone, after `first`
+ * (upstream's optimizing passes run a nested runner per changed function).
+ *
+ * The passes see the module with its other functions as imports: a call still finds its callee's
+ * signature, and nothing walks a body that did not change. 🔧 They saw copies of all of them, once
+ * per round of the pass asking: a chain of 1,000 functions took 35 s at -Oz (the 4.3.0 review).
+ */
+export function optimizeFunctions(
+  module: WasmModule,
+  options: PassOptions,
+  changed: ReadonlySet<WasmFunction>,
+  first: readonly string[] = [],
+): void {
+  if (changed.size === 0) return;
+  const others = module.functions.filter((f) => !changed.has(f)).map((f) => ({
+    kind: ExternalKind.Func as typeof ExternalKind.Func,
+    module: '',
+    field: '',
+    func: { ...f, body: makeRegion([], None) },
+  }));
+  const view: WasmModule = {
+    ...module,
+    imports: [...module.imports, ...others],
+    functions: module.functions.filter((f) => changed.has(f)),
+  };
+  changedPart.set(view, { ...makeModule(), functions: view.functions });
+  const runner = new PassRunner(view, options);
+  for (const name of first) runner.add(name);
+  runner.addDefaultFunctionOptimizationPasses().run();
 }
 
 // ---------------------------------------------------------------------------

@@ -524,16 +524,18 @@ export interface ParsedArgs {
  * The levels each `-O` flag sets, as upstream's (`optimization-options.h`, version 134): `-O` is
  * `-Os`. Every one but `-O0` also runs the default passes, at these levels, where it stands.
  */
-const O_FLAGS: Readonly<Record<string, readonly [0 | 1 | 2 | 3 | 4, 0 | 1 | 2]>> = {
-  '-O': [2, 1],
-  '-O0': [0, 0],
-  '-O1': [1, 0],
-  '-O2': [2, 0],
-  '-O3': [3, 0],
-  '-O4': [4, 0],
-  '-Os': [2, 1],
-  '-Oz': [2, 2],
-};
+const O_FLAGS: ReadonlyMap<string, readonly [0 | 1 | 2 | 3 | 4, 0 | 1 | 2]> = new Map(
+  Object.entries({
+    '-O': [2, 1],
+    '-O0': [0, 0],
+    '-O1': [1, 0],
+    '-O2': [2, 0],
+    '-O3': [3, 0],
+    '-O4': [4, 0],
+    '-Os': [2, 1],
+    '-Oz': [2, 2],
+  }),
+);
 
 /** One step of a run: a pass by name, or a level's default passes at that level. */
 type Step = { readonly pass: string } | {
@@ -558,7 +560,7 @@ function stepsOf(opts: WasmOptOptions): Step[] {
       steps.push({ pass: p });
       continue;
     }
-    const levels = O_FLAGS[p];
+    const levels = O_FLAGS.get(p);
     if (levels === undefined) throw new Error(`passes: "${p}" is neither a pass nor -O0 … -Oz`);
     if (p !== '-O0') steps.push({ optimizeLevel: levels[0], shrinkLevel: levels[1] });
   }
@@ -701,7 +703,7 @@ export function parseArgs(args: string[]): ParsedArgs {
     const flag = (): void => {
       if (inline !== undefined) throw new Error(`${a} takes no value (got "${inline}")`);
     };
-    const levels = O_FLAGS[a];
+    const levels = O_FLAGS.get(a);
     if (levels !== undefined) {
       flag();
       [optimizeLevel, shrinkLevel] = levels;
@@ -754,9 +756,11 @@ export function parseArgs(args: string[]): ParsedArgs {
       const [k, v] = passArg(value('KEY@VALUE'));
       passArgs[k] = v;
     } else if (a === '--partial-inlining-ifs' || a === '-pii') {
-      // A missing or negative count leaves partial inlining off, as before.
-      const n = Number.parseInt(inline ?? args[++i] ?? '', 10);
-      if (Number.isFinite(n) && n >= 0) result.options.partialInliningIfs = n;
+      // 🔧 Any next word was taken for the count, and one that was none ignored: `-pii -O3` ran at
+      // no level at all, and said nothing.
+      const v = value('a count of ifs');
+      if (!/^\d{1,9}$/.test(v)) throw new Error(`${a}: "${v}" is not a count of ifs`);
+      result.options.partialInliningIfs = Number(v);
     } else if (a === '--print-all-passes') {
       flag();
       result.printAllPasses = true;
@@ -779,7 +783,8 @@ export function parseArgs(args: string[]): ParsedArgs {
       const on = a.startsWith('--enable-');
       const name = a.slice(on ? 9 : 10);
       const ours = WABT_FEATURES.get(name);
-      const keys = BINARYEN_FEATURES[name] ?? (ours === undefined ? undefined : [ours]);
+      const theirs = Object.hasOwn(BINARYEN_FEATURES, name) ? BINARYEN_FEATURES[name] : undefined;
+      const keys = theirs ?? (ours === undefined ? undefined : [ours]);
       if (keys === undefined) throw new Error(`unknown feature flag ${a}`);
       disabled ??= new Set();
       for (const k of keys) on ? disabled.delete(k) : disabled.add(k);

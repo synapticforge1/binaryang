@@ -49,16 +49,18 @@ import { ValType } from '../core/types.ts';
 import { withEmptyRecGroups } from '../ir/fidelity.ts';
 import { readBinaryIr } from '../reader/binary-reader.ts';
 import { Result } from '../core/result.ts';
-import { printable } from '../core/printable.ts';
+import { printable as madePrintable } from '../core/printable.ts';
 import {
+  addWarning,
+  type ErrorList,
   formatErrors,
   hasErrors,
   isStackExhausted,
   makeErrorList,
   nestingTooDeep,
+  unknownLocation,
 } from '../core/error.ts';
 import { BinarySection, binarySectionName, ExternalKind } from '../core/binary.ts';
-import type { ErrorList } from '../core/error.ts';
 import type { Limits, Module, RegionExpr, SectionMeta, ValueType, Var } from '../ir/ir.ts';
 import { cliError, cliExit, cliProcess, cliRead } from '../host.ts';
 import { helpText, type ToolHelp, wantsHelp } from '../cli/help.ts';
@@ -82,7 +84,7 @@ export interface WasmObjdumpOptions {
 export interface WasmObjdumpResult {
   /** The rendered text dump. */
   text: string;
-  /** Accumulated decode errors. */
+  /** Accumulated decode errors, and warnings: a custom section that stops making sense is one. */
   errors: ErrorList;
   /** `Result.Ok` on success; `Result.Error` if the binary fails to decode. */
   result: Result;
@@ -120,9 +122,11 @@ function dump(binary: Uint8Array, opts: WasmObjdumpOptions): WasmObjdumpResult {
   const lines: string[] = [''];
   // The file name is the caller's (a CLI path): escaped here, as every module name below is
   // (review round 4, security). readBinaryIr gets it raw; formatError escapes it itself.
-  lines.push(`${printable(filename)}:\tfile format wasm 0x1`);
+  lines.push(`${madePrintable(filename)}:\tfile format wasm 0x1`);
   // Upstream's prepass prints the module's name, whatever was asked for.
+  nameBudget = 0; // it prints nothing
   const names = prepass(module, binary);
+  nameBudget = NAME_BUDGET + 8 * binary.length;
   if (names.module !== undefined) lines.push(`module name: <${printable(names.module)}>`);
   lines.push('');
 
@@ -160,7 +164,9 @@ function dump(binary: Uint8Array, opts: WasmObjdumpOptions): WasmObjdumpResult {
   if (showDetails) {
     lines.push('Section Details:');
     lines.push('');
-    appendDetails(lines, module, binary, names);
+    appendDetails(lines, module, binary, names, (offset, message) => {
+      addWarning(errors, { ...unknownLocation(filename), offset }, message);
+    });
   }
 
   return { text: lines.join('\n'), errors, result: Result.Ok };
@@ -191,7 +197,13 @@ function dump(binary: Uint8Array, opts: WasmObjdumpOptions): WasmObjdumpResult {
 // Measured 2026-11-30 against wabt 1.0.41: the 400 corpus modules identical, and 4,533 of the
 // 4,545 spec-testsuite modules both read — the other 12 are these.
 // Not printed yet: the `dylink.0` and code-metadata details (their ` - name:` line is).
-function appendDetails(lines: string[], m: Module, binary: Uint8Array, names: Names): void {
+function appendDetails(
+  lines: string[],
+  m: Module,
+  binary: Uint8Array,
+  names: Names,
+  warn: Warn,
+): void {
   const imported = (kind: ExternalKind) => countImports(m, kind);
   let dataOffset = 0n; // upstream's `data_offset_`: carried from segment to segment
   let elemOffset = 0n; // and `elem_offset_`
@@ -384,13 +396,15 @@ function appendDetails(lines: string[], m: Module, binary: Uint8Array, names: Na
         const custom = readCustom(binary, meta);
         lines.push(` - name: "${printable(custom?.name ?? '')}"`);
         if (custom?.name === 'name') {
-          nameSection(binary, custom.start, custom.end, undefined, lines);
+          nameSection(new Cur(binary, custom.start, custom.end, warn), undefined, lines);
         } else if (custom?.name === 'target_features') {
-          targetFeatures(binary, custom.start, custom.end, lines);
+          targetFeatures(new Cur(binary, custom.start, custom.end, warn), lines);
         } else if (custom?.name === LINKING_SECTION_NAME) {
-          linkingSection(new Cur(binary, custom.start, custom.end), m, names, undefined, lines);
+          const c = new Cur(binary, custom.start, custom.end, warn);
+          linkingSection(c, m, names, undefined, lines);
         } else if (custom?.name.startsWith(RELOC_SECTION_PREFIX)) {
-          relocSection(new Cur(binary, custom.start, custom.end), m, binary, meta, names, lines);
+          const c = new Cur(binary, custom.start, custom.end, warn);
+          relocSection(c, m, binary, meta, names, lines);
         }
         break;
       }
@@ -457,7 +471,9 @@ function prepass(m: Module, binary: Uint8Array): Names {
       }
     } else if (meta.section === BinarySection.Custom) {
       const custom = readCustom(binary, meta);
-      if (custom?.name === 'name') nameSection(binary, custom.start, custom.end, names, undefined);
+      if (custom?.name === 'name') {
+        nameSection(new Cur(binary, custom.start, custom.end), names, undefined);
+      }
       if (custom?.name === LINKING_SECTION_NAME) {
         linkingSection(new Cur(binary, custom.start, custom.end), m, names, names, undefined);
       }
@@ -466,35 +482,99 @@ function prepass(m: Module, binary: Uint8Array): Names {
   return names;
 }
 
-/** A bounded reader over a custom section's payload; reading past its end throws a RangeError. */
+/** Reports what is wrong with a custom section, and where. */
+type Warn = (offset: number, message: string) => void;
+
+/** What {@link Cur} throws at the first thing in a custom section that makes no sense. */
+class Malformed extends Error {
+  readonly offset: number;
+  constructor(offset: number, message: string) {
+    super(message);
+    this.offset = offset;
+  }
+}
+
+/**
+ * A bounded reader over a custom section's payload, or one subsection of it: whatever does not fit
+ * in it throws {@link Malformed}.
+ */
 class Cur {
   readonly bytes: Uint8Array;
   p: number;
   readonly end: number;
-  constructor(bytes: Uint8Array, p: number, end: number) {
+  private readonly warn: Warn | undefined;
+  constructor(bytes: Uint8Array, p: number, end: number, warn?: Warn) {
     this.bytes = bytes;
     this.p = p;
     this.end = end;
+    this.warn = warn;
   }
   get done(): boolean {
     return this.p >= this.end;
   }
-  u8(): number {
-    if (this.p >= this.end) throw new RangeError('truncated');
+  u8(what: string): number {
+    if (this.p >= this.end) throw new Malformed(this.p, `unable to read ${what}`);
     return this.bytes[this.p++]!;
   }
-  u32(): number {
-    if (this.p >= this.end) throw new RangeError('truncated');
-    const [v, n] = decodeU32Leb128(this.bytes, this.p);
-    this.p += n;
-    return v;
+  u32(what: string): number {
+    return this.leb(decodeU32Leb128, what);
   }
-  str(): string {
-    const len = this.u32();
-    if (this.p + len > this.end) throw new RangeError('truncated');
+  s32(what: string): number {
+    return this.leb(decodeS32Leb128, what);
+  }
+  private leb(decode: (bytes: Uint8Array, p: number) => [number, number], what: string): number {
+    let read: [number, number] | undefined;
+    try {
+      read = decode(this.bytes, this.p);
+    } catch (e) {
+      if (!(e instanceof RangeError)) throw e;
+    }
+    if (read === undefined || this.p + read[1] > this.end) {
+      throw new Malformed(this.p, `unable to read ${what}`);
+    }
+    this.p += read[1];
+    return read[0];
+  }
+  str(what: string): string {
+    const len = this.u32(`length of ${what}`);
+    if (len > this.end - this.p) throw new Malformed(this.p, `unable to read ${what}`);
     const s = NAME_DECODER.decode(this.bytes.subarray(this.p, this.p + len));
     this.p += len;
     return s;
+  }
+  /** How many `what` follow, each at least `size` bytes long. */
+  count(what: string, size: number): number {
+    const at = this.p;
+    const count = this.u32(`${what} count`);
+    const left = this.end - this.p;
+    if (count > left / size) {
+      throw new Malformed(at, `invalid ${what} count ${count}, only ${left} bytes left`);
+    }
+    return count;
+  }
+  /**
+   * The next subsection's own reader, this one moved past it. 🔧 A subsection was read to the end of
+   * the section, whatever length it gave: overlapping ones made 106 KB print 8.6 GB (the 4.3.0
+   * review).
+   */
+  subsection(): Cur {
+    const at = this.p;
+    const len = this.u32('sub-section size');
+    if (len > this.end - this.p) {
+      throw new Malformed(at, 'invalid sub-section size: extends past end');
+    }
+    const sub = new Cur(this.bytes, this.p, this.p + len, this.warn);
+    this.p += len;
+    return sub;
+  }
+  /** Runs `read`, which stops at the first thing malformed: said in the details, as upstream does. */
+  guard(read: () => void): void {
+    try {
+      read();
+    } catch (e) {
+      if (!(e instanceof Malformed)) throw e;
+      this.warn?.(e.offset, e.message);
+    }
   }
 }
 
@@ -502,10 +582,14 @@ class Cur {
 function sectionNameAt(m: Module, binary: Uint8Array, index: number): string {
   const meta = m.sectionMeta[index];
   if (meta === undefined) return '';
-  return meta.section === BinarySection.Custom
-    ? (readCustom(binary, meta)?.name ?? '')
-    : sectionTitle(meta.section);
+  if (meta.section !== BinarySection.Custom) return sectionTitle(meta.section);
+  let name = customNames.get(meta);
+  if (name === undefined) customNames.set(meta, name = readCustom(binary, meta)?.name ?? '');
+  return name;
 }
+
+/** The custom sections' names as {@link sectionNameAt} read them: many symbols may ask for one. */
+const customNames = new WeakMap<SectionMeta, string>();
 
 /** A section kind as upstream spells it (`GetSectionName`): capitalized, where ours is lower case. */
 function sectionTitle(s: BinarySection): string {
@@ -562,7 +646,7 @@ const SYMBOL_FLAG_WORDS: readonly [number, string][] = [
 /**
  * A `linking` section, in its subsections' order: as the prepass, the names its function,
  * global, tag and table symbols give (and every symbol's, for the relocations); as the details,
- * upstream's lines. A malformed section stops where it stops making sense.
+ * upstream's lines. A malformed section stops where it stops making sense, with a warning.
  */
 function linkingSection(
   c: Cur,
@@ -573,99 +657,96 @@ function linkingSection(
 ): void {
   const out = (s: string) => lines?.push(s);
   const n = (s: string | undefined) => s ?? '';
-  try {
-    c.u32(); // the version
-    while (!c.done) {
-      const id = c.u8();
-      const len = c.u32();
-      const end = c.p + len;
-      if (id === 8) {
-        const count = c.u32();
-        if (into) into.symbols = [];
-        out(`  - symbol table [count=${count}]`);
-        for (let i = 0; i < count; i++) {
-          const kind = c.u8();
-          const flags = c.u32();
-          const undef = (flags & 0x10) !== 0;
-          if (kind === 1) { // data
-            const name = c.str();
-            let where = '';
-            if (!undef) {
-              const segment = c.u32(), offset = c.u32(), size = c.u32();
-              where = (flags & 0x200) !== 0
-                ? ` address=${offset} size=${size}`
-                : ` segment=${segment} offset=${offset} size=${size}`;
-            }
-            if (into) into.symbols![i] = { space: 'data', index: 0, name };
-            out(`   - ${i}: D <${printable(name)}>${where}${symbolFlags(flags)}`);
-          } else if (kind === 3) { // section
-            const section = c.u32();
-            const name = sectionNameAt(m, c.bytes, section);
-            if (into) into.symbols![i] = { space: 'section', index: section, name };
-            out(`   - ${i}: S <${printable(name)}> section=${section}${symbolFlags(flags)}`);
-          } else {
-            const index = c.u32();
-            const name = !undef || (flags & 0x40) !== 0 ? c.str() : '';
-            const [letter, field, space] = kind === 0
-              ? ['F', 'func', 'func'] as const
-              : kind === 2
-              ? ['G', 'global', 'global'] as const
-              : kind === 4
-              ? ['E', 'tag', 'tag'] as const
-              : ['T', 'table', 'table'] as const;
-            if (into) {
-              into.symbols![i] = { space, index, name };
-              if (name !== '') into[space][index] = name;
-            }
-            const shown = name !== '' ? name : n(names[space][index]);
-            out(
-              `   - ${i}: ${letter} <${printable(shown)}> ${field}=${index}${symbolFlags(flags)}`,
-            );
+  c.guard(() => {
+    c.u32('version');
+    while (!c.done) linkingSubsection(c.u8('sub-section type'), c.subsection());
+  });
+
+  function linkingSubsection(id: number, c: Cur): void {
+    if (id === 8) {
+      const count = c.count('symbol', 3);
+      if (into) into.symbols = [];
+      out(`  - symbol table [count=${count}]`);
+      for (let i = 0; i < count; i++) {
+        const kind = c.u8('symbol type');
+        const flags = c.u32('symbol flags');
+        const undef = (flags & 0x10) !== 0;
+        if (kind === 1) { // data
+          const name = c.str('symbol name');
+          let where = '';
+          if (!undef) {
+            const segment = c.u32('symbol segment');
+            const offset = c.u32('symbol offset'), size = c.u32('symbol size');
+            where = (flags & 0x200) !== 0
+              ? ` address=${offset} size=${size}`
+              : ` segment=${segment} offset=${offset} size=${size}`;
           }
-        }
-      } else if (id === 5) {
-        const count = c.u32();
-        out(`  - segment info [count=${count}]`);
-        for (let i = 0; i < count; i++) {
-          const name = c.str(), align = c.u32();
-          let flags = c.u32();
-          let s = ` [`;
-          for (const [bit, word] of [[0x1, 'STRINGS'], [0x2, 'TLS'], [0x4, 'RETAIN']] as const) {
-            if ((flags & bit) !== 0) {
-              s += ` ${word}`;
-              flags &= ~bit;
-            }
+          if (into) into.symbols![i] = { space: 'data', index: 0, name };
+          out(`   - ${i}: D <${printable(name)}>${where}${symbolFlags(flags)}`);
+        } else if (kind === 3) { // section
+          const section = c.u32('symbol section');
+          const name = sectionNameAt(m, c.bytes, section);
+          if (into) into.symbols![i] = { space: 'section', index: section, name };
+          out(`   - ${i}: S <${printable(name)}> section=${section}${symbolFlags(flags)}`);
+        } else {
+          const index = c.u32('symbol index');
+          const name = !undef || (flags & 0x40) !== 0 ? c.str('symbol name') : '';
+          const [letter, field, space] = kind === 0
+            ? ['F', 'func', 'func'] as const
+            : kind === 2
+            ? ['G', 'global', 'global'] as const
+            : kind === 4
+            ? ['E', 'tag', 'tag'] as const
+            : ['T', 'table', 'table'] as const;
+          if (into) {
+            into.symbols![i] = { space, index, name };
+            if (name !== '') into[space][index] = name;
           }
-          if (flags !== 0) s += ` unknown_flags=0x${flags.toString(16)}`;
-          out(`   - ${i}: ${printable(name)} p2align=${align}${s} ]`);
-        }
-      } else if (id === 6) {
-        const count = c.u32();
-        out(`  - init functions [count=${count}]`);
-        for (let i = 0; i < count; i++) {
-          const priority = c.u32(), symbol = c.u32();
-          out(`   - ${symbol}: priority=${priority}${named(symbolName(names, symbol))}`);
-        }
-      } else if (id === 7) {
-        const count = c.u32();
-        out(`  - comdat groups [count=${count}]`);
-        for (let i = 0; i < count; i++) {
-          const name = c.str();
-          c.u32(); // flags
-          const entries = c.u32();
-          out(`   - ${printable(name)}: [count=${entries}]`);
-          for (let j = 0; j < entries; j++) {
-            const kind = c.u32(), index = c.u32();
-            if (kind === 0) out(`    - segment[${index}]${named(names.dataSeg[index])}`);
-            else if (kind === 1) out(`    - func[${index}]${named(names.func[index])}`);
-            else out('');
-          }
+          const known = name !== '' ? name : n(names[space][index]);
+          out(
+            `   - ${i}: ${letter} <${printable(known)}> ${field}=${index}${symbolFlags(flags)}`,
+          );
         }
       }
-      c.p = end;
+    } else if (id === 5) {
+      const count = c.count('segment info', 3);
+      out(`  - segment info [count=${count}]`);
+      for (let i = 0; i < count; i++) {
+        const name = c.str('segment name'), align = c.u32('segment alignment');
+        let flags = c.u32('segment flags');
+        let s = ` [`;
+        for (const [bit, word] of [[0x1, 'STRINGS'], [0x2, 'TLS'], [0x4, 'RETAIN']] as const) {
+          if ((flags & bit) !== 0) {
+            s += ` ${word}`;
+            flags &= ~bit;
+          }
+        }
+        if (flags !== 0) s += ` unknown_flags=0x${flags.toString(16)}`;
+        out(`   - ${i}: ${printable(name)} p2align=${align}${s} ]`);
+      }
+    } else if (id === 6) {
+      const count = c.count('init function', 2);
+      out(`  - init functions [count=${count}]`);
+      for (let i = 0; i < count; i++) {
+        const priority = c.u32('init priority'), symbol = c.u32('init symbol');
+        out(`   - ${symbol}: priority=${priority}${named(symbolName(names, symbol))}`);
+      }
+    } else if (id === 7) {
+      const count = c.count('comdat', 3);
+      out(`  - comdat groups [count=${count}]`);
+      for (let i = 0; i < count; i++) {
+        const name = c.str('comdat name');
+        c.u32('comdat flags');
+        const entries = c.count('comdat entry', 2);
+        out(`   - ${printable(name)}: [count=${entries}]`);
+        for (let j = 0; j < entries; j++) {
+          const kind = c.u32('comdat entry kind'), index = c.u32('comdat entry index');
+          if (kind === 0) out(`    - segment[${index}]${named(names.dataSeg[index])}`);
+          else if (kind === 1) out(`    - func[${index}]${named(names.func[index])}`);
+          else out('');
+        }
+      }
     }
-  } catch (e) {
-    if (!(e instanceof RangeError)) throw e;
   }
 }
 
@@ -680,9 +761,9 @@ function relocSection(
 ): void {
   // `%#08x`: `0x` and the digits, eight characters in all — and a bare zero, as C prints it.
   const hex = (v: number) => (v === 0 ? '00000000' : `0x${v.toString(16).padStart(6, '0')}`);
-  try {
-    const section = c.u32();
-    const count = c.u32();
+  c.guard(() => {
+    const section = c.u32('relocated section');
+    const count = c.count('relocation', 3);
     lines.push(
       `  - relocations for section: ${section} (${
         printable(sectionNameAt(m, binary, section))
@@ -691,14 +772,14 @@ function relocSection(
     // Upstream's `GetSectionStart` is keyed by section KIND: a relocated custom section's start is
     // the latest custom section's — this `reloc.*` one's own.
     const target = m.sectionMeta[section];
-    const start = target === undefined
-      ? 0
-      : target.section === BinarySection.Custom
-      ? self.offset
-      : target.offset;
+    if (target === undefined) {
+      throw new Malformed(c.p, `invalid relocation section index: ${section}`);
+    }
+    const start = target.section === BinarySection.Custom ? self.offset : target.offset;
     for (let i = 0; i < count; i++) {
-      const type = c.u8(), offset = c.u32(), index = c.u32();
-      const addend = relocHasAddend(type) ? decodeS32(c) : 0;
+      const type = c.u8('relocation type');
+      const offset = c.u32('relocation offset'), index = c.u32('relocation index');
+      const addend = relocHasAddend(type) ? c.s32('relocation addend') : 0;
       let s = `   - ${relocTypeName(type).padEnd(18)} offset=${hex(offset)}(file=${
         hex(start + offset)
       }) `;
@@ -708,17 +789,7 @@ function relocSection(
       if (addend !== 0) s += `${addend < 0 ? '-' : '+'}0x${Math.abs(addend).toString(16)}`;
       lines.push(s);
     }
-  } catch (e) {
-    if (!(e instanceof RangeError)) throw e;
-  }
-}
-
-/** A signed LEB128 from the cursor. */
-function decodeS32(c: Cur): number {
-  if (c.done) throw new RangeError('truncated');
-  const [v, n] = decodeS32Leb128(c.bytes, c.p);
-  c.p += n;
-  return v;
+  });
 }
 
 /** A custom section's name and where its payload lies, or undefined when it cannot be read. */
@@ -754,58 +825,43 @@ const NAME_SUBSECTIONS: Record<number, string> = {
 /**
  * Walks a `name` section as upstream's reader does: into `names` for the prepass, or as its
  * details into `lines`. Labels (3) and fields (10) are skipped, as upstream skips them; a local
- * with an empty name is not printed. A malformed section stops where it stops making sense.
+ * with an empty name is not printed. A malformed section stops where it stops making sense, with
+ * a warning.
  */
 function nameSection(
-  binary: Uint8Array,
-  start: number,
-  end: number,
+  section: Cur,
   names: Names | undefined,
   lines: string[] | undefined,
 ): void {
-  let p = start;
-  const u32 = (): number => {
-    if (p >= end) throw new RangeError('name section: truncated');
-    const [v, n] = decodeU32Leb128(binary, p);
-    p += n;
-    return v;
-  };
-  const str = (): string => {
-    const len = u32();
-    if (p + len > end) throw new RangeError('name section: truncated');
-    const s = NAME_DECODER.decode(binary.subarray(p, p + len));
-    p += len;
-    return s;
-  };
-  try {
-    while (p < end) {
-      const id = u32();
-      const size = u32();
-      const subEnd = p + size;
-      if (size > 0) {
+  section.guard(() => {
+    while (!section.done) {
+      const id = section.u32('sub-section type');
+      const c = section.subsection();
+      const str = () => c.str('name');
+      if (!c.done) {
         if (id === 0) {
           const name = str();
           if (names) names.module = name;
           lines?.push(` - module <${printable(name)}>`);
         } else if (id === 1) {
-          for (let n = u32(); n > 0; n--) {
-            const i = u32();
+          for (let n = c.count('name', 2); n > 0; n--) {
+            const i = c.u32('index');
             const name = str();
             if (names) names.func[i] = name;
             lines?.push(` - func[${i}] <${printable(name)}>`);
           }
         } else if (id === 2) {
-          for (let f = u32(); f > 0; f--) {
-            const fi = u32();
-            for (let n = u32(); n > 0; n--) {
-              const li = u32();
+          for (let f = c.count('function', 2); f > 0; f--) {
+            const fi = c.u32('index');
+            for (let n = c.count('local name', 2); n > 0; n--) {
+              const li = c.u32('index');
               const name = str();
               if (name !== '') lines?.push(` - func[${fi}] local[${li}] <${printable(name)}>`);
             }
           }
         } else if (NAME_SUBSECTIONS[id] !== undefined) {
-          for (let n = u32(); n > 0; n--) {
-            const i = u32();
+          for (let n = c.count('name', 2); n > 0; n--) {
+            const i = c.u32('index');
             const name = str();
             if (names) {
               if (id === 5) names.table[i] = name;
@@ -817,30 +873,18 @@ function nameSection(
           }
         }
       }
-      p = subEnd;
     }
-  } catch (e) {
-    if (!(e instanceof RangeError)) throw e;
-  }
+  });
 }
 
 /** A `target_features` section's entries: `  - [+] simd`, as upstream's `OnFeature`. */
-function targetFeatures(binary: Uint8Array, start: number, end: number, lines: string[]): void {
-  try {
-    let p = start;
-    const [count, n] = decodeU32Leb128(binary, p);
-    p += n;
-    for (let i = 0; i < count && p < end; i++) {
-      const prefix = String.fromCharCode(binary[p++]!);
-      const [len, k] = decodeU32Leb128(binary, p);
-      p += k;
-      if (p + len > end) return;
-      lines.push(`  - [${prefix}] ${printable(NAME_DECODER.decode(binary.subarray(p, p + len)))}`);
-      p += len;
+function targetFeatures(c: Cur, lines: string[]): void {
+  c.guard(() => {
+    for (let n = c.count('feature', 2); n > 0; n--) {
+      const prefix = String.fromCharCode(c.u8('feature prefix'));
+      lines.push(`  - [${printable(prefix)}] ${printable(c.str('feature name'))}`);
     }
-  } catch {
-    // A malformed section prints what it held up to there.
-  }
+  });
 }
 
 /** An offset expression's value, when it is ONE `i32.const` or `i64.const` (`InitExprToConstOffset`). */
@@ -1016,10 +1060,25 @@ function memoryDump(lines: string[], data: Uint8Array, offset: bigint, prefix: s
 }
 
 /**
- * ` <name>`, the name made printable: a module's names are any UTF-8, and an ESC, a line break or
+ * A name made printable, and cut once {@link nameBudget} is spent: a module's names are any UTF-8, and an ESC, a line break or
  * a bidi override printed raw acted on the terminal or forged a line (security review round 2,
  * 2026-11-13; `core/printable.ts`). A name without them prints as upstream's.
  */
+function printable(name: string): string {
+  if (name.length > SHORT_NAME && (nameBudget -= name.length) < 0) {
+    return `${madePrintable(name.slice(0, SHORT_NAME))}…`;
+  }
+  return madePrintable(name);
+}
+
+/** A name printed whole wherever it stands. */
+const SHORT_NAME = 64;
+/** How many characters of longer names a dump prints, beside eight for each byte of its input. */
+const NAME_BUDGET = 1 << 24;
+/** What is left of them in this dump: 🔧 one name of 1 MB, asked for by each symbol, made 10 GB. */
+let nameBudget = 0;
+
+/** ` <name>`, {@link printable}. */
 function named(name: string | undefined): string {
   return name === undefined || name === '' ? '' : ` <${printable(name)}>`;
 }

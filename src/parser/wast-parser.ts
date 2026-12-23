@@ -1449,7 +1449,7 @@ export class WastParser {
 
   private peekMatchVar(): boolean {
     const tt = this.peek();
-    return tt === TokenType.Var || tt === TokenType.Nat || tt === TokenType.Int;
+    return tt === TokenType.Var || tt === TokenType.Nat;
   }
 
   private peekIsInstr(): boolean {
@@ -1519,7 +1519,7 @@ export class WastParser {
       const tok = this.consume() as StringToken;
       return varName(this.varTokenText(tok));
     }
-    if (tt === TokenType.Nat || tt === TokenType.Int) {
+    if (tt === TokenType.Nat) {
       const tok = this.consume() as LiteralToken;
       const n = parseNatText(tok.literal.text);
       if (n === null) {
@@ -1528,6 +1528,8 @@ export class WastParser {
       }
       return varIndex(Number(n));
     }
+    // An index has no sign. 🔧 One was read: `br -1` looked for the label past the last, and the
+    // parser failed inside; `call +0` was taken.
     this.error(this.loc(), 'expected var (name or index)');
     return null;
   }

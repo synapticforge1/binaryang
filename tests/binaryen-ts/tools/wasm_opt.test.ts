@@ -42,7 +42,7 @@ import {
 import { None, ValType } from '../../../src/ir/types.ts';
 import { writeWasm } from '../../../src/ir/write-wasm.ts';
 import { readForPasses } from '../../../src/ir/prepare.ts';
-import { listPasses, PassRunner } from '../../../src/passes/index.ts';
+import { listPasses, PassRunner, resolvePassName } from '../../../src/passes/index.ts';
 import { parseArgs, wasmOpt } from '../../../src/tools/wasm-opt.ts';
 import { wat2wasm } from '../../../src/tools/wat2wasm.ts';
 import { varIndex } from '../../../src/ir/ir.ts';
@@ -354,13 +354,26 @@ test('parseArgs: --partial-inlining-ifs is NOT misread as a pass name', () => {
   assertEquals(parsed.options.passes, undefined);
 });
 
-test('parseArgs: --partial-inlining-ifs missing/invalid arg leaves option unset', () => {
-  // Trailing flag with no value → no crash, option not set.
-  const parsedTrailing = parseArgs(['in.wasm', '--partial-inlining-ifs']);
-  assertEquals(parsedTrailing.options.partialInliningIfs, undefined);
-  // Negative value rejected.
-  const parsedNeg = parseArgs(['--partial-inlining-ifs', '-1', 'in.wasm']);
-  assertEquals(parsedNeg.options.partialInliningIfs, undefined);
+test('parseArgs: --partial-inlining-ifs without a count of ifs is refused', () => {
+  // It was dropped in silence, and what stood in the count's place read as the next argument.
+  for (
+    const args of [
+      ['in.wasm', '--partial-inlining-ifs'],
+      ['--partial-inlining-ifs', '-1', 'in.wasm'],
+      ['-pii', 'in.wasm'],
+      ['-pii', '1e3', 'in.wasm'],
+    ]
+  ) {
+    assertThrows(() => parseArgs(args), Error, 'count of ifs');
+  }
+});
+
+test('parseArgs: a name every object has is no option, level or pass', () => {
+  for (const name of ['constructor', 'toString', '__proto__', 'hasOwnProperty']) {
+    assertThrows(() => resolvePassName(name), Error, 'Unknown pass');
+    assertThrows(() => parseArgs([`--enable-${name}`, 'in.wasm']), Error);
+    assertThrows(() => parseArgs([`-${name}`, 'in.wasm']), Error);
+  }
 });
 
 test('wasmOpt: -O2 with RemoveUnusedNames strips block names', async () => {

@@ -207,7 +207,13 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
   const setOrder = new Map<LocalSetExpr, number>();
   /** Each kept set's {@link OpenValue.outside}. */
   const outsideOf = new Map<LocalSetExpr, readonly LocalSetExpr[]>();
+  // Held only while something may ask again: for a set that waits, or was sunk into a value whose
+  // own effects are still to be worked out. 🔧 All of them were kept to the end of the function,
+  // each with every local of a value up to 256 levels deep: 50 KB a statement at -O4 (the release
+  // review of 4.3.0). One asked for after it went is worked out again, so letting go is never wrong.
   const effectsDone = new Map<LocalSetExpr, Effects>();
+  /** Whether each set's value may transfer control out of itself, the sets sunk into it included. */
+  const mayLeave = new Map<LocalSetExpr, boolean>();
   const effectsOf = (set: LocalSetExpr): Effects => {
     const known = effectsDone.get(set);
     if (known !== undefined) return known;
@@ -229,28 +235,18 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
       const effects = mergeEffects(deepEffects(s.value), shallowEffects(s));
       for (const d of deps) mergeEffects(effects, effectsDone.get(d)!);
       effectsDone.set(s, effects);
+      mayLeave.set(
+        s,
+        effects.branches && (deps.some((d) => mayLeave.get(d)!) || transfersControlFlow(s.value)),
+      );
+      // A set is read by the one value it was sunk into, and by the values around that one.
+      const around = open.filter((v) => v.start <= setOrder.get(s)!);
+      for (const d of deps) {
+        if (!around.some((v) => setOrder.get(d)! < v.start)) effectsDone.delete(d);
+      }
       work.pop();
     }
     return effectsDone.get(set)!;
-  };
-  /** Whether a set's value may transfer control out of itself, the sets sunk into it included. */
-  const leaveDone = new Map<LocalSetExpr, boolean>();
-  const mayLeave = (set: LocalSetExpr): boolean => {
-    if (!effectsOf(set).branches) return false;
-    const work: LocalSetExpr[] = [set];
-    while (work.length > 0) {
-      const s = work[work.length - 1]!;
-      const deps = outsideOf.get(s)!.filter((d) => effectsOf(d).branches);
-      const missing = deps.filter((d) => !leaveDone.has(d));
-      if (missing.length > 0) {
-        pushAll(work, missing);
-        continue;
-      }
-      work.pop();
-      if (leaveDone.has(s)) continue;
-      leaveDone.set(s, deps.some((d) => leaveDone.get(d)) || transfersControlFlow(s.value));
-    }
-    return leaveDone.get(set)!;
   };
   // The sets waiting, found by the local their value writes / reads: a node that only touches
   // locals (most of them) asks which waiting sets it conflicts with and goes to those, not
@@ -277,13 +273,14 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     const effects = s.effects = effectsOf(s.set);
     for (const x of effects.localsWritten) indexOf(writing, x).add(i);
     for (const x of effects.localsRead) indexOf(reading, x).add(i);
-    if (mayLeave(s.set)) leaving.add(i);
+    if (mayLeave.get(s.set)!) leaving.add(i);
     if (tryDepth > 0 && effects.calls) throwing.add(i);
   };
   const drop = (i: number) => {
     const s = sinkables.get(i);
     if (s === undefined) return;
     sinkables.delete(i);
+    if (!sunk.has(s.set)) effectsDone.delete(s.set);
     if (i === fresh) {
       fresh = undefined;
       return;
@@ -302,6 +299,7 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
   };
   const clear = () => {
     fresh = undefined;
+    for (const s of sinkables.values()) effectsDone.delete(s.set);
     sinkables.clear();
     writing.clear();
     reading.clear();
@@ -435,6 +433,8 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
         sunk.add(s.set);
         if (enclosing !== undefined && setOrder.get(s.set)! < enclosing.start) {
           enclosing.outside.push(s.set);
+        } else {
+          effectsDone.delete(s.set);
         }
         drop(i);
         // Nothing still waiting needs checking against the value landing here:
@@ -596,6 +596,8 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
         sunk.add(s.set);
         if (enclosing !== undefined && setOrder.get(s.set)! < enclosing.start) {
           enclosing.outside.push(s.set);
+        } else {
+          effectsDone.delete(s.set);
         }
         drop(i);
         // Nothing still waiting needs checking against the value landing here:
