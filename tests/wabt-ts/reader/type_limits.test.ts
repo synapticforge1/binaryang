@@ -74,6 +74,34 @@ describe('the size of one type', () => {
     const text = `(type $t (func (param ${i32s(1000)}))) ${'(func (type $t))'.repeat(many)}`;
     assertStringIncludes(textErrors(text), 'too many locals');
   });
+
+  it('results of functions, and parameters of tags, are held to the same number', () => {
+    const many = MAX_MATERIALIZED_LOCALS / 1000 + 20;
+    const functions = module(
+      section(1, vec([type(0, 1000)])),
+      section(3, vec(Array.from({ length: many }, () => [0]))),
+      section(10, vec(Array.from({ length: many }, () => func([0])))),
+    );
+    assertStringIncludes(verdict(functions), 'too many function results');
+    const tags = module(
+      section(1, vec([type(1000, 0)])),
+      section(13, vec(Array.from({ length: many }, () => [0, 0]))),
+    );
+    assertStringIncludes(verdict(tags), 'too many function results');
+    const some = `(type $r (func (result ${i32s(1000)}))) (type $p (func (param ${i32s(1000)})))`;
+    for (const user of ['(func (type $r) unreachable)', '(tag (type $p))']) {
+      const text = `${some} ${user.repeat(many)}`;
+      assertStringIncludes(textErrors(text), 'too many function results', user);
+      assertStringIncludes(textErrors(`${user.repeat(many)} ${some}`), 'too many function results');
+    }
+  });
+
+  it('text that would be written over the limits of a binary is refused', () => {
+    // 1,000 functions of 1,000 parameters fit; the locals another declares are too many for 7 KB.
+    const text = `(type $t (func (param ${i32s(1000)}))) ${'(func (type $t))'.repeat(1000)}
+      (func (local ${i32s(30_000)}))`;
+    assertStringIncludes(textErrors(text), 'too many locals');
+  });
 });
 
 describe('what the users of a type cost', () => {
@@ -90,6 +118,22 @@ describe('what the users of a type cost', () => {
       const back = wat2wasm(wasm2wat(bytes, { ...features, fold }).text, features);
       assertEquals(formatErrors(back.errors), '');
       assertEquals([...back.binary.slice(0, bytes.length)], [...bytes]);
+    }
+  });
+
+  it('time to read text grows with it, not with its square', () => {
+    const n = 40_000; // 7 to 20 s each before
+    const types = Array.from({ length: n }, (_, i) => `(type $t${i} (func))`).join('');
+    const cases: [string, string][] = [
+      ['functions beside imports', '(import "m" "f" (func))'.repeat(n) + '(func)'.repeat(n)],
+      ['functions of a named type', types + `(func (type $t${n - 1}))`.repeat(n)],
+      ['blocks of a named type', `${types}(func ${`(block (type $t${n - 1}))`.repeat(n)})`],
+    ];
+    for (const [what, fields] of cases) {
+      let found = '?';
+      const ms = cpuMs(() => found = textErrors(fields));
+      assertEquals(found, '', what);
+      assert(ms < 5000, `${what}: ${ms} ms`);
     }
   });
 

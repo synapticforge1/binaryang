@@ -28,7 +28,7 @@ Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
   --self-check); pending: four
 - 4.3.0: first review since 2026-12-22 (review-issues.md): basic and hardening done, every finding fixed (hardening-growth.md)
 - 2026-12-23: result fidelity in the gate (owner; `bun run fidelity`, testing.md); licensing, security, privacy done;
-  re-reviews of the fixes: 7, then 9 more, fixed (9ab67eafa, 2e0c0b206: 7,841 tests on V8 and Bun); round 4, of those two commits, RUNNING. Until a round finds
+  re-reviews of the fixes: 7, then 9 more, fixed (9ab67eafa, 2e0c0b206: 7,841 tests on V8 and Bun); round 4: 12, and 5 more by random programs, fixed; round 5 next. Until a round finds
   nothing: fix, checks, review again; then the gate on Windows and Linux, `review:record`. No letter to wasmtk: the owner tells them
 
 ## Next

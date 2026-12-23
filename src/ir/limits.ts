@@ -13,6 +13,9 @@
  * @license MIT
  */
 
+import { ExternalKind } from '../core/binary.ts';
+import type { Func, FuncSignature, Import, Tag } from './ir.ts';
+
 /** The parameters of one function type: wabt's `kMaxFunctionParams`, and the engines' limit. */
 export const MAX_FUNCTION_PARAMS = 1_000;
 
@@ -46,4 +49,51 @@ export const MAX_MATERIALIZED_LOCALS = 1_000_000;
  */
 export function maxModuleLocals(moduleBytes: number): number {
   return MAX_MATERIALIZED_LOCALS + moduleBytes;
+}
+
+/**
+ * What is wrong with `count` results of a module's functions and imports, and parameters of its tags,
+ * counted once per function and tag, or `undefined`: they have the locals' limit
+ * ({@link maxModuleLocals}), and for the same reason. Each function names its type in a byte, and
+ * the text and every copy hold the type's results again. 🔧 Not counted, 500 KB gave 405 MB of text,
+ * and the validator refused as "shared by reference" what the reader had read (the 4.3.0 review).
+ */
+export function moduleResultsProblem(count: number, moduleBytes: number): string | undefined {
+  const max = maxModuleLocals(moduleBytes);
+  return count <= max ? undefined : (
+    `too many function results: ${count} in the module so far (its tags' parameters counted) ` +
+    `exceeds the limit of ${max} for a module of its size`
+  );
+}
+
+/**
+ * What about `m`'s locals and signatures would make the `bytes` written of it a module this
+ * library's own reader refuses, or `undefined`: the reader's counts and its limits.
+ */
+export function writtenLocalsProblem(
+  m: { functions: readonly Func[]; imports: readonly Import[]; tags: readonly Tag[] },
+  bytes: number,
+): string | undefined {
+  let locals = 0;
+  let results = 0;
+  const signature = (sig: FuncSignature, slots: number) => {
+    locals += slots;
+    results += sig.results.length;
+  };
+  for (const imp of m.imports) {
+    if (imp.kind === ExternalKind.Func) signature(imp.func.sig, imp.func.sig.params.length);
+    else if (imp.kind === ExternalKind.Tag) results += imp.tag.sig.params.length;
+  }
+  for (const t of m.tags) results += t.sig.params.length;
+  for (const f of m.functions) {
+    const declared = f.locals.length - f.sig.params.length;
+    if (declared > MAX_MATERIALIZED_LOCALS) {
+      return `too many locals: ${declared} exceeds the limit of ${MAX_MATERIALIZED_LOCALS} in one function`;
+    }
+    signature(f.sig, f.locals.length);
+  }
+  const max = maxModuleLocals(bytes);
+  return locals > max
+    ? `too many locals: ${locals} in the module exceeds the limit of ${max} for one of ${bytes} bytes`
+    : moduleResultsProblem(results, bytes);
 }

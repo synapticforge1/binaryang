@@ -113,6 +113,7 @@ import { mapChildrenShallow, walkExpression } from '../ir/walk.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
 import { type BlockResult, BrOnOp, heapAbstract, type Var, varIndex, varName } from '../ir/ir.ts';
 import { runSteps, type Steps } from '../ir/deep.ts';
+import { cutDeadCode, holdsDeadCode } from './spill-stack-values.ts';
 import { pushAll } from '../core/arrays.ts';
 
 /** Whether any construct in `e` keeps block parameters. */
@@ -674,6 +675,9 @@ export function lowerBlockParams(module: WasmModule): number {
   const targets = module.functions.filter((f) => hasBlockParams(f.body));
   if (targets.length === 0) return 0;
   for (const f of targets) {
+    // First of all what never runs goes: the entry values of a block there are phantoms, and a local
+    // of a phantom's type is no local (🔧 "cannot encode value type: unreachable", the 4.3.0 review).
+    if (holdsDeadCode(f)) cutDeadCode(f);
     const lowering = new Lowering(f);
     f.body = led(f.body, [], lowering.lower(f.body.children));
   }

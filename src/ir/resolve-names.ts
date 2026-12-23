@@ -182,8 +182,9 @@ class ResolveContext {
         funcIdx++;
       }
     }
+    const importedFuncs = countImports(this.module, ExternalKind.Func);
     for (const [i, f] of this.module.functions.entries()) {
-      if (f.name) this.funcScope.bind(f.name, countImports(this.module, ExternalKind.Func) + i);
+      if (f.name) this.funcScope.bind(f.name, importedFuncs + i);
     }
 
     let globalIdx = 0;
@@ -193,8 +194,9 @@ class ResolveContext {
         globalIdx++;
       }
     }
+    const importedGlobals = countImports(this.module, ExternalKind.Global);
     for (const [i, g] of this.module.globals.entries()) {
-      if (g.name) this.globalScope.bind(g.name, countImports(this.module, ExternalKind.Global) + i);
+      if (g.name) this.globalScope.bind(g.name, importedGlobals + i);
     }
 
     let tableIdx = 0;
@@ -204,8 +206,9 @@ class ResolveContext {
         tableIdx++;
       }
     }
+    const importedTables = countImports(this.module, ExternalKind.Table);
     for (const [i, t] of this.module.tables.entries()) {
-      if (t.name) this.tableScope.bind(t.name, countImports(this.module, ExternalKind.Table) + i);
+      if (t.name) this.tableScope.bind(t.name, importedTables + i);
     }
 
     let memIdx = 0;
@@ -215,8 +218,9 @@ class ResolveContext {
         memIdx++;
       }
     }
+    const importedMemories = countImports(this.module, ExternalKind.Memory);
     for (const [i, m] of this.module.memories.entries()) {
-      if (m.name) this.memScope.bind(m.name, countImports(this.module, ExternalKind.Memory) + i);
+      if (m.name) this.memScope.bind(m.name, importedMemories + i);
     }
 
     let tagIdx = 0;
@@ -226,8 +230,9 @@ class ResolveContext {
         tagIdx++;
       }
     }
+    const importedTags = countImports(this.module, ExternalKind.Tag);
     for (const [i, t] of this.module.tags.entries()) {
-      if (t.name) this.tagScope.bind(t.name, countImports(this.module, ExternalKind.Tag) + i);
+      if (t.name) this.tagScope.bind(t.name, importedTags + i);
     }
 
     for (const [i, s] of this.module.elements.entries()) {

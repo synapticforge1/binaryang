@@ -188,7 +188,6 @@ import {
   type TypeToken,
 } from './token.ts';
 import { BrOnOp, locOf } from '../ir/ir.ts';
-import { countImports } from '../ir/ir.ts';
 import type { RelocMark } from '../ir/ir.ts';
 import { pushAll } from '../core/arrays.ts';
 import { commitPending, PlaceholderBudget } from '../ir/placeholders.ts';
@@ -198,6 +197,7 @@ import {
   MAX_FUNCTION_RESULTS,
   MAX_STRUCT_FIELDS,
   maxModuleLocals,
+  moduleResultsProblem,
 } from '../ir/limits.ts';
 
 // ---------------------------------------------------------------------------
@@ -1348,23 +1348,95 @@ export class WastParser {
     this.padding.take(n, () => {}) ? Array.from({ length: n }, () => operandPlaceholder(loc)) : [];
   /** The param slots made so far, every function's and import's: held to {@link maxModuleLocals}. */
   private paramSlots = 0;
-
-  /** The locals a function's params are; none, and an error, past the module's budget of them. */
-  private paramLocals(
-    params: readonly ValueType[],
-    names: Map<number, string> | undefined,
-    loc: Location,
-  ): { type: ValueType; name?: string }[] {
-    this.paramSlots += params.length;
-    const max = maxModuleLocals(this.tokens.length);
-    if (this.paramSlots <= max) return slotsOf(params, names);
-    this.error(
-      loc,
-      `too many locals: ${this.paramSlots} in the module so far exceeds the limit of ${max} ` +
-        'for a module of its size',
-    );
-    return [];
+  /** The function results and tag parameters used so far: {@link moduleResultsProblem}. */
+  private moduleResults = 0;
+  /**
+   * The size those two are held to: the text's length, which is never less than its binary's, so
+   * that what the binary reader takes is taken here. What is over the BINARY's own limit, the
+   * writer refuses ({@link writtenLocalsProblem}).
+   */
+  private get textSize(): number {
+    const last = this.tokens[this.tokens.length - 1];
+    return Math.max(this.tokens.length, last?.loc.offset ?? 0);
   }
+
+  /**
+   * Counts one more function's or import's params and results with the module's, before they are
+   * copied (a type of 1,000 is named in a few characters); false, and an error, past the limit.
+   */
+  private takeSignature(params: number, results: number, loc: Location): boolean {
+    this.paramSlots += params;
+    this.moduleResults += results;
+    const max = maxModuleLocals(this.textSize);
+    const problem = this.paramSlots > max
+      ? `too many locals: ${this.paramSlots} in the module so far exceeds the limit of ${max} ` +
+        'for a module of its size'
+      : moduleResultsProblem(this.moduleResults, this.textSize);
+    this.limit(loc, problem);
+    return problem === undefined;
+  }
+
+  /**
+   * Gives `func`, which names a type its text declares later, that type's signature: every type is
+   * known once the fields are read. Its param slots come first and move the declared locals, and
+   * the names bound to them, up. 🔧 It was done after the bodies were parsed, and the slots never
+   * made: `(func (type $t) (local $x i32) local.get $x)` before `$t` read the PARAMETER, and a
+   * `local.get 1` was refused (the 4.3.0 review; in 4.2.0 too).
+   */
+  private settleForwardType(module: Module, func: Func, scope?: Map<string, number>): void {
+    if (typeof func.typeUse !== 'object') return;
+    const entry = this.lookupFuncTypeEntry(module, func.typeUse);
+    if (entry === null) return; // names nothing, or no function type: reported later
+    if (!this.takeSignature(entry.params.length, entry.results.length, locOf(func))) return;
+    pushAll(func.sig.params, entry.params);
+    pushAll(func.sig.results, entry.results);
+    func.locals = [...slotsOf(entry.params, undefined), ...func.locals];
+    func.typeUse = 'resolved';
+    if (scope === undefined) return;
+    for (const [name, slot] of scope) scope.set(name, slot + entry.params.length);
+  }
+
+  /** {@link settleForwardType} for a tag: the params of the type it names, once that is known. */
+  private adoptTagType(module: Module, tag: Pick<Tag, 'typeVar' | 'sig'>, loc: Location): void {
+    if (tag.typeVar === undefined || tag.sig.params.length + tag.sig.results.length > 0) return;
+    const entry = this.lookupFuncTypeEntry(module, tag.typeVar);
+    if (entry === null) return;
+    if (!this.takeSignature(0, entry.params.length + entry.results.length, loc)) return;
+    pushAll(tag.sig.params, entry.params);
+    pushAll(tag.sig.results, entry.results);
+  }
+
+  /** How many of `module`'s imports are of `kind`, counted as they are added: only ever at the end. */
+  private importsOf(module: Module, kind: ExternalKind): number {
+    if (this.counted.module !== module) this.counted = { module, imports: 0, of: new Map() };
+    const c = this.counted;
+    for (; c.imports < module.imports.length; c.imports++) {
+      const k = module.imports[c.imports]!.kind;
+      c.of.set(k, (c.of.get(k) ?? 0) + 1);
+    }
+    return c.of.get(kind) ?? 0;
+  }
+  private counted: { module: Module | null; imports: number; of: Map<ExternalKind, number> } = {
+    module: null,
+    imports: 0,
+    of: new Map(),
+  };
+
+  /** The index of the first of `types` with `name`, or -1: a map, as types only join at the end. */
+  private typeNamed(types: readonly TypeEntry[], name: string): number {
+    if (this.named.types !== types) this.named = { types, seen: 0, at: new Map() };
+    const n = this.named;
+    for (; n.seen < types.length; n.seen++) {
+      const own = types[n.seen]!.name;
+      if (!n.at.has(own)) n.at.set(own, n.seen);
+    }
+    return n.at.get(name) ?? -1;
+  }
+  private named: { types: readonly TypeEntry[] | null; seen: number; at: Map<string, number> } = {
+    types: null,
+    seen: 0,
+    at: new Map(),
+  };
 
   /** Reports `problem`, if there is one. */
   private limit(loc: Location, problem: string | undefined): void {
@@ -1893,7 +1965,7 @@ export class WastParser {
   private declaredFieldCount(v: Var): number | undefined {
     const types = this.currentModule?.types;
     if (types === undefined) return undefined;
-    const entry = v.kind === 'index' ? types[v.value] : types.find((t) => t.name === v.name);
+    const entry = types[v.kind === 'index' ? v.value : this.typeNamed(types, v.name)];
     return entry?.kind === 'struct' ? entry.fields.length : undefined;
   }
 
@@ -1905,7 +1977,7 @@ export class WastParser {
   private declaredParamCount(v: Var): number | undefined {
     const types = this.currentModule?.types;
     if (types === undefined) return undefined;
-    const entry = v.kind === 'index' ? types[v.value] : types.find((t) => t.name === v.name);
+    const entry = types[v.kind === 'index' ? v.value : this.typeNamed(types, v.name)];
     return entry?.kind === 'func' ? entry.sig.params.length : undefined;
   }
 
@@ -2075,9 +2147,8 @@ export class WastParser {
    * `synthesizeTypes` reconciles later.
    */
   private lookupFuncTypeEntry(module: Module, v: Var): FuncSignature | null {
-    let entry;
-    if (v.kind === 'index') entry = module.types[v.value];
-    else entry = module.types.find((t) => t.name === v.name);
+    const { types } = module;
+    const entry = types[v.kind === 'index' ? v.value : this.typeNamed(types, v.name)];
     if (entry === undefined || entry.kind !== 'func') return null;
     return entry.sig;
   }
@@ -2103,6 +2174,9 @@ export class WastParser {
     typeVar: Var | null,
     sig: FuncSignature,
   ): TypeUse | null {
+    if (sig.params.length > 0 || sig.results.length > 0) {
+      this.takeSignature(sig.params.length, sig.results.length, this.loc());
+    }
     if (typeVar === null) return null;
     // A type-use WITH an inline signature still takes its INDEX from the
     // type-use; the inline part only RESTATES the signature, so it has to say
@@ -2116,6 +2190,9 @@ export class WastParser {
     }
     const entry = this.lookupFuncTypeEntry(module, typeVar);
     if (entry === null) return typeVar;
+    if (!this.takeSignature(entry.params.length, entry.results.length, this.loc())) {
+      return 'resolved';
+    }
     pushAll(sig.params, entry.params);
     pushAll(sig.results, entry.results);
     return 'resolved';
@@ -2696,6 +2773,12 @@ export class WastParser {
 
     const pending = this.pendingBodies;
     this.pendingBodies = savedPending;
+    for (const imp of module.imports) {
+      if (imp.kind === ExternalKind.Func) this.settleForwardType(module, imp.func);
+      else if (imp.kind === ExternalKind.Tag) this.adoptTagType(module, imp.tag, locOf(imp.tag));
+    }
+    for (const t of module.tags) this.adoptTagType(module, t, locOf(t));
+    for (const { func, scope } of pending) this.settleForwardType(module, func, scope);
     this.parsePendingBodies(pending, module);
     // Every body is parsed, so every implicit type is known: index them all, in
     // text order, after the explicit ones (W5).
@@ -3251,7 +3334,7 @@ export class WastParser {
         ...(typeUse !== null ? { typeUse } : {}),
         sig,
         nodeId: this.fid({ ...(typeUse !== null ? { typeUse } : {}), sig }),
-        locals: this.paramLocals(sig.params, localNames, loc),
+        locals: slotsOf(sig.params, localNames),
         body: region([], loc),
       };
       imp = {
@@ -3348,7 +3431,7 @@ export class WastParser {
     }
     this.drop();
     const name = this.parseBindVarOpt();
-    const funcIdx = countImports(module, ExternalKind.Func) + module.functions.length;
+    const funcIdx = this.importsOf(module, ExternalKind.Func) + module.functions.length;
 
     // Inline exports
     for (let at = this.loc(); this.matchLpar(TokenType.Export); at = this.loc()) {
@@ -3393,7 +3476,7 @@ export class WastParser {
         ...(typeUse !== null ? { typeUse } : {}),
         sig,
         nodeId: this.fid({ ...(typeUse !== null ? { typeUse } : {}), sig }),
-        locals: this.paramLocals(sig.params, localNames, loc),
+        locals: slotsOf(sig.params, localNames),
         body: region([], loc),
       };
       const imp: Import = {
@@ -3459,7 +3542,7 @@ export class WastParser {
         ...(typeUse !== null ? { typeUse } : {}),
         sig,
         nodeId: this.fid({ ...(typeUse !== null ? { typeUse } : {}), sig }),
-        locals: [...this.paramLocals(sig.params, localNames, loc), ...declared],
+        locals: [...slotsOf(sig.params, localNames), ...declared],
         // Empty until `parsePendingBodies` fills `body.children` in place: a
         // body is parsed once every function's arity is known (M6b).
         body: region([], loc),
@@ -3487,7 +3570,7 @@ export class WastParser {
     if (this.expect(TokenType.Lpar) !== Result.Ok) return Result.Error;
     if (this.expect(TokenType.Global) !== Result.Ok) return Result.Error;
     const name = this.parseBindVarOpt();
-    const globalIdx = countImports(module, ExternalKind.Global) + module.globals.length;
+    const globalIdx = this.importsOf(module, ExternalKind.Global) + module.globals.length;
 
     for (let at = this.loc(); this.matchLpar(TokenType.Export); at = this.loc()) {
       const expName = this.parseQuotedText() ?? '';
@@ -3528,7 +3611,7 @@ export class WastParser {
     if (this.expect(TokenType.Lpar) !== Result.Ok) return Result.Error;
     if (this.expect(TokenType.Memory) !== Result.Ok) return Result.Error;
     const name = this.parseBindVarOpt();
-    const memIdx = countImports(module, ExternalKind.Memory) + module.memories.length;
+    const memIdx = this.importsOf(module, ExternalKind.Memory) + module.memories.length;
 
     for (let at = this.loc(); this.matchLpar(TokenType.Export); at = this.loc()) {
       const expName = this.parseQuotedText() ?? '';
@@ -3618,7 +3701,7 @@ export class WastParser {
     if (this.expect(TokenType.Lpar) !== Result.Ok) return Result.Error;
     if (this.expect(TokenType.Table) !== Result.Ok) return Result.Error;
     const name = this.parseBindVarOpt();
-    const tableIdx = countImports(module, ExternalKind.Table) + module.tables.length;
+    const tableIdx = this.importsOf(module, ExternalKind.Table) + module.tables.length;
 
     for (let at = this.loc(); this.matchLpar(TokenType.Export); at = this.loc()) {
       const expName = this.parseQuotedText() ?? '';
@@ -3972,21 +4055,16 @@ export class WastParser {
    * A tag's type-use: `(type $t)?` then inline `(param …)*`, in a tag field and
    * in an import descriptor alike. A tag may name its signature instead of
    * spelling it: adopt the referenced type's, as a function's type-use does; a
-   * forward reference is left to synthesizeTypes. The var is KEPT (Q9) —
+   * forward reference, once every field is read. The var is KEPT (Q9) —
    * which of several identical types was named — for resolveNames to resolve
    * and synthesizeTypes to keep while its signature matches.
    */
   private parseTagTypeUse(module: Module): { typeVar?: Var; sig: FuncSignature } {
     const typeVar = this.parseTypeUseOpt();
     const { sig } = this.parseFuncSignature();
-    if (typeVar !== null && sig.params.length === 0 && sig.results.length === 0) {
-      const entry = this.lookupFuncTypeEntry(module, typeVar);
-      if (entry !== null) {
-        pushAll(sig.params, entry.params);
-        pushAll(sig.results, entry.results);
-      }
-    }
-    return typeVar !== null ? { typeVar, sig } : { sig };
+    if (typeVar === null) return { sig };
+    this.adoptTagType(module, { typeVar, sig }, this.loc());
+    return { typeVar, sig };
   }
 
   private parseTagModuleField(module: Module): Result {
@@ -3994,7 +4072,7 @@ export class WastParser {
     if (this.expect(TokenType.Lpar) !== Result.Ok) return Result.Error;
     if (this.expect(TokenType.Tag) !== Result.Ok) return Result.Error;
     const name = this.parseBindVarOpt();
-    const tagIdx = countImports(module, ExternalKind.Tag) + module.tags.length;
+    const tagIdx = this.importsOf(module, ExternalKind.Tag) + module.tags.length;
 
     for (let at = this.loc(); this.matchLpar(TokenType.Export); at = this.loc()) {
       const expName = this.parseQuotedText() ?? '';
@@ -6411,7 +6489,7 @@ export class WastParser {
       let typeIdx = -1;
       if (v !== null && v.kind === 'index') typeIdx = v.value;
       else if (v !== null && this.currentModule !== null) {
-        typeIdx = this.currentModule.types.findIndex((t) => t.name === v.name);
+        typeIdx = this.typeNamed(this.currentModule.types, v.name);
       }
       if (inline !== null && v !== null) {
         this.pendingTypeUses.push({ typeVar: v, sig: inline, loc: this.loc() });

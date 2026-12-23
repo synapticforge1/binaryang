@@ -46,6 +46,7 @@ import {
   MAX_MATERIALIZED_LOCALS,
   MAX_STRUCT_FIELDS,
   maxModuleLocals,
+  moduleResultsProblem,
 } from '../ir/limits.ts';
 export { MAX_MATERIALIZED_LOCALS, maxModuleLocals };
 import { applyNameSection, parseNameSection } from './name-section.ts';
@@ -668,6 +669,8 @@ export class BinaryReader {
   private pos = 0;
   /** The locals made so far, every function's and import's, params too: held to {@link maxModuleLocals}. */
   private moduleLocals = 0;
+  /** The function results and tag parameters used so far: {@link moduleResultsProblem}. */
+  private moduleResults = 0;
   /** The operand placeholders made so far, every function. */
   private placeholders: PlaceholderBudget | undefined;
   // Made when first asked for: an error in the constructor would pass the backstop by.
@@ -1190,7 +1193,16 @@ export class BinaryReader {
 
   /** The slots of a function's params: the first of its locals, counted with the module's. */
   private paramSlots(sig: FuncSignature): { type: ValueType }[] {
+    if (!this.takeSignature(sig.results.length)) return [];
     return this.takeLocals(sig.params.length) ? sig.params.map((type) => ({ type })) : [];
+  }
+
+  /** Whether `n` more function results or tag parameters may be used; an error when not. */
+  private takeSignature(n: number): boolean {
+    this.moduleResults += n;
+    const problem = moduleResultsProblem(this.moduleResults, this.data.length);
+    this.limit(problem);
+    return problem === undefined;
   }
 
   /** Whether `n` more locals may be made; an error when not. */
@@ -1314,6 +1326,7 @@ export class BinaryReader {
           if (!this.readTagAttribute()) break;
           const sigIdx = this.readU32Leb();
           const sig = getTypeSig(m, sigIdx);
+          if (!this.takeSignature(sig.params.length)) break;
           // Which type, not only its signature (Q9).
           const tag: Tag = { name: '', loc, typeVar: varIndex(sigIdx), sig };
           m.imports.push({ kind: ExternalKind.Tag, module: module_, field, tag });
@@ -1542,6 +1555,7 @@ export class BinaryReader {
       if (!this.readTagAttribute()) return;
       const sigIdx = this.readU32Leb();
       const sig = getTypeSig(m, sigIdx);
+      if (!this.takeSignature(sig.params.length)) return;
       m.tags.push({ name: '', loc, typeVar: varIndex(sigIdx), sig });
     }
   }
@@ -1910,8 +1924,10 @@ export class BinaryReader {
             delegate: varIndex(depth),
             loc: frame.loc,
           };
-          const rCount = blockResultCount(frame.blockType, m);
-          if (rCount > 0) parent.stack.push(tryExpr);
+          // 🔧 One stack entry whatever the result count: `i32.add` after a `try (result i32 i32)`
+          // took the value UNDER the `try` for its left operand, and -O2 computed with it.
+          const results = blockResultTypes(frame.blockType, m);
+          if (results.length > 0) pushValues(parent, tryExpr, results, frame.loc, this.missing);
           else pushStmt(parent.stack, parent.stmts, tryExpr);
           break;
         }

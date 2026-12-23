@@ -8,11 +8,12 @@
 // are named (passes/spill-stack-values.ts).
 
 import { describe, it } from 'node:test';
-import { assertEquals } from '@std/assert';
+import { assertEquals, assertThrows } from '@std/assert';
 
 import { behaviour, LEVELS, optimizeAs, PASSES } from '../../../scripts/random/compare.ts';
 import { PassRunner } from '../../../src/passes/index.ts';
-import { cutDeadCodeIn } from '../../../src/passes/spill-stack-values.ts';
+import { cutDeadCodeIn, MAX_BRANCH_VALUES } from '../../../src/passes/spill-stack-values.ts';
+import { NestingLimitError } from '../../../src/ir/nesting.ts';
 import { readForPasses } from '../../../src/ir/prepare.ts';
 import { writeWasm } from '../../../src/ir/write-wasm.ts';
 import { wat2wasm } from '../../../src/tools/wat2wasm.ts';
@@ -46,6 +47,32 @@ const PROGRAMS: Readonly<Record<string, string>> = {
     '(func $calls (param i32) (result i32 i32) (i32.const 0) (local.get 0)) (func $two (param i32 i32) (result i32) (i32.const 0)) (func (export "f") (result i32) (local i32) local.get 0 call $calls call $calls call $two i32.sub)',
   'Inlining: a call that takes one of two results':
     '(func $calls (param i32) (result i32 i32) (i32.const 0) (local.get 0)) (func $throws (param i32) (result i32) (i32.const 0)) (func $ok (param i32) (result i32) (i32.const 2)) (func (export "f") (param i32 i32) (result i32) (local i32 i32) i32.const 1 call $calls call $throws i32.const 4 i32.xor call $ok i32.const 4 i32.xor drop)',
+  'the binary reader: a `try … delegate` of two results gives both to what follows':
+    '(import "h" "print" (func $print (param i32))) (func (export "f") (param i32 i32) (result i32) i32.const 0 try (result i32 i32) i32.const 1 i32.const 1 delegate 0 i32.add call $print)',
+  'Vacuum: a dropped value over another one':
+    '(func (export "f") (param i32 i32) (result i32) local.get 0 block (result i32 i32) i32.const 1 i32.const 1 end i32.eqz drop drop drop i32.const 1)',
+  'the spill: what a `br_on_non_null` carries is not its own value':
+    '(global $any (mut anyref) (ref.null any)) (func (export "f") (param i32 i32) (result i32) block $c (result i32 i32 (ref any)) i32.const 3 i32.const 1 global.get $any br_on_non_null $c drop drop i32.const 4 i32.const 4 (ref.i31 (i32.const 1)) end drop drop)',
+  'the parameter lowering: an `if` with a parameter that never runs':
+    '(func (export "f") (param i32 i32) (result i32) unreachable if (param i32) (result i32) drop i32.const 1 else end)',
+  'Flatten: a block that ends in a tail call':
+    '(func $two (param i32 i32) (result i32) i32.const 6) (func $ok (result i32) (i32.const 2)) (func (export "f") (param i32 i32) (result i32) block (result i32 i32) return_call $ok i32.const 3 end call $two)',
+  'Precompute: a `select` whose unused operand leaves the used one':
+    '(func $pair (param i32 i32) (result i32 i32) local.get 1 local.get 0) (global $g (mut i32) (i32.const 0)) (func (export "f") (param i32 i32) (result i32) i32.const 1 i32.const 3 local.get 1 call $pair i32.const 2 select global.set $g)',
+  'Inlining: a call whose argument went with the block that left it':
+    '(func $two (param i32 i32) (result i32) i32.const 6) (func $ok (result i32) (i32.const 2)) (func (export "f") (param i32 i32) (result i32) block (result i32 i32) i32.const 1 i32.const 2 unreachable i32.const 1 end call $two)',
+  'Inlining: the same, the block one operand deeper':
+    '(global $fuel (mut i32) (i32.const 0)) (func $pair (param i32 i32) (result i32 i32) local.get 1 local.get 0) (func $eff (result i32) (i32.const 0)) (func (export "f") (param i32 i32) (result i32) (local i32 i32) (global.set $fuel (i32.const 0)) call $eff local.get 3 local.set 3 i32.const 4 loop $l0 (result i32 i32) global.get $fuel i32.const 1 i32.add global.set $fuel global.get $fuel i32.const 12 i32.lt_u br_if $l0 block $c2 (result i32 i32 anyref) local.get 1 unreachable i32.lt_u i32.const 1 (ref.i31 (i32.const 5)) br_on_cast $c2 anyref (ref i31) end ref.is_null call $pair drop end i32.sub select i32.const 2 i32.const 0 drop drop)',
+  'DeadArgumentElimination: a tail call with an argument kept for its effect':
+    '(type $bin (func (result i32))) (func $print) (elem func $two) (func $two (type $bin) (i32.const 0)) (func $eff (result i32) (i32.const 0)) (func $throws (param i32) (result i32) (i32.const 0)) (func (export "f") (result i32) (local i32) call $eff local.get 0 ref.func $two call_ref $bin call $print i32.const 1 block $c1 (result i32 anyref) call $eff return_call $throws i32.const 4 local.get 0 (ref.i31) br_on_cast_fail $c1 anyref (ref i31) drop ref.null any end unreachable block (result i32) block $c4 (result (ref any)) (ref.i31 (i32.const 5)) br_on_non_null $c4 (ref.i31 (i32.const 1)) end ref.is_null end ref.func $two return_call_ref $bin i32.const 1)',
+  'DeadArgumentElimination ends: an argument that can neither go nor move':
+    '(func $c (param i32 i32) (result i32) (local.get 1)) (func (export "f") (param i32 i32) (result i32) (call $c (i32.const 0) (ref.is_null (block $x (result (ref any)) (br_on_non_null $x (ref.null any)) (ref.i31 (i32.const 1))))))',
+  'RemoveUnusedBrs: a `br_table` whose index leaves a value under itself':
+    '(type $bin (func (param i32 i32) (result i32))) (func $print (param i32)) (global $g (mut i32) (i32.const 0)) (elem func $two) (tag $v (param i32)) (func $calls (param i32) (result i32 i32) (i32.const 0) (local.get 0)) (func $two (type $bin) (i32.const 0)) (func $eff (result i32) (i32.const 0)) (func (export "f") (param i32) (result i32) (local i32 i32) try $l0 (result i32) i32.const 1 catch $v br $l0 call $calls local.get 1 drop drop end i32.const 3 local.tee 2 block $l1 block $l2 i32.const 1 call $calls br_table $l1 $l2 ref.func $two call_ref $bin drop end end call $eff try (result i32) i32.const 1 catch $v local.get 2 local.set 2 call $print i32.const 1 catch_all i32.const 0 end global.set $g drop drop)',
+  'ConstraintAnalysis: an operand that leaves a value and never returns':
+    '(global $fuel (mut i32) (i32.const 0)) (global $any (mut anyref) (ref.i31 (i32.const 9))) (func $eff (result i32) (i32.const 0)) (func $traps (param i32) (result i32) (unreachable)) (func (export "f") (param i32 i32) (result i32) (local i32 i32) (global.set $fuel (i32.const 0)) local.get 2 i32.const 1 block $c1 (result i32 anyref) local.get 2 call $traps i32.const 4 i32.xor (global.get $any) br_on_cast_fail $c1 anyref (ref i31) i31.get_s drop ref.null any end ref.is_null i32.eqz loop $l2 (result i32) call $eff i32.const 0 local.tee 0 drop drop global.get $fuel i32.const 1 i32.add global.set $fuel global.get $fuel i32.const 12 i32.lt_u br_if $l2 i32.const 1 end select local.set 0 drop local.get 1 local.tee 2 i32.const 3 drop drop)',
+  'the spill: a computation on the stack, after an operand that no longer is':
+    '(global $fuel (mut i32) (i32.const 0)) (func $calls (param i32) (result i32 i32) (i32.const 0) (local.get 0)) (func $pair (param i32 i32) (result i32 i32) local.get 1 local.get 0) (func (export "f") (param i32 i32) (result i32) (local i32 i32) (global.set $fuel (i32.const 0)) local.get 2 loop $l0 (result i32) local.get 3 drop global.get $fuel i32.const 1 i32.add global.set $fuel global.get $fuel i32.const 12 i32.lt_u br_if $l0 i32.const 1 end try $l3 (param i32) (result i32 i32) i32.const 1 delegate 0 i32.xor call $pair call $calls drop loop $l4 (result i32 i32) global.get $fuel i32.const 1 i32.add global.set $fuel global.get $fuel i32.const 12 i32.lt_u br_if $l4 i32.const 1 i32.const 1 end i32.const 1 call $pair call $calls local.get 3 call $pair drop drop drop drop drop drop)',
 };
 const SEQUENCES = [
   'Inlining,Flatten',
@@ -73,6 +100,27 @@ describe('stack code does after every pass what it did before', () => {
       }
     });
   }
+});
+
+describe('the values a branch carries', () => {
+  // `br_if`s to a block of 1,000 results, whose values stand on the stack: two bytes ask for 1,000.
+  const branches = (n: number) => {
+    const type = `(type $r (func (result ${'i32 '.repeat(1000)})))`;
+    const { binary } = wat2wasm(`(module ${type} (func (export "f") (param i32 i32) (result i32)
+      block $l (type $r) ${'i32.const 0 '.repeat(999)} i32.const 7
+      ${'local.get 0 br_if $l '.repeat(n)} end ${'drop '.repeat(999)}))`);
+    return binary;
+  };
+  it('are named past 100,000 of them', () => {
+    const binary = branches(110);
+    for (const mode of ['O1', 'RemoveUnusedBrs']) {
+      assertEquals(behaviour(optimizeAs(binary, mode)), behaviour(binary), mode);
+    }
+  });
+  it('are refused past the limit, not left out', () => {
+    const over = branches(MAX_BRANCH_VALUES / 1000 + 10);
+    assertThrows(() => optimizeAs(over, 'Vacuum'), NestingLimitError, 'branches carry more than');
+  });
 });
 
 describe('dead code a pass makes is cut before the next round', () => {

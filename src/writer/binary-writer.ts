@@ -161,6 +161,7 @@ import { ExprVisitor } from '../ir/expr-visitor.ts';
 import type { ExprVisitorDelegate } from '../ir/expr-visitor.ts';
 import { blockTypeOf, BrOnOp, localNameEntries } from '../ir/ir.ts';
 import { isFuncIdxElemSegment } from '../ir/elem-form.ts';
+import { writtenLocalsProblem } from '../ir/limits.ts';
 import { isRealName } from '../ir/made-up-names.ts';
 import { encodeTextForm, hasWrittenForms, TEXT_FORM_SECTION } from '../ir/text-form.ts';
 import { stackOmissions, unneededBlocks } from '../passes/stack-ir.ts';
@@ -2375,14 +2376,18 @@ export interface WriteBinaryOptions {
 
 /**
  * Encode a {@link Module} IR as a wasm binary. Returns the bytes; the
- * encoder doesn't accumulate errors (any IR shape it can't encode throws).
+ * encoder doesn't accumulate errors (any IR shape it can't encode throws). It throws, too, on more
+ * locals than `readBinaryIr` takes back.
  */
 export function writeBinaryIr(m: Module, opts: WriteBinaryOptions = {}): Uint8Array {
-  return new BinaryWriter(
+  const bytes = new BinaryWriter(
     m,
     opts.writeDebugNames ?? true,
     opts.writeTextForm ?? true,
     opts.stackIR ?? false,
     opts.stackBlocks ?? false,
   ).write();
+  const problem = writtenLocalsProblem(m, bytes.length);
+  if (problem !== undefined) throw new Error(`binary writer: ${problem}`);
+  return bytes;
 }

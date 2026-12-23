@@ -104,8 +104,15 @@ import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { mapExpression, mapWithSequences, visitChildren, walkExpression } from '../ir/walk.ts';
 import { isTransfer, operandsInOrder } from '../ir/phantoms.ts';
 import { varIndex } from '../ir/ir.ts';
-import { PlaceholderBudget } from '../ir/placeholders.ts';
+import { NestingLimitError } from '../ir/nesting.ts';
 import { pushAll } from '../core/arrays.ts';
+
+/**
+ * The values left on the stack that the branches of one module may carry and still be optimized:
+ * each is a node every pass then walks, and a `br_if` of 1,000 asks for them in two bytes. 🔧 Past
+ * 100,000 the branches were left as they stood, and the module came out invalid (the 4.3.0 review).
+ */
+export const MAX_BRANCH_VALUES = 250_000;
 
 /** Every sequence of instructions in `e`'s subtree, each with its own stack. */
 function regionsIn(e: Expression): { children: readonly Expression[] }[] {
@@ -223,9 +230,9 @@ export function spillStackValues(module: WasmModule): number {
     return 0;
   }
   const changed = new Set<WasmFunction>();
-  const budget = new PlaceholderBudget(0);
+  const named = { values: 0 };
   for (const f of module.functions) {
-    if (nameBranchValues(f, budget)) changed.add(f);
+    if (nameBranchValues(f, named)) changed.add(f);
     if (!holdsDeadCode(f)) continue;
     cutDeadCode(f);
     changed.add(f);
@@ -254,9 +261,11 @@ export function spillStackValues(module: WasmModule): number {
  * Gives each `br`, `br_if` and `br_table` of `f` a `pop` for every value it carries that an earlier
  * statement left; whether there was one. The reader leaves those out, and no pass could tell such a
  * branch from one that carries nothing: RemoveUnusedBrs took a `br_if` of an `i32` for one, and its
- * block came out without its result (random programs, 2026-12-23). Past `budget`, left as they are.
+ * block came out without its result (random programs, 2026-12-23).
+ *
+ * @throws {NestingLimitError} past {@link MAX_BRANCH_VALUES} in the module, counted in `named`.
  */
-function nameBranchValues(f: WasmFunction, budget: PlaceholderBudget): boolean {
+function nameBranchValues(f: WasmFunction, named: { values: number }): boolean {
   const carried = new Map<string, readonly ValueType[] | undefined>();
   const branches = new Set<BreakExpr | SwitchExpr>();
   const label = (name: string | null | undefined, types: readonly ValueType[]) => {
@@ -277,7 +286,15 @@ function nameBranchValues(f: WasmFunction, budget: PlaceholderBudget): boolean {
     const to = b.kind === ExpressionKind.Break ? b.target : b.defaultTarget;
     const types = to.kind === 'name' ? carried.get(to.name) ?? [] : [];
     const n = types.length - b.values.length;
-    if (n <= 0 || !budget.take(n, () => {})) continue;
+    if (n <= 0) continue;
+    named.values += n;
+    if (named.values > MAX_BRANCH_VALUES) {
+      throw new NestingLimitError(
+        'optimizer',
+        `the module's branches carry more than ${MAX_BRANCH_VALUES} values that earlier ` +
+          'instructions left on the stack, the most this optimizer names',
+      );
+    }
     (b as { values: Expression[] }).values = [...types.slice(0, n).map(makePop), ...b.values];
     any = true;
   }
@@ -285,7 +302,7 @@ function nameBranchValues(f: WasmFunction, budget: PlaceholderBudget): boolean {
 }
 
 /** Whether a list goes on past a transfer in `f`, or a transfer is an operand. */
-function holdsDeadCode(f: WasmFunction): boolean {
+export function holdsDeadCode(f: WasmFunction): boolean {
   let found = false;
   walkExpression(f.body, (e) => {
     if (found) return;
@@ -294,6 +311,22 @@ function holdsDeadCode(f: WasmFunction): boolean {
       : operandsInOrder(e).some(isTransfer);
   });
   return found;
+}
+
+/**
+ * {@link cutDeadCode} in each function of `module` that holds some and a `pop`: the `pop` may be a
+ * phantom, since a pass cut the instruction that left its value. `(call $two (pop) (block (result i32
+ * i32) … (unreachable)))`, its block made the bare `unreachable`, was inlined with the `pop` as code
+ * that runs (the 4.3.0 review). Asked after every pass.
+ */
+export function cutPhantoms(module: WasmModule): void {
+  for (const f of module.functions) {
+    let holdsPop = false;
+    walkExpression(f.body, (e) => {
+      if (e.kind === ExpressionKind.Pop) holdsPop = true;
+    });
+    if (holdsPop && holdsDeadCode(f)) cutDeadCode(f);
+  }
 }
 
 /** {@link cutDeadCode} in each function of `module` that holds some; whether one did. */
@@ -313,7 +346,7 @@ export function cutDeadCodeIn(module: WasmModule): boolean {
  * typed `unreachable`, blocks were given types the code around them did not fit. Each was mended
  * where it showed, until the 4.3.0 review found five more at once.
  */
-function cutDeadCode(f: WasmFunction): void {
+export function cutDeadCode(f: WasmFunction): void {
   (f as { body: RegionExpr }).body = mapWithSequences(f.body as RegionExpr, (n) => {
     if (isTransfer(n)) return { sequence: [n] }; // in a list, itself; else its consumer goes
     if (n.kind !== ExpressionKind.Region && n.kind !== ExpressionKind.Block) return n;
@@ -358,12 +391,17 @@ function rewriteRegion(
     popsAt.push(pops);
     brOnAt.push(brOn);
   });
+  /** The last child up to each that holds a `br_on_*`, or -1. */
+  const lastBrOn: number[] = [];
+  brOnAt.forEach((has, j) => lastBrOn.push(has ? j : lastBrOn[j - 1] ?? -1));
   /** A `br_on` runs after producer `i` and no later than consumer `j`: it reads `i`'s value. */
-  const underBrOn = (i: number, j: number): boolean => brOnAt.slice(i + 1, j + 1).includes(true);
+  const underBrOn = (i: number, j: number): boolean => lastBrOn[j]! > i;
 
   const replacement = new Map<Expression, Expression>();
   const spilled = new Map<number, number>(); // producer index -> local slot
   const nested = new Set<number>(); // producer indices moved into their consumer
+  /** The children, with what was moved into them, that keep a `pop`: they take from the stack. */
+  const taking = new Set<number>();
   for (const j of children.keys()) {
     const pops = popsAt[j]!;
     /**
@@ -375,6 +413,9 @@ function rewriteRegion(
       const from = sources.get(pop);
       if (from === undefined) return false;
       if (from === 'entry') return true;
+      // What a `br_on` leaves are the values it carries, not a value of its own: moved into its
+      // consumer, it ran where they were gone (the 4.3.0 review).
+      if (from.kind === ExpressionKind.BrOn) return true;
       const s = statementOf.get(from);
       if (s === undefined || s >= j) return false; // a sibling operand: produced in place
       // A value an earlier statement left: a tuple's, a nested producer's
@@ -391,6 +432,7 @@ function rewriteRegion(
     // i32 for its f64. So once any pop stays, every pop before it stays too
     // (found by E4: upstream's `wasm-ctor-eval` output, -Oz, V8 refused it).
     const lastStay = pops.reduce((last, pop, k) => (stays(pop) ? k : last), -1);
+    if (lastStay >= 0) taking.add(j);
     for (const [k, pop] of pops.entries()) {
       const from = sources.get(pop);
       if (from === undefined) {
@@ -405,7 +447,13 @@ function rewriteRegion(
       if (i === undefined || i >= j) continue; // a sibling operand, not a statement
       if (producedCount(from) !== 1) continue; // a tuple: no one node to spill
       if (underBrOn(i, j)) continue; // a `br_on` carries it too: it must stay on the stack
-      if (i === j - 1 && !nested.has(i) && !spilled.has(i)) {
+      // 🔧 Not one that takes from the stack itself, after an operand that no longer does: that
+      // one's `local.get` would stand on what it takes. `(call $pair (pop) (i32.xor (pop) (pop)))`
+      // on a `try` of two results gave the first's value to the `xor` (random programs, the 4.3.0
+      // review; in 4.2.0 too).
+      const covered = taking.has(i) && k - 1 > lastStay;
+      if (i === j - 1 && !covered && !nested.has(i) && !spilled.has(i)) {
+        if (taking.has(i)) taking.add(j);
         nested.add(i);
         replacement.set(pop, from);
         continue;

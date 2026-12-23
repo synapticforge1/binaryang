@@ -43,6 +43,23 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   stack machine writes: code after a `return`, a branch or a tail call, a `br_if` whose value an
   earlier statement left, a call that takes one of the two results of another. In 4.2.0 too, which
   also refused some valid code after a `return_call` ("select consumes 3 value(s)").
+- **Output change. Fixed: every `-O` level could write a module that computes a wrong value, or an
+  invalid one, for code that leaves values on the stack.** A computation that took both its operands
+  from the stack, as the second argument of a call, took the first argument's value too. After a
+  legacy `try … delegate` of two results, one of them was lost. A `br_on_null` or its like whose
+  carried values a later instruction used gave an invalid module, and an `if` with a parameter after
+  an `unreachable` ended in an error ("cannot encode value type: unreachable"). Through 4.2.0.
+- **Fixed: in text, a function that names its type before the type is defined, and does not repeat
+  its parameters, gave its locals the parameters' indices.** `(func (type $t) (local $y i32) …)`
+  before `(type $t (func (param i32)))` read `$y` as the parameter: a valid module that did
+  something else. Through 4.2.0.
+- **The results of a module's functions, and the parameters of its tags, have the limit its locals
+  have** (README, "Limits on untrusted input"): 500 KB of functions of one type gave 405 MB of text.
+  `wat2wasm` refuses text whose binary would be over the locals' limit; it wrote a file this library
+  then refused to read. The optimizer refuses a module whose branches carry more than 250,000 values
+  that earlier instructions left on the stack.
+- **Text with many imports, or many uses of named types, is read in time that grows with its size**,
+  not with its square: 80,000 imports and functions took 26 s, now 2.5 s.
 - **A function type may have 1,000 parameters and 1,000 results, a struct 10,000 fields**, as in the
   engines; more is refused, in text and binary. Parameters now count toward the locals a module may
   have. An 11 KB module of functions with 5,000 parameters each took 923 MB to read, and one of

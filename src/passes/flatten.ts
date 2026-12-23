@@ -93,6 +93,7 @@ import { None, Unreachable, type ValType } from '../ir/types.ts';
 import type { ValueType } from '../ir/gc-types.ts';
 import { mapChildrenShallow, walkExpression } from '../ir/walk.ts';
 import { runSteps, type Steps } from '../ir/deep.ts';
+import { isTransfer } from '../ir/phantoms.ts';
 import { freshCopy } from '../ir/unshare.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { requireName, type Var, varIndex } from '../ir/ir.ts';
@@ -349,7 +350,8 @@ function* flattenExpr(e: Expression, ctx: Ctx): Steps<Flat> {
   let i = 0;
   const rebuilt = mapChildrenShallow(e, () => flat.values[i++]!);
 
-  if (rebuilt.type === Unreachable) {
+  // A tail call too, whatever its callee returns: nothing of it is left here.
+  if (rebuilt.type === Unreachable || isTransfer(rebuilt)) {
     return { pre: [...flat.pre, rebuilt], value: makeUnreachable() };
   }
   // Calls carry `type === none` from the parser; resolve their true result type.
@@ -655,7 +657,7 @@ function neverFallsThrough(e: Expression, ctx: Ctx): boolean {
   const left: Expression[] = [e];
   while (left.length > 0) {
     const at = left.pop()!;
-    if (callEffectiveType(at, ctx) === Unreachable) return true;
+    if (isTransfer(at) || callEffectiveType(at, ctx) === Unreachable) return true;
     if (isControlFlow(at)) continue;
     mapChildrenShallow(at, (c) => {
       if (c.kind !== ExpressionKind.Pop) left.push(c);

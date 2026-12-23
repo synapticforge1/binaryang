@@ -182,10 +182,18 @@ export function synthesizeTypes(module: Module): void {
    * for the engine's signature check (One front end stage 4, 2026-09-28).
    */
   const firstOrIntern = (sig: FuncSignature): Var => {
-    const key = sigKey(sig);
-    const first = module.types.findIndex((e) => e.kind === 'func' && sigKey(e.sig) === key);
-    return varIndex(first >= 0 ? first : ensureTypeFor(sig));
+    // Types only join at the end here, so what is known of the earlier ones stays true. 🔧 Every
+    // `call_indirect` compared itself with every type.
+    for (; seen < module.types.length; seen++) {
+      const e = module.types[seen]!;
+      if (e.kind !== 'func') continue;
+      const key = sigKey(e.sig);
+      if (!firstWith.has(key)) firstWith.set(key, seen);
+    }
+    return varIndex(firstWith.get(sigKey(sig)) ?? ensureTypeFor(sig));
   };
+  const firstWith = new Map<string, number>();
+  let seen = 0;
 
   const settle = (item: { typeUse?: TypeUse; sig: FuncSignature; typeVar?: Var }): void => {
     if (item.typeUse === 'resolved') return;
@@ -253,6 +261,8 @@ export function synthesizeTypes(module: Module): void {
   });
   for (const f of module.functions) collector.visitExprList(f.body.children);
 
+  const byName = new Map<string, number>();
+  module.types.forEach((t, i) => byName.has(t.name) || byName.set(t.name, i));
   for (const item of pending) {
     const p = item.typeUse;
     // `settle` never pushes a 'resolved' item, but narrow rather than assert:
@@ -263,7 +273,7 @@ export function synthesizeTypes(module: Module): void {
       item.typeVar = varIndex(ensureTypeFor(item.sig));
       continue;
     }
-    const idx = p.kind === 'index' ? p.value : module.types.findIndex((t) => t.name === p.name);
+    const idx = p.kind === 'index' ? p.value : byName.get(p.name) ?? -1;
     const entry = idx >= 0 ? module.types[idx] : undefined;
     if (entry === undefined || entry.kind !== 'func') {
       // The source named a type that does not exist. KEEP the index it wrote,

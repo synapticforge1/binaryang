@@ -5,10 +5,11 @@
  * @module scripts/random/stack
  *
  * Random programs written instruction by instruction, as a stack machine takes them and as no
- * compiler here writes them: values left waiting under others, calls of two results taken apart by
- * different instructions, and code after a branch, a `return`, a throw or a trap that never runs.
- * programs.ts writes whole expressions, so it makes none of these; the release review of 4.3.0
- * found five optimizer bugs with programs like these (2026-12-23).
+ * compiler here writes them: values left waiting under others, calls and blocks of two results
+ * taken apart by different instructions, blocks with parameters, branches that carry what earlier
+ * instructions left (`br_on_*` among them), and code after a branch, a `return`, a tail call, a throw
+ * or a trap that never runs. programs.ts writes whole expressions, so it makes none of these; what
+ * the release review of 4.3.0 found with such programs is pinned in `stack_code.test.ts` (2026-12-23).
  */
 
 /** The program for `seed`: always the same one. A few are not valid modules and are skipped. */
@@ -23,13 +24,33 @@ export function stackProgram(seed: number): string {
   const handlers = R(3);
   let labels = 0;
 
-  /** The labels in scope and how many values a branch to each takes. A loop's is left out: no end. */
-  type Scope = readonly (readonly [name: string, arity: number])[];
+  interface Label {
+    readonly name: string;
+    /** How many values a branch to it takes. */
+    readonly arity: number;
+    /** No branch goes there but the counted one: a program must end. */
+    readonly loop?: true;
+  }
+  /** What code stands in: the labels it sees, and the `try`s a `delegate` may name. */
+  interface Place {
+    readonly depth: number;
+    readonly scope: readonly Label[];
+    readonly tries: readonly string[];
+  }
+  const within = (at: Place, label?: Label, tried?: string): Place => ({
+    depth: at.depth + 1,
+    scope: label === undefined ? at.scope : [...at.scope, label],
+    tries: tried === undefined ? at.tries : [...at.tries, tried],
+  });
+  const i32s = (n: number): string => 'i32 '.repeat(n);
+  const signature = (params: number, results: number): string =>
+    (params > 0 ? `(param ${i32s(params)}) ` : '') +
+    (results > 0 ? `(result ${i32s(results)})` : '');
 
-  /** About `n` instructions that leave `want` values, `depth` constructs deep. */
-  const code = (n: number, depth: number, scope: Scope, want: number): string => {
+  /** About `n` instructions at `at` that take the `start` values there and leave `want`. */
+  const code = (n: number, at: Place, want: number, start = 0): string => {
     const out: string[] = [];
-    let height = 0;
+    let height = start;
     let dead = false;
     /** Writes `text`, which takes `takes` values and leaves `leaves`, if they are there. */
     const put = (text: string, takes: number, leaves: number): void => {
@@ -43,41 +64,104 @@ export function stackProgram(seed: number): string {
       height = 0;
       dead = true;
     };
-    const inner = (arity: number, label: string): string =>
-      code(1 + R(6), depth + 1, label === '' ? scope : [...scope, [label, arity]], arity);
     const construct = (): void => {
-      const arity = R(2);
-      const label = `$l${labels++}`;
-      const result = arity === 1 ? '(result i32)' : '';
-      switch (R(5)) {
+      const results = R(3);
+      const params = R(3) === 0 ? 1 + R(2) : 0;
+      const name = `$l${labels++}`;
+      const header = `${name} ${signature(params, results)}`;
+      const label: Label = { name, arity: results };
+      const body = (tried?: string): string =>
+        code(1 + R(6), within(at, label, tried), results, params);
+      switch (R(8)) {
         case 0:
         case 1:
-          return put(`block ${label} ${result} ${inner(arity, label)} end`, 0, arity);
-        case 2:
-          return put(`loop ${label} ${result} ${inner(arity, '')} end`, 0, arity);
-        case 3: {
-          const [then, other] = [inner(arity, label), inner(arity, label)];
-          return put(`if ${label} ${result} ${then} else ${other} end`, 1, arity);
+          return put(`block ${header} ${body()} end`, params, results);
+        case 2: {
+          const again = within(at, { name, arity: params, loop: true });
+          const first = code(1 + R(5), again, params, params);
+          const count = 'global.get $fuel i32.const 1 i32.add global.set $fuel ' +
+            `global.get $fuel i32.const 12 i32.lt_u br_if ${name}`;
+          const last = code(1 + R(3), within(at), results, params);
+          return put(`loop ${header} ${first} ${count} ${last} end`, params, results);
         }
-        default:
-          if (handlers === 2) {
-            const [body, caught] = [inner(arity, label), code(2, depth + 1, scope, arity)];
-            // The caught value is on the stack: dropped, or added to by what follows.
-            return put(`try ${label} ${result} ${body} catch $v drop ${caught} end`, 0, arity);
-          }
+        case 3: {
+          const [then, other] = [body(), body()];
+          return put(`if ${header} ${then} else ${other} end`, params + 1, results);
+        }
+        case 4:
+        case 5:
+          if (handlers === 2) return legacyTry(name, header, params, results, body);
           if (handlers === 1) {
-            const body = inner(0, '');
+            const outer = `$h${labels++}`;
+            const tried = code(1 + R(6), within(at), results, params);
             return put(
-              `block ${label} (result i32) try_table (catch $v ${label}) ${body} end i32.const 3 end`,
-              0,
+              `block ${outer} ${signature(params, 1)} try_table ${signature(params, results)} ` +
+                `(catch $v ${outer}) ${tried} end ${'drop '.repeat(results)} i32.const 3 end`,
+              params,
               1,
             );
           }
+          return;
+        case 6:
+          return branchOnReference();
+        default:
+          return put('call $two3', 0, 2);
       }
     };
+    const legacyTry = (
+      name: string,
+      header: string,
+      params: number,
+      results: number,
+      body: (tried?: string) => string,
+    ): void => {
+      if (R(3) === 0) {
+        const to = at.tries.length > 0 && R(2) === 0
+          ? pick(at.tries)
+          : at.scope.length > 0
+          ? pick(at.scope).name
+          : '0';
+        return put(`try ${header} ${body()} delegate ${to}`, params, results);
+      }
+      const tried = body(name);
+      // The caught value is on the stack: taken, or added to by what follows.
+      const caught = code(1 + R(4), within(at, { name, arity: results }), results, 1);
+      const all = R(2) === 0
+        ? 'catch_all ' + (R(3) === 0 ? `rethrow ${name}` : code(R(3), within(at), results))
+        : '';
+      put(`try ${header} ${tried} catch $v ${caught} ${all} end`, params, results);
+    };
+    /** A `br_on_*` that carries what was left under its reference. */
+    const branchOnReference = (): void => {
+      const carried = R(3);
+      const to = `$c${labels++}`;
+      const values = code(1 + R(5), within(at), carried);
+      const from = pick([
+        '(ref.i31 (i32.const 5))',
+        'ref.null any',
+        '(struct.new $s (i32.const 8))',
+        '(global.get $any)',
+      ]);
+      const [type, rest] = pick([
+        ['anyref', `br_on_cast ${to} anyref (ref i31)`],
+        ['anyref', `br_on_cast_fail ${to} anyref (ref i31) i31.get_s drop ref.null any`],
+        [
+          '(ref any)',
+          `br_on_non_null ${to} ${'drop '.repeat(carried)} ${'i32.const 4 '.repeat(carried)} ` +
+          '(ref.i31 (i32.const 1))',
+        ],
+      ]);
+      put(
+        `block ${to} (result ${i32s(carried)} ${type}) ${values} ${from} ${rest} end ref.is_null`,
+        0,
+        carried + 1,
+      );
+    };
+
     for (let i = 0; i < n; i++) {
-      const target = scope.length > 0 ? pick(scope) : undefined;
-      switch (R(22)) {
+      const open = at.scope.filter((l) => l.loop !== true);
+      const target = open.length > 0 ? pick(open) : undefined;
+      switch (R(28)) {
         case 0:
         case 1:
           put(`i32.const ${R(5)}`, 0, 1);
@@ -118,34 +202,74 @@ export function stackProgram(seed: number): string {
           put('i32.eqz', 1, 1);
           break;
         case 13:
-          put('call $two', 2, 1);
+          put(
+            pick([
+              'call $two',
+              'i32.const 0 call_indirect (type $bin)',
+              'ref.func $two call_ref $bin',
+            ]),
+            2,
+            1,
+          );
           break;
         case 14:
           put('call $print', 1, 0);
           break;
         case 15:
         case 16:
-          if (depth < 3) construct();
-          break;
         case 17:
-          if (target === undefined) break;
-          // In dead code it leaves its target's values, whether or not they were there.
-          put(`br_if ${target[0]}`, target[1] + 1, target[1]);
+          if (at.depth < 3) construct();
           break;
         case 18:
-          if (target !== undefined && R(2) === 0) leave(`br ${target[0]}`, target[1]);
+          if (target === undefined) break;
+          // In dead code it leaves its target's values, whether or not they were there.
+          put(`br_if ${target.name}`, target.arity + 1, target.arity);
           break;
-        case 19: {
-          const same = scope.filter(([, arity]) => arity === target?.[1]);
+        case 19:
+          if (target !== undefined && R(2) === 0) leave(`br ${target.name}`, target.arity);
+          break;
+        case 20: {
           if (target === undefined || R(3) > 0) break;
-          leave(`br_table ${pick(same)[0]} ${pick(same)[0]} ${target[0]}`, target[1] + 1);
+          const same = open.filter((l) => l.arity === target.arity);
+          leave(
+            `br_table ${pick(same).name} ${pick(same).name} ${target.name}`,
+            target.arity + 1,
+          );
           break;
         }
-        case 20:
+        case 21:
           if (R(3) === 0) leave(pick(['return', 'throw $v']), 1);
           break;
-        case 21:
-          if (R(3) === 0) R(2) === 0 ? leave('return_call $two', 2) : leave('unreachable', 0);
+        case 22:
+          if (R(3) !== 0) break;
+          leave(
+            pick([
+              'return_call $two',
+              'i32.const 0 return_call_indirect (type $bin)',
+              'ref.func $two return_call_ref $bin',
+            ]),
+            2,
+          );
+          break;
+        case 23:
+          if (R(3) === 0) leave(pick(['return_call $throws', 'return_call $ok']), 1);
+          break;
+        case 24:
+          if (R(3) === 0) leave('unreachable', 0);
+          break;
+        case 25:
+          if (target === undefined) break;
+          put(
+            `${pick(['ref.null $bin', 'ref.func $two'])} br_on_null ${target.name} drop`,
+            target.arity,
+            target.arity,
+          );
+          break;
+        case 26:
+          put('call $eff', 0, 1);
+          break;
+        case 27:
+          put('call $pair', 2, 2);
           break;
       }
     }
@@ -156,16 +280,23 @@ export function stackProgram(seed: number): string {
   };
 
   return `(module
+  (type $bin (func (param i32 i32) (result i32)))
+  (type $s (struct (field i32)))
   (import "h" "print" (func $print (param i32)))
   (global $g (export "g") (mut i32) (i32.const 0)) (global $fuel (mut i32) (i32.const 0))
+  (global $any (mut anyref) (ref.i31 (i32.const 9)))
+  (table 1 funcref) (elem (i32.const 0) $two) (elem declare func $two)
   (tag $v (export "v") (param i32))
   (func $calls (param i32) (result i32 i32)
     (global.set $g (i32.add (global.get $g) (i32.const 1))) (i32.const 0) (local.get 0))
-  (func $two (param i32 i32) (result i32)
+  (func $two (type $bin)
     (call $print (local.get 0)) (i32.sub (local.get 0) (local.get 1)))
+  (func $two3 (result i32 i32) (call $print (i32.const 33)) i32.const 6 i32.const 2)
+  (func $pair (param i32 i32) (result i32 i32) local.get 1 local.get 0)
+  (func $eff (result i32) (global.set $g (i32.add (global.get $g) (i32.const 100))) (global.get $g))
   (func $throws (param i32) (result i32) (throw $v (i32.const 7)))
   (func $traps (param i32) (result i32) (unreachable))
   (func $ok (param i32) (result i32) (i32.const 2))
   (func (export "f") (param i32 i32) (result i32) (local i32 i32)
-    (global.set $fuel (i32.const 0)) ${code(4 + R(16), 0, [], 1)}))`;
+    (global.set $fuel (i32.const 0)) ${code(4 + R(16), { depth: 0, scope: [], tries: [] }, 1)}))`;
 }

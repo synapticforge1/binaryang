@@ -49,7 +49,7 @@ import type { WasmModule } from '../ir/module.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import { deepEffects, hasSideEffects } from '../ir/effects.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
-import { isTransfer, pushesNothing } from '../ir/phantoms.ts';
+import { isSealed, isTransfer, pushesNothing } from '../ir/phantoms.ts';
 import { branchTargets, mapExpression, walkExpression } from '../ir/walk.ts';
 
 // ---------------------------------------------------------------------------
@@ -152,7 +152,9 @@ function _vacuumNode(expr: Expression): Expression {
       if (
         t !== None && t !== Unreachable && !Array.isArray(t) &&
         blockParamsOf(inner) === undefined &&
-        !hasSideEffects(deepEffects(inner))
+        // And nothing under that value: `(i32.eqz (block (result i32 i32) …))` leaves one there.
+        // 🔧 Not asked, a later `drop` found an empty stack (the 4.3.0 review).
+        !hasSideEffects(deepEffects(inner)) && isSealed(inner)
       ) return makeNop();
       // A drop of a tee is a set, as upstream's `visitDrop`: one byte less where it stands, and
       // the passes after it see a plain set. 🔧 Missing until open-work 31 step 17: nine

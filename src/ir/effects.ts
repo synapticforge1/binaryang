@@ -60,6 +60,11 @@ export interface Effects {
   branches: boolean;
   /** Holds a `pop`, which must stay first in its catch. */
   pop: boolean;
+  /**
+   * Holds an instruction of several results: it may leave all but the last for a `pop` outside, so
+   * it may not go. Not that it may not move, as a `pop`: read so, the corpus grew 1,268 bytes.
+   */
+  leaves: boolean;
   /** A kind not classified here: conflicts with everything. */
   unknown: boolean;
 }
@@ -81,6 +86,7 @@ export function noEffects(): Effects {
     trapsOtherwise: false,
     branches: false,
     pop: false,
+    leaves: false,
     unknown: false,
   };
 }
@@ -266,6 +272,9 @@ export function shallowEffects(expr: Expression): Effects {
     default:
       e.unknown = true;
   }
+  // 🔧 Not said, Precompute dropped a `select`'s unused operand, `(call $pair …)`, and the value the
+  // operand it kept was to take went with it (the 4.3.0 review).
+  if (Array.isArray(expr.type)) e.leaves = true;
   if (e.trap && !_OUT_OF_BOUNDS_ONLY.has(expr.kind)) e.trapsOtherwise = true;
   return e;
 }
@@ -295,6 +304,7 @@ export function mergeEffects(a: Effects, b: Effects): Effects {
   a.trapsOtherwise ||= b.trapsOtherwise;
   a.branches ||= b.branches;
   a.pop ||= b.pop;
+  a.leaves ||= b.leaves;
   a.unknown ||= b.unknown;
   return a;
 }
@@ -348,7 +358,7 @@ function _observable(e: Effects): boolean {
 
 /** Anything at all beyond computing a value. */
 export function hasSideEffects(e: Effects): boolean {
-  return _observable(e) || e.trap || e.localsWritten.size > 0 || e.unknown || e.pop;
+  return _observable(e) || e.trap || e.localsWritten.size > 0 || e.unknown || e.pop || e.leaves;
 }
 
 const _meets = (a: ReadonlySet<number>, b: ReadonlySet<number>) => {

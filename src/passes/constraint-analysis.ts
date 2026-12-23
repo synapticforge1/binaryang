@@ -593,8 +593,11 @@ function applyDecisions(fn: WasmFunction, decisions: ReadonlyMap<Expression, Dec
     const d = decisions.get(top.e);
     let done = rebuilt;
     // A `pop` must stay where it is, first in its catch: upstream's writer can move one out of the
-    // block this would wrap it in, but a block here is a block in the binary.
-    if (d !== undefined && (d.kind === 'get' || !deepEffects(rebuilt).pop)) {
+    // block this would wrap it in, but a block here is a block in the binary. 🔧 Nor what leaves a
+    // value for a `pop` outside, which that block would keep (random programs, the 4.3.0 review).
+    const wraps = d !== undefined && d.kind !== 'get';
+    const fx = wraps ? deepEffects(rebuilt) : undefined;
+    if (d !== undefined && fx?.pop !== true && fx?.leaves !== true) {
       if (d.kind === 'get') done = d.rep;
       else if (d.kind === 'result') {
         done = droppedChildrenAndAppend(rebuilt, makeI32Const(d.value), false);

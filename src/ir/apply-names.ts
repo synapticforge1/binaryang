@@ -119,32 +119,37 @@ export function applyNames(module: Module, names: ModuleNames): Result {
   }
 
   // Defined funcs
+  const importedFuncs = countImports(module, ExternalKind.Func);
   for (const [i, func] of module.functions.entries()) {
-    const n = names.funcNames.get(countImports(module, ExternalKind.Func) + i);
+    const n = names.funcNames.get(importedFuncs + i);
     if (n) func.name = n;
   }
 
   // Defined globals
+  const importedGlobals = countImports(module, ExternalKind.Global);
   for (const [i, global] of module.globals.entries()) {
-    const n = names.globalNames.get(countImports(module, ExternalKind.Global) + i);
+    const n = names.globalNames.get(importedGlobals + i);
     if (n) global.name = n;
   }
 
   // Defined tables
+  const importedTables = countImports(module, ExternalKind.Table);
   for (const [i, table] of module.tables.entries()) {
-    const n = names.tableNames.get(countImports(module, ExternalKind.Table) + i);
+    const n = names.tableNames.get(importedTables + i);
     if (n) table.name = n;
   }
 
   // Defined memories
+  const importedMemories = countImports(module, ExternalKind.Memory);
   for (const [i, memory] of module.memories.entries()) {
-    const n = names.memoryNames.get(countImports(module, ExternalKind.Memory) + i);
+    const n = names.memoryNames.get(importedMemories + i);
     if (n) memory.name = n;
   }
 
   // Defined tags
+  const importedTags = countImports(module, ExternalKind.Tag);
   for (const [i, tag] of module.tags.entries()) {
-    const n = names.tagNames.get(countImports(module, ExternalKind.Tag) + i);
+    const n = names.tagNames.get(importedTags + i);
     if (n) tag.name = n;
   }
 

@@ -66,10 +66,16 @@ import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { deepFn } from '../ir/deep.ts';
 import { structuralJson } from '../ir/structural-json.ts';
 import { freshCopy } from '../ir/unshare.ts';
-import { isSealed, operandsInOrder } from '../ir/phantoms.ts';
+import { isSealed, isTransfer, operandsInOrder } from '../ir/phantoms.ts';
 import { makeTypeInterner } from '../ir/synthesize-types.ts';
 import { None, Unreachable } from '../ir/types.ts';
-import { branchTargets, mapExpression, walkExpression } from '../ir/walk.ts';
+import {
+  branchTargets,
+  mapExpression,
+  mapWithSequences,
+  type Sequence,
+  walkExpression,
+} from '../ir/walk.ts';
 import { LOCAL_GRAPH_MAX_WORDS, localGraphSummary } from './local-graph.ts';
 import { optimizeFunctions, type Pass, type PassOptions, registerPass } from './pass.ts';
 
@@ -210,12 +216,13 @@ export class DeadArgumentEliminationPass implements Pass {
       for (const fn of changedSig) fn.typeVar = varIndex(intern(fn.sig));
     }
 
-    if (callTargetsToLocalize.size > 0) {
+    // 🔧 Only operands that moved are a change: asked to, and with nothing to move, each round found
+    // the same call and the pass ran 10,000 of them (random programs, the 4.3.0 review).
+    const localized = callTargetsToLocalize.size > 0 &&
       localizeCallsTo(module, callTargetsToLocalize);
-    }
     // Upstream's `optimizeAfterInlining`: precompute-propagate and the function passes, on these.
     if (this.optimize) optimizeFunctions(module, options, worthOptimizing, ['PrecomputePropagate']);
-    return worthOptimizing.size > 0 || callTargetsToLocalize.size > 0;
+    return worthOptimizing.size > 0 || localized;
   }
 }
 
@@ -514,8 +521,12 @@ function localizable(call: CallNode): boolean {
   return !call.operands.some(reachesStack);
 }
 
-/** Upstream's `ParamUtils::localizeCallsTo`: each call to these has its operands made locals. */
-function localizeCallsTo(module: WasmModule, targets: ReadonlySet<string>): void {
+/**
+ * Upstream's `ParamUtils::localizeCallsTo`: each call to these has its operands made locals.
+ * Whether one had any to make.
+ */
+function localizeCallsTo(module: WasmModule, targets: ReadonlySet<string>): boolean {
+  let moved = false;
   // What a call stands for, where it is not reached: its target's results.
   const results = new Map(module.functions.map((f) => [f.name, f.sig.results] as const));
   for (const fn of module.functions) {
@@ -528,15 +539,18 @@ function localizeCallsTo(module: WasmModule, targets: ReadonlySet<string>): void
     });
     if (!any) continue;
     const caught = hasTry(fn.body);
-    fn.body = mapExpression(fn.body, (e) => {
+    fn.body = mapWithSequences(fn.body as RegionExpr, (e) => {
       if (e.kind !== ExpressionKind.Call || (e as Marked)[LOCALIZE] !== true) return e;
       const call = { ...e } as Marked & CallNode;
       delete call[LOCALIZE];
       const r = results.get((call.func as { name: string }).name) ?? [];
       const standsFor = r.length === 0 ? None : r.length === 1 ? r[0]! : [...r];
-      return childLocalize(fn, call, standsFor, caught);
-    }) as RegionExpr;
+      const localized = childLocalize(fn, call, standsFor, caught);
+      if (localized !== call) moved = true;
+      return localized;
+    });
   }
+  return moved;
 }
 
 /**
@@ -549,7 +563,7 @@ function childLocalize(
   call: CallNode,
   standsFor: BlockResult,
   caught: boolean,
-): Expression {
+): Expression | Sequence {
   const ops = call.operands;
   const effects = ops.map((o) => {
     const e = deepEffects(o);
@@ -588,6 +602,10 @@ function childLocalize(
   }
   if (sets.length === 0) return call;
   const parent = { ...call, operands: newOps } as Expression;
+  // A tail call leaves the function: no block stands for that, as a block gives what it declares.
+  // 🔧 `return_call`'s was typed by its callee's result, among values it had nothing to do with
+  // (random programs, the 4.3.0 review).
+  if (isTransfer(call)) return { sequence: unreachableChild ? sets : [...sets, parent] };
   // Upstream's block here is typed `unreachable`; ours declares the type the call stands for.
   if (unreachableChild) return makeBlock(sets, '', standsFor);
   return makeBlock([...sets, parent], '', typeOf(call) as never);

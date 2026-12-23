@@ -253,10 +253,12 @@ function _trimSwitch(s: SwitchExpr, shrink: number): Expression {
  * The indices of a `br_table`'s entries that are not its default, when {@link _expandSwitches}
  * makes it plain branches (upstream's `optimizeSwitch`): none or one of them, or two with only the
  * default between them in a span of at least 13 entries when shrinking (128 otherwise). Only
- * tables without values (a value is evaluated before the index) whose labels are all names.
+ * tables without values (a value is evaluated before the index) whose labels are all names, and
+ * whose index leaves nothing under itself: a `br_table` discards that and a `br_if` does not (🔧 with
+ * `(call $pair)` for the index the block came out one value over: random programs, the 4.3.0 review).
  */
 function _oddEntries(s: SwitchExpr, shrink: number): number[] | null {
-  if (s.values.length > 0) return null;
+  if (s.values.length > 0 || !isSealed(s.condition)) return null;
   if (![...s.targets, s.defaultTarget].every((t) => t.kind === 'name')) return null;
   const d = labelName(s.defaultTarget);
   const odd = s.targets.flatMap((t, i) => (labelName(t) === d ? [] : [i]));
@@ -1387,7 +1389,7 @@ function _optimizeBlock(
   if (
     last.kind === ExpressionKind.Switch && last.values.length === 0 &&
     [...last.targets, last.defaultTarget].every((v) => v.kind === 'name') &&
-    pushesNothing(block.children.slice(0, -1))
+    isSealed(last.condition) && pushesNothing(block.children.slice(0, -1))
   ) {
     const other = labelName(last.defaultTarget);
     const odd = last.targets.flatMap((v, i) => (labelName(v) === other ? [] : [i]));

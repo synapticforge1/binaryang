@@ -29,6 +29,11 @@ results, 10,000 fields; params count as the module's locals); the nth import loo
 `br_table`'s same types checked per entry. A limit met in text and not in binary refuses `wasm2wat`'s own
 output: `pad` leaves a branch's values out past the budget, as the reader does.
 
+Round 4 (2026-12-23): results and tag parameters held to the locals' limit (`moduleResultsProblem`), and the
+writer asks the reader's counts (`writtenLocalsProblem`); past `MAX_BRANCH_VALUES` the optimizer refuses (it left
+those branches out: an invalid module); text: imports counted, and types by name looked up, once each.
+DAE moved the same operand for ever, 10,000 rounds: a loop until nothing changes must be told what changed.
+
 ## Rules
 - A count read from the input (`array.new_fixed`, a type's results used by a two-byte call) buys memory
   only from a budget for the whole module: a cap on one instruction does not bound many.
@@ -36,5 +41,6 @@ output: `pad` leaves a branch's values out past the budget, as the reader does.
   of a round's work in one walk, or keep a worklist.
 - After a change to one function, only that function is optimized again.
 - What a pass holds for each statement is let go when nothing can ask for it again.
-- A cap (`MAX_…`) leaves the code as it was, still correct; it never refuses the module.
+- A cap (`MAX_…`) leaves the code as it was, still correct; it refuses the module only where the code as it was
+  is not something the passes can hold (`MAX_BRANCH_VALUES`).
 - A speed fix is proved by the same bytes before and after, not by the tests alone.

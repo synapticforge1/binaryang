@@ -47,7 +47,7 @@ import {
 } from '../ir/nesting.ts';
 import { unshareInPlace } from '../ir/unshare.ts';
 import { lowerBlockParams } from './lower-block-params.ts';
-import { spillStackValues } from './spill-stack-values.ts';
+import { cutPhantoms, spillStackValues } from './spill-stack-values.ts';
 import { handleNonDefaultableLocals } from './non-nullable-locals.ts';
 import { CUSTOM_SECTION_NAME_CODE_METADATA, ExternalKind } from '../core/binary.ts';
 import { FidelityTable } from '../ir/fidelity.ts';
@@ -477,6 +477,7 @@ export class PassRunner {
     for (const pass of this._queue) {
       if (skip.has(pass.name)) continue;
       pass.run(this._module, this._levels.get(pass) ?? this._options);
+      cutPhantoms(this._module);
       if (pass.requiresNonNullableLocalFixups) {
         for (const fn of this._module.functions) handleNonDefaultableLocals(fn);
       }

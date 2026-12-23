@@ -150,7 +150,10 @@ before those fixes: 35 failures in 1,082 programs in 30 s. Since 2026-12-23 some
 decimals (NaN bits made one), wide memory, SIMD, GC objects and calls through a table
 (`random/more.ts`), print as they go, and read-write-use one place (`inOrder`). Every third seed is
 written instruction by instruction (`random/stack.ts`): values left under others, two results taken by
-different instructions, dead code. It found 7 bugs whole expressions cannot show; pinned in `stack_code.test.ts`.
+different instructions, dead code; since round 4 also blocks and loops with parameters, `delegate`, `rethrow`,
+`br_on_*`, `call_ref`, tail calls. About 20 bugs whole expressions cannot show; pinned in `stack_code.test.ts`.
+Judge such a program on V8: JavaScriptCore refuses some valid ones (a `delegate` or `rethrow` at the
+top level) and accepts an instruction that takes from an empty stack in dead code.
 
 **`bun run fidelity <spec> <legacy>` (`scripts/check-fidelity.ts`, a gate step since 2026-12-23,
 owner: "result fidelity for the output specifically")** — what a program OUTPUTS is the same after

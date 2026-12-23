@@ -149,9 +149,10 @@ class NameGenerator {
         funcIdx++;
       }
     }
+    const importedFuncs = countImports(m, ExternalKind.Func);
     for (const [i, func] of m.functions.entries()) {
       if (!func.name) {
-        func.name = this.uniqueName(used.func, 'f', countImports(m, ExternalKind.Func) + i);
+        func.name = this.uniqueName(used.func, 'f', importedFuncs + i);
       }
     }
 
@@ -163,9 +164,10 @@ class NameGenerator {
         globalIdx++;
       }
     }
+    const importedGlobals = countImports(m, ExternalKind.Global);
     for (const [i, g] of m.globals.entries()) {
       if (!g.name) {
-        g.name = this.uniqueName(used.global, 'g', countImports(m, ExternalKind.Global) + i);
+        g.name = this.uniqueName(used.global, 'g', importedGlobals + i);
       }
     }
 
@@ -177,9 +179,10 @@ class NameGenerator {
         tableIdx++;
       }
     }
+    const importedTables = countImports(m, ExternalKind.Table);
     for (const [i, t] of m.tables.entries()) {
       if (!t.name) {
-        t.name = this.uniqueName(used.table, 'T', countImports(m, ExternalKind.Table) + i);
+        t.name = this.uniqueName(used.table, 'T', importedTables + i);
       }
     }
 
@@ -191,9 +194,10 @@ class NameGenerator {
         memIdx++;
       }
     }
+    const importedMemories = countImports(m, ExternalKind.Memory);
     for (const [i, mem] of m.memories.entries()) {
       if (!mem.name) {
-        mem.name = this.uniqueName(used.memory, 'M', countImports(m, ExternalKind.Memory) + i);
+        mem.name = this.uniqueName(used.memory, 'M', importedMemories + i);
       }
     }
 
@@ -205,9 +209,10 @@ class NameGenerator {
         tagIdx++;
       }
     }
+    const importedTags = countImports(m, ExternalKind.Tag);
     for (const [i, tag] of m.tags.entries()) {
       if (!tag.name) {
-        tag.name = this.uniqueName(used.tag, 'e', countImports(m, ExternalKind.Tag) + i);
+        tag.name = this.uniqueName(used.tag, 'e', importedTags + i);
       }
     }
 
