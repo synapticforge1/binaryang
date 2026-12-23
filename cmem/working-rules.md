@@ -12,6 +12,10 @@ not survive a clone is not a project rule. The lessons behind them are in
 
 ## Git
 
+- 🔒 **The checks and the commit run in ONE command joined by `&&`** (`bun scripts/check-cmem.ts &&
+  … && git add … && git commit -F …`), so a failing check stops the commit. Never the commit as a
+  separate call beside a check, never after `| tail` (it hides the exit code). Twice on
+  2026-12-16 a STATE line over the limit was committed that way (fixed in 6a50b869e, 879f9fef7).
 - **Branch, commit, then `git merge --no-ff` to `main`.** Never commit directly to `main` — two
   docs-only commits did, and the owner had the history REWRITTEN so it would be uniform. Docs-only
   changes follow the same rule.
@@ -194,6 +198,16 @@ never pushes, a "push" never merges, a "merge to main" never releases). This rep
   binaryang's own temp use, in the system temp, is bounded the same way: tests remove their
   folders (review Q-H1); `bun run gate --keep` corpora are removed once their run is used.
   Project notes go in `cmem/`, never the assistant's per-project memory folder (it is empty).
+  ⚠️ Three notes were kept there until 2026-12-23 (owner: "we need that in the project please, not
+  on the machine that the usb is plugged into"): they are here now and that folder is empty again.
+- 🔒 **The workspace folder is on the owner's removable drive, so everything under it already
+  travels** (owner, 2026-12-23: "if they are already on the usb there is no need to make files
+  portable that are already portable"): every repo, and each repo's gitignored private files
+  (`cmem/local/`, `cmem/review-issues.md`). Before calling a file "not ready to travel" or
+  offering to move it, check which drive it is on: only the computer's own drive stays behind
+  (the session scratchpad, the system temp, the assistant's memory folder). "Ready to travel"
+  means committed and recorded in `cmem/`; a push is still asked for by itself. Purging to save
+  space is another question and may be offered.
 - **Limits** (held by the check): INDEX 3 KB, STATE 60 lines, any other live note 25 KB, any line
   outside a code block 200 characters; `archive/` and `local/` unlimited. The guide's migration
   steps 4–6 are done (2026-11-20: closed items and history to `archive/`, files split by subject,
