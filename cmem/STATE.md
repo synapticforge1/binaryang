@@ -28,8 +28,8 @@ Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
   the bump), linux-x64 (fresh WSL clone: every step incl. spec, wat2wasm, size ratchet,
   --self-check); pending: four
 - 4.3.0: first review since 2026-12-22 (review-issues.md): basic and hardening done, every finding fixed (hardening-growth.md)
-- 2026-12-23: result fidelity in the gate (owner; `bun run fidelity`, testing.md); next: licensing, security, privacy, re-review
-  of the fixes, then the gate on Windows and Linux. No letter to wasmtk: the owner tells them when 4.3.0 is out
+- 2026-12-23: result fidelity in the gate (owner; `bun run fidelity`, testing.md); licensing, security, privacy done;
+  re-review of the fixes: 7 more, fixed; next: review those, then the gate on Windows and Linux. No letter to wasmtk: the owner tells them
 
 ## Next
 1. C67: merge and release this branch as 4.3.0 after the nesting work (owner 12-04; not yet "merge to main" / "release"),

@@ -141,6 +141,7 @@ import { nameEveryEntity } from '../ir/made-up-names.ts';
 import { limitProblem } from '../ir/nesting.ts';
 import { applyTextForm, decodeTextForm, TEXT_FORM_SECTION } from '../ir/text-form.ts';
 import { pushAll } from '../core/arrays.ts';
+import { commitPending, PlaceholderBudget } from '../ir/placeholders.ts';
 
 // ---------------------------------------------------------------------------
 // Options
@@ -277,7 +278,8 @@ class Frame {
    * frame, and both arms start with the same parameters (evaluated once, before
    * the `if`).
    */
-  seed(types: readonly ValueType[], loc: Location): void {
+  seed(types: readonly ValueType[], loc: Location, missing: Missing): void {
+    if (!missing(types.length)) return;
     for (const t of types) this.pushPlaceholder(t, loc);
   }
 }
@@ -323,10 +325,7 @@ function pushStmt(stack: Expr[], stmts: Expr[], expr: Expr): void {
   // have consumed it took a fresh placeholder instead: two `local.set`s after a
   // two-result call read back as a stray `pop` statement and a `local.set` of
   // nothing, in 2,727 corpus functions (One front end, stage 2, 2026-09-19).
-  const held = stack.filter((e) => e.kind === 'pop');
-  for (const pending of stack) if (pending.kind !== 'pop') stmts.push(pending);
-  stack.length = 0;
-  pushAll(stack, held);
+  commitPending(stack, stmts);
   stmts.push(expr);
 }
 
@@ -390,10 +389,15 @@ function headerOf(bt: BlockType, m: Module): { type: BlockResult; typeIndex?: nu
  * preceding siblings. Where the stack runs out the value is a `pop`, which
  * writes nothing, so the bytes are what they were.
  */
-function entryParams(bt: BlockType, stack: Expr[], m: Module): BlockParams | undefined {
+function entryParams(
+  bt: BlockType,
+  stack: Expr[],
+  m: Module,
+  missing: Missing,
+): BlockParams | undefined {
   const n = blockParamCount(bt, m);
   if (n === 0 || bt.kind !== 'func_type') return undefined;
-  return { types: [...getTypeSig(m, bt.typeIdx).params], values: popN(stack, n) };
+  return { types: [...getTypeSig(m, bt.typeIdx).params], values: popN(stack, n, missing) };
 }
 
 /**
@@ -475,14 +479,18 @@ function getTagSig(m: Module, tagIdx: number): FuncSignature {
   return def ? def.sig : { params: [], results: [] };
 }
 
-function popN(stack: Expr[], n: number): Expr[] {
+/** Whether so many placeholders more may be made; the reader has reported it when not. */
+type Missing = (count: number) => boolean;
+
+/** The last `n` of `stack`, a placeholder first for each it does not have. */
+function popN(stack: Expr[], n: number, missing: Missing): Expr[] {
+  const short = Math.max(0, n - stack.length);
+  if (!missing(short)) return [];
   const result: Expr[] = [];
-  for (let i = 0; i < n; i++) {
-    result.unshift(
-      stack.pop() ??
-        operandPlaceholder({ filename: '', line: 0, column: 0, offset: 0 }),
-    );
+  for (let i = 0; i < short; i++) {
+    result.push(operandPlaceholder({ filename: '', line: 0, column: 0, offset: 0 }));
   }
+  pushAll(result, stack.splice(stack.length - (n - short), n - short));
   return result;
 }
 
@@ -499,13 +507,21 @@ function popN(stack: Expr[], n: number): Expr[] {
  * reads was not (41 corpus functions; One front end, stage 2, 2026-09-19).
  * binaryen-ts's decoder has modelled it this way all along.
  */
-function pushValues(frame: Frame, node: Expr, types: readonly ValueType[], loc: Location): void {
+function pushValues(
+  frame: Frame,
+  node: Expr,
+  types: readonly ValueType[],
+  loc: Location,
+  missing: Missing,
+): void {
   // 🔧 The placeholders were UNTYPED, and `flush` drops an untyped `pop`: a
   // two-result call whose FIRST value nothing consumed came back as the call
   // alone, where the decoder has `pop` then call (315 corpus functions, the
   // largest route difference left after R13 / R14). Typed, they carry their
   // value's type and survive in place (R12, completed 2026-09-20).
-  for (const t of types.slice(0, -1)) frame.pushPlaceholder(t, loc);
+  if (missing(types.length - 1)) {
+    for (const t of types.slice(0, -1)) frame.pushPlaceholder(t, loc);
+  }
   frame.stack.push(node);
 }
 
@@ -644,6 +660,13 @@ export class BinaryReader {
   private pos = 0;
   /** The locals made so far, every function: held to {@link maxModuleLocals}. */
   private moduleLocals = 0;
+  /** The operand placeholders made so far, every function. */
+  private placeholders: PlaceholderBudget | undefined;
+  // Made when first asked for: an error in the constructor would pass the backstop by.
+  private readonly missing: Missing = (n) => {
+    this.placeholders ??= new PlaceholderBudget(this.data.length);
+    return this.placeholders.take(n, (why) => this.err(why));
+  };
   private errors: ErrorList;
   private filename: string;
   private hadError = false;
@@ -1751,16 +1774,16 @@ export class BinaryReader {
         case Opcode.Block: {
           const bt = this.readBlockType();
           const f = new Frame('block', bt, '', loc);
-          f.params = entryParams(bt, stack, m);
-          if (f.params) f.seed(f.params.types, loc);
+          f.params = entryParams(bt, stack, m, this.missing);
+          if (f.params) f.seed(f.params.types, loc, this.missing);
           labelStack.push(f);
           break;
         }
         case Opcode.Loop: {
           const bt = this.readBlockType();
           const f = new Frame('loop', bt, '', loc);
-          f.params = entryParams(bt, stack, m);
-          if (f.params) f.seed(f.params.types, loc);
+          f.params = entryParams(bt, stack, m, this.missing);
+          if (f.params) f.seed(f.params.types, loc, this.missing);
           labelStack.push(f);
           break;
         }
@@ -1770,8 +1793,8 @@ export class BinaryReader {
           const f = new Frame('if_then', bt, '', loc);
           f.condition = cond;
           // The entry values sit BENEATH the condition.
-          f.params = entryParams(bt, stack, m);
-          if (f.params) f.seed(f.params.types, loc);
+          f.params = entryParams(bt, stack, m, this.missing);
+          if (f.params) f.seed(f.params.types, loc, this.missing);
           labelStack.push(f);
           break;
         }
@@ -1787,14 +1810,14 @@ export class BinaryReader {
           // were evaluated once, before the `if`, and each arm gets them at
           // entry. `flush` above emptied the frame, so the else arm is seeded
           // again (the decoder's `seedElse`).
-          if (frame.params) frame.seed(frame.params.types, frame.loc);
+          if (frame.params) frame.seed(frame.params.types, frame.loc, this.missing);
           break;
         }
         case Opcode.Try: {
           const bt = this.readBlockType();
           const f = new Frame('try', bt, '', loc);
-          f.params = entryParams(bt, stack, m);
-          if (f.params) f.seed(f.params.types, loc);
+          f.params = entryParams(bt, stack, m, this.missing);
+          if (f.params) f.seed(f.params.types, loc, this.missing);
           f.catches = [];
           labelStack.push(f);
           break;
@@ -1826,7 +1849,7 @@ export class BinaryReader {
           // `pop` each: an untyped placeholder only appeared where a consumer
           // asked for a value, so a handler that binds NOTHING lost the payload
           // entirely, where the decoder kept it.
-          frame.seed(getTagSig(m, tagIdx).params, loc);
+          frame.seed(getTagSig(m, tagIdx).params, loc, this.missing);
           break;
         }
         case Opcode.CatchAll: {
@@ -1893,7 +1916,7 @@ export class BinaryReader {
             tableCatches.push(tc);
           }
           const f = new Frame('try_table', bt, '', loc);
-          f.params = entryParams(bt, stack, m);
+          f.params = entryParams(bt, stack, m, this.missing);
           f.tableCatches = tableCatches;
           labelStack.push(f);
           break;
@@ -2010,8 +2033,9 @@ export class BinaryReader {
             // by emitting linear form, which reassembles -- so this was invisible
             // in bytes and visible only as an IR that could not be folded.
             const rCount = blockResultCount(frame.blockType, m);
-            if (rCount > 0) pushValues(parent, node, blockResultTypes(frame.blockType, m), loc);
-            else pushStmt(parent.stack, parent.stmts, node);
+            if (rCount > 0) {
+              pushValues(parent, node, blockResultTypes(frame.blockType, m), loc, this.missing);
+            } else pushStmt(parent.stack, parent.stmts, node);
           }
           break;
         }
@@ -2085,7 +2109,7 @@ export class BinaryReader {
           break;
         }
         case Opcode.Return: {
-          const values = funcResultCount > 0 ? popN(stack, funcResultCount) : [];
+          const values = funcResultCount > 0 ? popN(stack, funcResultCount, this.missing) : [];
           pushTransfer(stack, stmts, { kind: 'return', values, loc }, 1);
           break;
         }
@@ -2094,9 +2118,9 @@ export class BinaryReader {
         case Opcode.Call: {
           const funcIdx = this.readU32Leb();
           const sig = getFuncSig(m, funcIdx);
-          const args = popN(stack, sig.params.length);
+          const args = popN(stack, sig.params.length, this.missing);
           const callExpr: Expr = { kind: 'call', func: varIndex(funcIdx), operands: args, loc };
-          if (sig.results.length > 0) pushValues(frame, callExpr, sig.results, loc);
+          if (sig.results.length > 0) pushValues(frame, callExpr, sig.results, loc, this.missing);
           else pushStmt(stack, stmts, callExpr);
           break;
         }
@@ -2107,7 +2131,7 @@ export class BinaryReader {
           const overlong = this.pos - tableAt > 1;
           const sig = getTypeSig(m, typeIdx);
           const callee = stack.pop() ?? operandPlaceholder(loc);
-          const args = popN(stack, sig.params.length);
+          const args = popN(stack, sig.params.length, this.missing);
           const entry = m.types[typeIdx];
           const sigType: { params: ValueType[]; results: ValueType[] } =
             entry && entry.kind === 'func' ? entry.sig : { params: [], results: [] };
@@ -2125,7 +2149,7 @@ export class BinaryReader {
             callee,
             loc,
           };
-          if (sig.results.length > 0) pushValues(frame, ciExpr, sig.results, loc);
+          if (sig.results.length > 0) pushValues(frame, ciExpr, sig.results, loc, this.missing);
           else pushStmt(stack, stmts, ciExpr);
           break;
         }
@@ -2133,7 +2157,7 @@ export class BinaryReader {
           const typeIdx = this.readU32Leb();
           const sig = getTypeSig(m, typeIdx);
           const callee = stack.pop() ?? operandPlaceholder(loc);
-          const args = popN(stack, sig.params.length);
+          const args = popN(stack, sig.params.length, this.missing);
           const crExpr: Expr = {
             kind: 'call_ref',
             sigType: varIndex(typeIdx),
@@ -2141,14 +2165,14 @@ export class BinaryReader {
             callee,
             loc,
           };
-          if (sig.results.length > 0) pushValues(frame, crExpr, sig.results, loc);
+          if (sig.results.length > 0) pushValues(frame, crExpr, sig.results, loc, this.missing);
           else pushStmt(stack, stmts, crExpr);
           break;
         }
         case Opcode.ReturnCall: {
           const funcIdx = this.readU32Leb();
           const sig = getFuncSig(m, funcIdx);
-          const args = popN(stack, sig.params.length);
+          const args = popN(stack, sig.params.length, this.missing);
           pushTransfer(stack, stmts, {
             kind: 'call',
             isReturn: true,
@@ -2163,7 +2187,7 @@ export class BinaryReader {
           const tableIdx = this.readU32Leb();
           const sig = getTypeSig(m, typeIdx);
           const callee = stack.pop() ?? operandPlaceholder(loc);
-          const args = popN(stack, sig.params.length);
+          const args = popN(stack, sig.params.length, this.missing);
           const entry = m.types[typeIdx];
           const sigType: { params: ValueType[]; results: ValueType[] } =
             entry && entry.kind === 'func' ? entry.sig : { params: [], results: [] };
@@ -2184,7 +2208,7 @@ export class BinaryReader {
           const typeIdx = this.readU32Leb();
           const sig = getTypeSig(m, typeIdx);
           const callee = stack.pop() ?? operandPlaceholder(loc);
-          const args = popN(stack, sig.params.length);
+          const args = popN(stack, sig.params.length, this.missing);
           pushTransfer(stack, stmts, {
             kind: 'call_ref',
             isReturn: true,
@@ -2587,7 +2611,7 @@ export class BinaryReader {
         case Opcode.Throw: {
           const tagIdx = this.readU32Leb();
           const sig = getTagSig(m, tagIdx);
-          const args = popN(stack, sig.params.length);
+          const args = popN(stack, sig.params.length, this.missing);
           pushStmt(stack, stmts, { kind: 'throw', tag: varIndex(tagIdx), operands: args, loc });
           break;
         }
@@ -3493,7 +3517,7 @@ export class BinaryReader {
         const typeIdx = this.readU32Leb();
         const t = m.types[typeIdx];
         const fieldCount = t && t.kind === 'struct' ? t.fields.length : 0;
-        const operands = popN(stack, fieldCount);
+        const operands = popN(stack, fieldCount, this.missing);
         stack.push({
           kind: 'struct.new',
           typeVar: varIndex(typeIdx),
@@ -3521,7 +3545,7 @@ export class BinaryReader {
         const t = m.types[typeIdx];
         const isDefault = op === GcOpcode.StructNewDefaultDesc;
         const fieldCount = !isDefault && t && t.kind === 'struct' ? t.fields.length : 0;
-        const operands = popN(stack, fieldCount);
+        const operands = popN(stack, fieldCount, this.missing);
         stack.push({
           kind: 'struct.new',
           ...(isDefault ? { defaultInit: true as const } : {}),
@@ -3604,7 +3628,7 @@ export class BinaryReader {
       case GcOpcode.ArrayNewFixed: {
         const typeIdx = this.readU32Leb();
         const n = this.readU32Leb();
-        const operands = popN(stack, n);
+        const operands = popN(stack, n, this.missing);
         stack.push({
           kind: 'array.new_fixed',
           typeVar: varIndex(typeIdx),

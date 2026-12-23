@@ -378,7 +378,7 @@ export function randomProgram(seed: number): string {
   (memory (export "m") 1 3)
   (global $g (export "g") (mut i32) (i32.const 0))
   (global $fuel (mut i32) (i32.const 0)) (global $o (mut i32) (i32.const 0)) (global $o2 (mut i32) (i32.const 0))
-  ${f.tries ? '(tag $e) (tag $v (param i32))' : ''}
+  ${f.tries ? '(tag $e (export "e")) (tag $v (export "v") (param i32))' : ''}
   ${mixed.length > 0 ? SHARED : ''}
   ${mixed.map((p) => p.fields).join('\n  ')}
   (func $two (param i32) (result i32 i32) ${bump(3)} (global.get $g) (local.get 0))

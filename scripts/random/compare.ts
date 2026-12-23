@@ -128,6 +128,17 @@ const trapKind = (message: string): string =>
     ? 'unreachable'
     : message;
 
+/** A wasm exception that reached the host: which tag's, and the value it carries. */
+function thrown(e: unknown, exports: WebAssembly.Exports): string {
+  if (!(e instanceof WebAssembly.Exception)) return `not a wasm exception: ${String(e)}`;
+  for (const [name, tag] of Object.entries(exports)) {
+    if (!(tag instanceof WebAssembly.Tag) || !e.is(tag)) continue;
+    // The one tag with a value is `v` (programs.ts).
+    return name === 'v' ? `exception v ${e.getArg(tag, 0)}` : `exception ${name}`;
+  }
+  return 'exception of no exported tag';
+}
+
 /** What the module does: what each call prints and gives or how it ends, then global and memory. */
 export function behaviour(bytes: Uint8Array): string {
   let ticks = 0;
@@ -146,9 +157,8 @@ export function behaviour(bytes: Uint8Array): string {
     try {
       out.push(String(f(...args)));
     } catch (e) {
-      // A trap by its message; a wasm exception (it reached the host) as itself.
       out.push(
-        e instanceof WebAssembly.RuntimeError ? `trap: ${trapKind(e.message)}` : 'exception',
+        e instanceof WebAssembly.RuntimeError ? `trap: ${trapKind(e.message)}` : thrown(e, exports),
       );
     }
   }

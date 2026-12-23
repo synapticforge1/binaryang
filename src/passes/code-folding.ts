@@ -380,7 +380,8 @@ function _foldSequences(e: Expression): Expression {
       ...r,
       children: r.children.slice(0, r.children.length - tail.length),
     });
-    out.push({ ...child, ifTrue: cut(child.ifTrue), ifFalse: cut(child.ifFalse!) }, ...tail);
+    out.push({ ...child, ifTrue: cut(child.ifTrue), ifFalse: cut(child.ifFalse!) });
+    pushAll(out, tail);
   }
   return changed ? { ...e, children: out } : e;
 }
@@ -585,9 +586,9 @@ function foldTerminatingTails(fn: WasmFunction, ender: string): boolean {
  * least two ways must share the tail. A tail item moves only as a statement that branches to no
  * label it does not declare and holds no `pop` ({@link pinned}), and, out of a block holding a
  * `try`, nothing that may throw (it would no longer be caught: upstream's `canMove`, open-work 31
- * step 48). Not for a block with a value or parameters. A call folds every block it can that no
- * fold before it in the same call may have changed: 🔧 one fold per walk of the function took
- * 2,000 blocks 4 s.
+ * step 48). Not for a block with a value or parameters. A call folds every block it can but those
+ * whose tail is read from a list a fold before it put statements into: 🔧 one fold per walk of the
+ * function took 2,000 blocks 4 s, and stopped at 1,000 of them.
  */
 function foldBranchTails(fn: WasmFunction): boolean {
   // One walk indexes the function. The rebuild below edits by node identity, so a node reachable
@@ -601,8 +602,6 @@ function foldBranchTails(fn: WasmFunction): boolean {
   const other = new Set<string>();
   /** Each with the list it stands in. */
   const candidates = new Map<BlockExpr, Container>();
-  /** The lists a candidate's tail may be read from: those ending in a plain `br`. */
-  const read = new Set<Expression>();
   let refuse = false;
   walkExpression(fn.body, (e) => {
     if (seen.has(e)) refuse = true;
@@ -641,7 +640,6 @@ function foldBranchTails(fn: WasmFunction): boolean {
       const into = ways.get(t);
       if (into === undefined) ways.set(t, [way]);
       else into.push(way);
-      read.add(e);
     }
     // Candidates: named void blocks that are statements of a list (the tail goes after them).
     for (const c of e.children) {
@@ -655,38 +653,40 @@ function foldBranchTails(fn: WasmFunction): boolean {
 
   const edits = new Map<Expression, Expression>();
   const after = new Map<Expression, readonly Expression[]>();
+  /** The lists a tail was put into: what they end with now is read in the next call. */
+  const grown = new Set<Container>();
   for (const [b, list] of candidates) {
     // Every branch to the label must be one of its plain `br`s: a `br_if`, a `br_table` or a
     // `br_on_*` to it is a way in whose tail cannot be cut.
     const into = ways.get(b.label) ?? [];
     if (into.length === 0 || other.has(b.label) || twice.has(b.label)) continue;
     if (brs.get(b.label) !== into.length) continue;
+    if (grown.has(b) || into.some((w) => grown.has(w.container))) continue;
     const fold = commonWayTail(b, into);
     if (fold === null) continue;
     const { lists, depth } = fold;
     const tail = lists[0]!.items.slice(-depth);
-    // A tail with a block in it may hold another candidate, or an edit made above.
-    const holdsBlocks = tail.some(declaresLabel);
-    if (holdsBlocks && after.size > 0) break;
     after.set(b, tail);
     for (const { container, items, br } of lists) {
       const kept = items.slice(0, items.length - depth);
       edits.set(container, { ...container, children: br ? [...kept, br] : kept });
     }
-    // The list the tail goes to now ends otherwise, for a block whose tail is read there.
-    if (holdsBlocks || read.has(list) || candidates.has(list as BlockExpr)) break;
+    grown.add(list);
   }
   if (after.size === 0) return false;
   // Top-down over the ORIGINAL nodes (an edited list keeps its original children, so the
-  // lists below it are still found by identity), each tail placed after its block.
+  // lists below it are still found by identity), each tail placed after its block. A tail is one
+  // of the original lists' own, so what was folded inside it, or at its own level, stays folded.
   const rebuild = deepFn<Expression, Expression>((e, of) => {
     const x = edits.get(e) ?? e;
     if (x.kind === ExpressionKind.Region || x.kind === ExpressionKind.Block) {
       const children: Expression[] = [];
-      for (const c of x.children) {
+      // Those still to place, the next one last.
+      const next = [...x.children].reverse();
+      for (let c = next.pop(); c !== undefined; c = next.pop()) {
         children.push(of(c));
         const tail = after.get(c);
-        if (tail !== undefined) pushAll(children, tail);
+        if (tail !== undefined) pushAll(next, [...tail].reverse());
       }
       return { ...x, children };
     }
@@ -694,15 +694,6 @@ function foldBranchTails(fn: WasmFunction): boolean {
   }, (e) => e);
   fn.body = rebuild(fn.body) as RegionExpr;
   return true;
-}
-
-/** Whether `e` holds a construct with a label. */
-function declaresLabel(e: Expression): boolean {
-  let found = false;
-  walkExpression(e, (x) => {
-    if (DECLARES_LABEL.has(x.kind) && (x as { label: string }).label !== '') found = true;
-  });
-  return found;
 }
 
 /** One way into a block's `end`: the list it ends, its statements before the `br` (if any). */
@@ -822,6 +813,8 @@ function foldBranchValues(fn: WasmFunction): boolean {
   /** The folded block that runs before a list's item, being its first operand. */
   const before = new Map<Expression, BlockExpr>();
   const cut = new Set<Expression>();
+  /** The values folded: one is written after its block, the others are gone. */
+  const moved = new Set<Expression>();
   for (const b of candidates) {
     if (other.has(b.label) || twice.has(b.label)) continue;
     const into = brs.get(b.label) ?? [];
@@ -839,13 +832,12 @@ function foldBranchValues(fn: WasmFunction): boolean {
     if (!values.every((x) => x.kind === v.kind && deepKey(x) === key)) continue;
     const parent = inList.has(b) ? undefined : firstOf.get(b);
     if (!inList.has(b) && parent === undefined) continue;
-    // A value with a block in it may hold another candidate, or an edit made above.
-    const holdsBlocks = values.some(declaresLabel);
-    if (holdsBlocks && folded.size > 0) break;
+    // A block that is itself such a value: the one or the other in a call.
+    if (moved.has(b) || values.some((x) => folded.has(x))) continue;
+    for (const x of values) moved.add(x);
     folded.set(b, { kids: falls ? b.children.slice(0, -1) : b.children, value: v });
     if (parent !== undefined) before.set(parent, b);
     for (const br of into) cut.add(br);
-    if (holdsBlocks) break;
   }
   if (folded.size === 0) return false;
   const rebuild = deepFn<Expression, Expression>((e, of) => {
@@ -856,7 +848,7 @@ function foldBranchValues(fn: WasmFunction): boolean {
     });
     if (cut.has(e)) return { ...(e as BreakExpr), values: [] };
     const own = folded.get(e);
-    if (own !== undefined) return inList.has(e) ? fold(e as BlockExpr) : own.value;
+    if (own !== undefined) return inList.has(e) ? fold(e as BlockExpr) : of(own.value);
     if (e.kind === ExpressionKind.Region || e.kind === ExpressionKind.Block) {
       const children: Expression[] = [];
       for (const c of e.children) {
@@ -864,7 +856,7 @@ function foldBranchValues(fn: WasmFunction): boolean {
         if (first !== undefined) children.push(fold(first));
         children.push(of(c));
         const value = folded.get(c)?.value;
-        if (value !== undefined) children.push(value);
+        if (value !== undefined) children.push(of(value));
       }
       return { ...e, children };
     }

@@ -26,7 +26,9 @@
  * So such a consumer is taken apart: it never runs, and what it stood for is its
  * real operands up to the transfer, evaluated in order, then the transfer —
  * several statements where one expression stood, which `mapWithSequences`
- * places. A consumer whose transfer is a bare `unreachable` is left alone: the
+ * places. The transfer may stand deeper, in an operand's own operands: `(select (pop) (call $two)
+ * (i32.xor (throw $e) (i32.const 4)))` is typed by its `xor` and never runs either. A consumer
+ * whose transfer is a bare `unreachable`, with nothing real before it, is left alone: the
  * phantom traps first instead of it, and a trap is a trap (upstream decodes
  * `unreachable; i32.add` as `(i32.add (unreachable) (unreachable))`, and the
  * fixture pinning that stays a fixed point).
@@ -145,6 +147,20 @@ export function evaluated(e: Expression): Expression {
 }
 
 /**
+ * Whether evaluating `e` never gets to its end: it, or something among its operands at any depth,
+ * is typed `unreachable`. Its own type does not say: `(i32.xor (throw $e) (i32.const 4))` is an
+ * `i32`. Not what stands in a construct's body, after which the stack is as its header says.
+ */
+export function neverReturns(e: Expression): boolean {
+  const work = [e];
+  for (let n = work.pop(); n !== undefined; n = work.pop()) {
+    if (typeOf(n) === Unreachable) return true;
+    for (const o of operandsInOrder(n)) work.push(o);
+  }
+  return false;
+}
+
+/**
  * Takes apart every consumer in `body` whose leading operands are phantoms
  * (`isPhantom`) followed by a transfer that is not a bare `unreachable` — see
  * the module doc. Returns the body, rebuilt where anything changed.
@@ -155,13 +171,17 @@ export function collapsePhantomConsumers(
 ): RegionExpr {
   return mapWithSequences(body, (n) => {
     const ops = operandsInOrder(n);
-    const t = ops.findIndex((o) => !isPhantom(o) && typeOf(o) === Unreachable);
+    if (!ops.some(isPhantom)) return n; // nothing runs early
+    // 🔧 It asked for an operand TYPED unreachable, so the `select` above kept its phantom: from
+    // -O2 the program trapped before its call and its throw (random programs, 2026-12-23).
+    const t = ops.findIndex((o) => !isPhantom(o) && neverReturns(o));
     if (t <= 0) return n;
     const transfer = ops[t]!;
-    if (transfer.kind === ExpressionKind.Unreachable) return n;
     const before = ops.slice(0, t);
     if (!before.some(isPhantom)) return n; // real values below it: nothing runs early
-    const sequence = [...before.filter((o) => !isPhantom(o)).map(evaluated), transfer];
+    const real = before.filter((o) => !isPhantom(o));
+    if (transfer.kind === ExpressionKind.Unreachable && real.length === 0) return n;
+    const sequence = [...real.map(evaluated), evaluated(transfer)];
     // A sequence's last statement must never fall through. The `transfer` is
     // only TYPED unreachable — that may be because ITS operands do not return,
     // and its own instruction still pushes when written: `unreachable

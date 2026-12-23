@@ -43,6 +43,7 @@ const SILENT_MS = 60_000;
 /** Fewer programs that print, or modules compared, means the check stopped looking. */
 const MIN_PRINTING = 360;
 const MIN_MODULES = 2200;
+const MIN_LEGACY = 6;
 
 const args = process.argv.slice(2);
 const option = (name: string): string | undefined =>
@@ -82,7 +83,7 @@ function program(name: string): Item {
   };
 }
 
-function specModule(input: SpecInput, modes: readonly string[]): Item {
+function specModule(input: SpecInput, kind: 'module' | 'legacy', modes: readonly string[]): Item {
   return {
     name: input.name,
     modes,
@@ -91,7 +92,7 @@ function specModule(input: SpecInput, modes: readonly string[]): Item {
       const v128 = new Map(input.v128 ?? []);
       const want = outcomes(bytes, input.invokes, v128);
       return {
-        count: want[0]!.startsWith('INVALID') ? `refused ${input.name}` : 'module',
+        count: want[0]!.startsWith('INVALID') ? `refused ${input.name}` : kind,
         differs: (m) => {
           const got = outcomes(optimizeAs(bytes, m), input.invokes, v128);
           const at = want.findIndex((w, i) => got[i] !== w);
@@ -107,10 +108,17 @@ function specModule(input: SpecInput, modes: readonly string[]): Item {
 const items: Item[] = [
   ...programNames().map(program),
   ...(programsOnly ? [] : [
-    ...collectInputs(spec!, '', true).map((i) => specModule(i, PASSES)),
-    ...collectInputs(legacy!, 'legacy/', true).map((i) => specModule(i, [...levels, ...PASSES])),
+    ...collectInputs(spec!, '', true).map((i) => specModule(i, 'module', PASSES)),
+    ...collectInputs(legacy!, 'legacy/', true).map((i) =>
+      specModule(i, 'legacy', [...levels, ...PASSES])
+    ),
   ]),
 ].filter((i) => only === undefined || i.name.includes(only));
+
+if (items.length === 0) {
+  console.error(`nothing to compare: no module's name holds ${JSON.stringify(only)}`);
+  process.exit(2);
+}
 
 const part = workerPart();
 if (part !== undefined) {
@@ -161,7 +169,9 @@ if (part !== undefined) {
   for (const f of failures.slice(0, 40)) console.log(`  ✗ ${f}`);
   console.log(
     `result fidelity: ${n('printing') + n('silent')} programs (${n('printing')} print), ` +
-      `${n('module')} spec modules (${n('refused')} the engine refuses); ${n('same')} optimized ` +
+      `${n('module')} spec modules, ${n('legacy')} legacy (${n('refused')} the engine refuses); ${
+        n('same')
+      } optimized ` +
       `outputs do what the input does, ${n('flat')} refused by Flatten as by design, ` +
       `${failures.length} failed`,
   );
@@ -173,6 +183,9 @@ if (part !== undefined) {
       process.exitCode = 1;
     };
     few('programs print', n('printing'), MIN_PRINTING);
-    if (!programsOnly) few('spec modules compared', n('module'), MIN_MODULES);
+    if (!programsOnly) {
+      few('spec modules compared', n('module'), MIN_MODULES);
+      few('legacy exception modules compared', n('legacy'), MIN_LEGACY);
+    }
   }
 }

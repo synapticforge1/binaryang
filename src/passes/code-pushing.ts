@@ -74,6 +74,12 @@ export class CodePushingPass implements Pass {
 
 registerPass(CodePushingPass);
 
+/**
+ * The statements before a push point that may move past it, counted back from it. Upstream has no
+ * limit: 8,000 sets before 8,000 `br_if`s were each looked at 8,000 times, 9 s.
+ */
+export const MAX_PUSHED_BACK = 500;
+
 function pushFunction(fn: WasmFunction): void {
   const num = fn.locals.length;
   const params = fn.sig.params.length;
@@ -141,6 +147,7 @@ function pushList(
       continue;
     }
     if (firstPushable !== -1 && isPushPoint(list[i]!)) {
+      firstPushable = Math.max(firstPushable, i - MAX_PUSHED_BACK);
       // Into the if first, which does not move the push point; then past the push point.
       if (optimizeIntoIf(list, firstPushable, i, isPushable, effects, numGets)) changed = true;
       // Nothing needs to pass a final element: nothing could use it after.

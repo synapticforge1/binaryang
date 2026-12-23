@@ -92,6 +92,18 @@ const GROWTH: readonly Growth[] = [
     [1],
   ],
   [
+    // 9.2 s before, 1.1 now: every set was looked at again at each branch.
+    '8,000 sets before 8,000 branches they all pass',
+    'CodePushing',
+    `(module (func (export "g") (param i32) (result i32) (local ${'i32 '.repeat(8000)})
+      (block $out ${rep(8000, (i) => `(local.set ${i + 1} (i32.const ${i}))`)}
+      ${rep(8000, () => '(br_if $out (local.get 0))')}
+      ${rep(8000, (i) => `(drop (local.get ${i + 1}))`)} (return (local.get 8000)))
+      (i32.const -1)))`,
+    5000,
+    [0],
+  ],
+  [
     // 5.9 s before, 0.07 now: after each block lifted, the walk began again.
     '8,000 block operands of one instruction',
     'MergeBlocks',
@@ -151,20 +163,56 @@ describe('optimizer: work grows with the module, not with its square', () => {
     assertEquals(cfg.handlers.size, 50);
   });
 
-  it('CodeFolding folds every block of a long function, not the first 1,000', () => {
-    const wat = `(module (global $n (mut i32) (i32.const 0))
-      (func $f (param i32) (global.set $n (i32.add (global.get $n) (local.get 0))))
-      (func (export "g") (param i32) (result i32) ${
-      rep(1500, (i) =>
-        `(block $b${i} (if (local.get 0) (then (call $f (i32.const 1)) (call $f (i32.const 2))
-          (br $b${i}))) (call $f (i32.const 1)) (call $f (i32.const 2)))`)
-    } (global.get $n)))`;
-    const m = readForPasses(binary(wat));
+  // Each kind of place a block's equal endings go to, and of thing they hold: a fold there ended
+  // the walk, so a function took one walk for each block, and stopped at 1,000 (up to 16 s).
+  const BLOCKS = 1500;
+  const calls = '(call $f (i32.const 1)) (call $f (i32.const 2))';
+  const holdsAnIf = `(if (local.get 0) (then ${calls}) (else (call $f (i32.const 3))))`;
+  const blocks = (tail: string) =>
+    rep(BLOCKS, (i) => `(block $b${i} (if (local.get 0) (then ${tail} (br $b${i}))) ${tail})`);
+  const value = '(if (result i32) (local.get 0) (then (call $f (i32.const 3)) (i32.const 1)) ' +
+    '(else (i32.const 3)))';
+  const values = rep(
+    BLOCKS,
+    (i) =>
+      `(call $f (block $v${i} (result i32) (if (local.get 0) (then (br $v${i} ${value})))
+      (call $f (i32.const 0)) ${value}))`,
+  );
+  const places: readonly (readonly [string, string])[] = [
+    ['in the function', blocks(calls)],
+    ['in a block', `(block $o ${blocks(calls)} (br_if $o (local.get 0)) (call $f (i32.const 0)))`],
+    [
+      'in a loop',
+      `(block $x (loop $top ${blocks(calls)} (br_if $x (i32.const 1)) (br $top)))`,
+    ],
+    ['with an `if` in each ending', blocks(holdsAnIf)],
+    ['with an `if` in each value', values],
+  ];
+  for (const [where, body] of places) {
+    it(`CodeFolding folds each of ${BLOCKS} blocks ${where}`, () => {
+      const before = binary(`(module (global $n (mut i32) (i32.const 0))
+        (func $f (param i32) (global.set $n (i32.add (global.get $n) (local.get 0))))
+        (func (export "g") (param i32) (result i32) ${body} (global.get $n)))`);
+      const t = cpuMs();
+      const after = optimizeAs(before, 'CodeFolding');
+      const took = cpuMs() - t;
+      assert(after.length < before.length * 0.8, `${before.length} bytes -> ${after.length}`);
+      // Nothing left for a second run: it stopped after 1,000.
+      assertEquals(optimizeAs(after, 'CodeFolding').length, after.length);
+      for (const a of [0, 1]) assertEquals(run(after, 'g', [a]), run(before, 'g', [a]));
+      assert(took < 3000, `${took | 0} ms of CPU`);
+    });
+  }
+
+  it('CodeFolding takes 140,000 equal statements out of both arms of an `if`', () => {
+    // Refused as "nests deeper than this tool can follow": they were passed as arguments.
+    const arm = 'nop '.repeat(140_000);
+    const m = readForPasses(binary(`(module (func (export "g") (param i32) (result i32) (local i32)
+      (if (local.get 0) (then (local.set 1 (i32.const 5)) ${arm}) (else ${arm})) (local.get 1)))`));
     new PassRunner(m, {}).add('CodeFolding').run();
     const after = writeWasm(m);
-    // Two calls of 4 bytes left of the four, for every block.
-    assert(after.length < 1500 * 20, `${after.length} bytes`);
-    for (const a of [0, 1]) assertEquals(run(after, 'g', [a]), 4500);
+    assert(after.length < 150_000, `${after.length} bytes`);
+    assertEquals(run(after, 'g', [1]), 5);
   });
 });
 

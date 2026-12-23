@@ -101,7 +101,12 @@ import type { ValueType } from '../ir/gc-types.ts';
 import { Unreachable } from '../ir/types.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { mapExpression, mapWithSequences, visitChildren, walkExpression } from '../ir/walk.ts';
-import { collapsePhantomConsumers, evaluated, operandsInOrder } from '../ir/phantoms.ts';
+import {
+  collapsePhantomConsumers,
+  evaluated,
+  neverReturns,
+  operandsInOrder,
+} from '../ir/phantoms.ts';
 import { varIndex } from '../ir/ir.ts';
 import { pushAll } from '../core/arrays.ts';
 
@@ -280,7 +285,13 @@ function collapseDeadConsumers(
   // maps make. Every marked node is replaced, so none reaches the output.
   let holdsDiscarded = false;
   walkExpression(f.body as unknown as Expression, (e) => {
-    if (operandsInOrder(e).some((o) => discarded.has(o))) {
+    const ops = operandsInOrder(e);
+    // A call of several results is never in `discarded`: asked about here.
+    const several = ops.findIndex((o) => Array.isArray(typeOf(o)));
+    if (
+      ops.some((o) => discarded.has(o)) ||
+      (several >= 0 && ops.slice(several + 1).some(neverReturns))
+    ) {
       (e as unknown as Record<symbol, true>)[TAKES_DISCARDED] = true;
       holdsDiscarded = true;
     }

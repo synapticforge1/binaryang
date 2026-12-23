@@ -191,6 +191,7 @@ import { BrOnOp, locOf } from '../ir/ir.ts';
 import { countImports } from '../ir/ir.ts';
 import type { RelocMark } from '../ir/ir.ts';
 import { pushAll } from '../core/arrays.ts';
+import { commitPending, PlaceholderBudget } from '../ir/placeholders.ts';
 
 // ---------------------------------------------------------------------------
 // WAST Script types
@@ -1095,12 +1096,14 @@ function namesByIndex(scope: Map<string, number>): Map<number, string> | undefin
   return names;
 }
 
+/** So many operand placeholders; none, and an error, past the module's budget of them. */
+type Missing = (count: number, loc: Location) => Expr[];
+
 /** Pop `n` operands from stack (right-to-left order: last-in first-out). */
-function popN(ctx: ExprCtx, n: number, fallback: Location): Expr[] {
-  const result: Expr[] = [];
-  for (let i = 0; i < n; i++) {
-    result.unshift(ctx.stack.pop() ?? operandPlaceholder(fallback));
-  }
+function popN(ctx: ExprCtx, n: number, fallback: Location, missing: Missing): Expr[] {
+  const has = Math.min(n, ctx.stack.length);
+  const result = missing(n - has, fallback);
+  pushAll(result, ctx.stack.splice(ctx.stack.length - has, has));
   return result;
 }
 
@@ -1112,10 +1115,14 @@ function popN(ctx: ExprCtx, n: number, fallback: Location): Expr[] {
  * More are kept: that module is invalid, and dropping one would hide it.
  * Unknown arity keeps what was given.
  */
-function carried(values: Expr[], arity: number | undefined, loc: Location): Expr[] {
+function carried(
+  values: Expr[],
+  arity: number | undefined,
+  loc: Location,
+  missing: Missing,
+): Expr[] {
   if (arity === undefined || values.length >= arity) return values;
-  const missing = Array.from({ length: arity - values.length }, () => operandPlaceholder(loc));
-  return [...missing, ...values];
+  return [...missing(arity - values.length, loc), ...values];
 }
 
 /**
@@ -1163,10 +1170,7 @@ function pushStmt(ctx: ExprCtx, expr: Expr): void {
   // Pending VALUES are committed so their order survives; a `pop` placeholder
   // is not one — it stands for a value a later instruction will consume, and it
   // stays on the stack (as in the binary reader's `pushStmt`).
-  const held = ctx.stack.filter((e) => e.kind === 'pop');
-  for (const e of ctx.stack) if (e.kind !== 'pop') ctx.stmts.push(e);
-  ctx.stack.length = 0;
-  pushAll(ctx.stack, held);
+  commitPending(ctx.stack, ctx.stmts);
   ctx.stmts.push(expr);
 }
 
@@ -1319,7 +1323,15 @@ export class WastParser {
 
   constructor(tokens: readonly Token[]) {
     this.tokens = tokens;
+    this.placeholders = new PlaceholderBudget(tokens.length);
   }
+
+  /** The operand placeholders made so far. */
+  private readonly placeholders: PlaceholderBudget;
+  private readonly missing: Missing = (n, loc) =>
+    this.placeholders.take(n, (why) => this.error(loc, why))
+      ? Array.from({ length: n }, () => operandPlaceholder(loc))
+      : [];
 
   // -------------------------------------------------------------------------
   // Token stream
@@ -1707,7 +1719,7 @@ export class WastParser {
    */
   private pushProduced(ctx: ExprCtx, expr: Expr, loc: Location, count?: number): void {
     const n = count ?? this.resultCount(expr) ?? 1;
-    for (let i = 1; i < n; i++) ctx.stack.push(operandPlaceholder(loc));
+    if (n > 1) pushAll(ctx.stack, this.missing(n - 1, loc));
     ctx.stack.push(expr);
   }
 
@@ -1814,10 +1826,10 @@ export class WastParser {
         const savedPos = this.pos;
         const savedErrors = this.errors.length;
         this.parseVar();
-        const n = this.parseNatOrInt();
+        const n = this.parseElementCount();
         this.pos = savedPos;
         this.errors.length = savedErrors;
-        return n === null || n < 0n || n > 0xffffffffn ? -1 : Number(n);
+        return n;
       }
       case TokenType.StructNew:
       case TokenType.StructNewDesc: {
@@ -2352,12 +2364,8 @@ export class WastParser {
       this.error(this.loc(), 'expected limit initial value');
       return null;
     }
-    const initText = (this.consume() as LiteralToken).literal.text;
-    const initN = parseNatText(initText);
-    if (initN === null) {
-      this.error(initTok.loc, 'invalid limit');
-      return null;
-    }
+    const initN = this.parseNatural();
+    if (initN === null) return null;
     this.checkLimitRange(initN, initTok.loc);
     // Kept as the EXACT bigint the source wrote. `Number(initN)` used to round
     // anything past 2^53, so a 64-bit limit at the top of its range arrived as
@@ -2366,8 +2374,7 @@ export class WastParser {
     let max: bigint | undefined;
     if (this.peek() === TokenType.Nat || this.peek() === TokenType.Int) {
       const maxTok = this.peekToken();
-      const maxText = (this.consume() as LiteralToken).literal.text;
-      const maxN = parseNatText(maxText);
+      const maxN = this.parseNatural();
       if (maxN !== null) {
         this.checkLimitRange(maxN, maxTok.loc);
         max = maxN;
@@ -2413,12 +2420,12 @@ export class WastParser {
     const psLoc = this.loc();
     this.drop();
     this.drop();
-    const n = this.peek() === TokenType.Nat || this.peek() === TokenType.Int
-      ? parseNatText((this.consume() as LiteralToken).literal.text)
-      : null;
+    const n = this.parseNatural();
     let log2: number | undefined;
-    if (n === null || n <= 0n || (n & (n - 1n)) !== 0n) {
-      this.error(psLoc, `page size must be a power of two: ${n ?? '?'}`);
+    if (n === null) {
+      // Reported.
+    } else if (n <= 0n || (n & (n - 1n)) !== 0n) {
+      this.error(psLoc, `page size must be a power of two: ${n}`);
     } else {
       log2 = n.toString(2).length - 1;
     }
@@ -4152,8 +4159,10 @@ export class WastParser {
     // 2. Dry-run to skip over immediates. Suppress errors so a malformed
     //    immediate is only reported once (during the real pass below).
     const savedErrorCount = this.errors.length;
+    const placeholders = this.placeholders.made;
     this.buildPlainExpr(tok, loc, []);
     this.errors.length = savedErrorCount;
+    this.placeholders.made = placeholders;
 
     // 3. Sub-expression loop. Only `(`-prefixed folded sub-expressions are
     //    valid here per WAT grammar; immediates have already been consumed.
@@ -4226,7 +4235,9 @@ export class WastParser {
     } else {
       const deficit = nInputs - innerCtx.stmts.length;
       const available = Math.min(deficit, ctx.stack.length);
-      operands = available > 0 ? [...popN(ctx, available, loc), ...innerCtx.stmts] : innerCtx.stmts;
+      operands = available > 0
+        ? [...popN(ctx, available, loc, this.missing), ...innerCtx.stmts]
+        : innerCtx.stmts;
       // 🔧 What is STILL missing comes from below — values an earlier
       // instruction left that a statement (`nop`, a `local.set`) moved off this
       // stack. Those are the LEADING operands, so the placeholders go in FRONT,
@@ -4237,11 +4248,7 @@ export class WastParser {
       // where wat2wasm's module returns 10, at -O2 (open-work 10's probe,
       // 2026-10-06). Not for a branch: its carried values are optional (Bug F).
       if (operands.length < nInputs && !KEEPS_CARRIED.has(tt2)) {
-        const missing = Array.from(
-          { length: nInputs - operands.length },
-          () => operandPlaceholder(loc),
-        );
-        operands = [...missing, ...operands];
+        operands = [...this.missing(nInputs - operands.length, loc), ...operands];
       }
     }
 
@@ -4848,7 +4855,7 @@ export class WastParser {
       operands = [...ctx.stack];
       ctx.stack.length = 0;
     } else {
-      operands = popN(ctx, nInputs, loc);
+      operands = popN(ctx, nInputs, loc, this.missing);
     }
 
     const expr = this.buildPlainExpr(tok, loc, operands);
@@ -4913,7 +4920,7 @@ export class WastParser {
         // produced binaries that V8 rejected as missing operands.
         return {
           kind: 'return',
-          values: carried(operands, this.labels[0]?.arity, loc),
+          values: carried(operands, this.labels[0]?.arity, loc, this.missing),
           loc,
         } as ReturnExpr;
       case TokenType.Br: {
@@ -4925,7 +4932,7 @@ export class WastParser {
         return {
           kind: 'br',
           target: v,
-          values: carried(operands, this.branchArity(v), loc),
+          values: carried(operands, this.branchArity(v), loc, this.missing),
           loc,
         } as BrExpr;
       }
@@ -4961,7 +4968,7 @@ export class WastParser {
         const arity = this.branchArity(v);
         const values = arity === undefined
           ? operands.slice(0, -1).filter((e) => e.kind !== 'pop')
-          : carried(operands.slice(0, -1), arity, loc);
+          : carried(operands.slice(0, -1), arity, loc, this.missing);
         return { kind: 'br', target: v, condition: cond, values, loc } as BrExpr;
       }
       case TokenType.BrOnNull:
@@ -4986,6 +4993,7 @@ export class WastParser {
             operands.slice(0, -1),
             tt === TokenType.BrOnNonNull ? Math.max(arity - 1, 0) : arity,
             loc,
+            this.missing,
           );
         return {
           kind: 'br_on',
@@ -5064,7 +5072,12 @@ export class WastParser {
         // fix 9 linear text pops the default target's values too (see
         // `branchInputCount`), and one the region does not hold is a `pop`,
         // as for `br`.
-        const values = carried(operands.slice(0, -1), this.branchArity(defaultTarget), loc);
+        const values = carried(
+          operands.slice(0, -1),
+          this.branchArity(defaultTarget),
+          loc,
+          this.missing,
+        );
         return {
           kind: 'br_table',
           targets,
@@ -5527,9 +5540,7 @@ export class WastParser {
         // the elements in `operands`; the count is recoverable from the array
         // length, so we don't keep N as a separate field.
         const typeVar = this.parseVar() ?? varIndex(0);
-        // Consume the count immediate (validation will check it matches
-        // operands.length).
-        this.parseNatOrInt();
+        this.parseElementCount();
         return {
           kind: 'array.new_fixed',
           typeVar,
@@ -6098,6 +6109,38 @@ export class WastParser {
     }
   }
 
+  /** `array.new_fixed`'s count, a `u32`: 0, and an error, for anything else. */
+  private parseElementCount(): number {
+    // 🔧 A count that was missing, signed or past a u32 was ignored, and the
+    // instruction took whatever the stack held (the 4.3.0 review).
+    const loc = this.loc();
+    const n = this.parseNatural();
+    if (n === null) return 0;
+    if (n > 0xffff_ffffn) {
+      this.error(loc, `i32 constant out of range: ${n}`);
+      return 0;
+    }
+    return Number(n);
+  }
+
+  /**
+   * A natural number, or `null` and an error. The grammar's `u32` and `u64` carry no sign:
+   * `+1` is another token, not a small number. A signed one is consumed, as the number it was
+   * meant to be.
+   */
+  private parseNatural(): bigint | null {
+    const tok = this.peekToken();
+    const n = this.parseNatOrInt();
+    if (n !== null && tok.tokenType === TokenType.Nat) return n;
+    this.error(
+      tok.loc,
+      tok.tokenType === TokenType.Int
+        ? `expected a natural number, got ${(tok as LiteralToken).literal.text}`
+        : 'expected a natural number',
+    );
+    return null;
+  }
+
   private parseNatOrInt(): bigint | null {
     const tt = this.peek();
     if (tt !== TokenType.Nat && tt !== TokenType.Int) return null;
@@ -6297,7 +6340,7 @@ export class WastParser {
     if (bt.kind !== 'func_type') return undefined;
     const types = this.blockSig(bt).params;
     if (types.length === 0) return undefined;
-    return { types: [...types], values: popN(ctx, types.length, loc) };
+    return { types: [...types], values: popN(ctx, types.length, loc, this.missing) };
   }
 
   private parseBlockType(): BlockType {
@@ -6856,17 +6899,8 @@ export class WastParser {
         this.drop();
         return { kind };
       }
-      const next = this.peek();
-      if (next !== TokenType.Nat && next !== TokenType.Int) {
-        this.error(this.loc(), `expected a host reference index, got ${tokenName(next)}`);
-        return null;
-      }
-      const tok = this.consume() as LiteralToken;
-      const n = parseNatText(tok.literal.text);
-      if (n === null) {
-        this.error(tok.loc, `invalid host reference index: ${tok.literal.text}`);
-        return null;
-      }
+      const n = this.parseNatural();
+      if (n === null) return null;
       this.expect(TokenType.Rpar);
       return { kind, value: Number(n) };
     }

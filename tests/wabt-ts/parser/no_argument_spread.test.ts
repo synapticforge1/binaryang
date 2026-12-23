@@ -19,12 +19,28 @@ import { formatErrors } from '../../../src/core/error.ts';
 import { pushAll, replaceAll } from '../../../src/core/arrays.ts';
 
 /**
- * A call whose arguments include a spread, over any number of lines: `f(...x)`, `f(a, ...x)` — not
- * `[...x]` or `{...x}`. ANY function's: the scan named `push`, `max` and the like until 2026-12-22,
- * when `stackUse(...statements)` passed it and refused the 300,000 below. A rest parameter of a
- * named function matches too: take a list instead.
+ * Where a call's arguments include a spread, over any number of lines: `f(...x)`, `f(a, ...x)` —
+ * not `[...x]` or `{...x}`, nor a rest parameter (`...x: T`). ANY function's: the scan named
+ * `push`, `max` and the like until 2026-12-22, when `stackUse(...statements)` passed it and refused
+ * the 300,000 below. And whatever stands before the spread: brackets are balanced back to the
+ * call's own, since `out.push({ ...a, b: f(c) }, ...tail)` passed a pattern that stopped at one.
  */
-const CALL_SPREAD = /\b[\w$]+\((?:[^()[\]{}'"`]*?,)?\s*\.\.\./g;
+function callSpreads(source: string): number[] {
+  // Text in quotes holds dots and brackets that are not code; the same length keeps the lines. A
+  // spread follows a `(` or a `,`: the dots a template begins with do not.
+  const code = source.replace(/'(?:[^'\\\n]|\\.)*'/g, (s) => `'${' '.repeat(s.length - 2)}'`);
+  const found: number[] = [];
+  for (const { index } of code.matchAll(/(?<=[(,]\s*)\.\.\.(?=[\w$([{])(?![\w$]+\??\s*:)/g)) {
+    let depth = 0;
+    let i = index - 1;
+    for (; i >= 0; i--) {
+      if (')]}'.includes(code[i]!)) depth++;
+      else if ('([{'.includes(code[i]!) && depth-- === 0) break;
+    }
+    if (code[i] === '(' && /[\w$)\]>]$/.test(code.slice(Math.max(0, i - 1), i))) found.push(index);
+  }
+  return found;
+}
 /** A line that is all comment: a doc comment's body, or `//`. */
 const COMMENT = /^\s*(\*|\/\/|\/\*)/;
 
@@ -40,9 +56,9 @@ describe('C9 — no append by argument spread in src/', () => {
           files++;
           const lines = (await fsx.readTextFile(url)).split('\n');
           const code = lines.map((l) => COMMENT.test(l) ? '' : l).join('\n');
-          for (const m of code.matchAll(CALL_SPREAD)) {
-            const line = code.slice(0, m.index).split('\n').length;
-            offenders.push(`${url.pathname.split('/src/')[1]}:${line}: ${m[0]}`);
+          for (const at of callSpreads(code)) {
+            const line = code.slice(0, at).split('\n').length;
+            offenders.push(`${url.pathname.split('/src/')[1]}:${line}: ${lines[line - 1]!.trim()}`);
           }
         }
       }
@@ -61,9 +77,11 @@ describe('C9 — no append by argument spread in src/', () => {
         'a.push(x, ...b)',
         'stackUse(...rest, ...last.values)',
         'f(\n  a,\n  ...b,\n)',
+        'out.push({ ...a, b: f(c) }, ...tail)',
+        "f('(', [1], ...rest)",
       ]
     ) {
-      assert(bad.search(CALL_SPREAD) >= 0, bad);
+      assert(callSpreads(bad).length >= 1, bad);
     }
     for (
       const ok of [
@@ -72,9 +90,11 @@ describe('C9 — no append by argument spread in src/', () => {
         'out.push({ ...n, values: [], ...(c ? { x } : {}) });',
         'pushAll(a, b)',
         'const [x, ...rest] = a;',
+        'function f(a: A, ...rest: B[]) {}',
+        "log('...done')",
       ]
     ) {
-      assert(ok.search(CALL_SPREAD) < 0, ok);
+      assert(callSpreads(ok).length === 0, ok);
     }
   });
 

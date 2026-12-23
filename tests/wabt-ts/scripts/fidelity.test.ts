@@ -9,7 +9,7 @@ import { describe, it } from 'node:test';
 import { assert, assertEquals, assertStringIncludes } from '@std/assert';
 import { fileURLToPath } from 'node:url';
 
-import { NOT_ALONE, PASSES } from '../../../scripts/random/compare.ts';
+import { behaviour, NOT_ALONE, PASSES } from '../../../scripts/random/compare.ts';
 import { runPool } from '../../../scripts/fidelity/pool.ts';
 import {
   outcomeDifference,
@@ -91,5 +91,22 @@ describe('result fidelity: its workers', () => {
   it('one that dies fails', async () => {
     const { failures } = await pool('dies', 0);
     assertEquals(failures, ['item 2: its worker ended early']);
+  });
+});
+
+describe('the random check tells one exception from another', () => {
+  const ends = (body: string) =>
+    behaviour(
+      wat2wasm(`(module (tag $e (export "e")) (tag $v (export "v") (param i32)) (tag $h)
+        (func (export "f") (param i32 i32) (result i32) ${body}))`).binary,
+    ).split(' | ')[0];
+
+  it('by its tag and by its value: each was "exception"', () => {
+    assertEquals(ends('(throw $e)'), 'exception e');
+    assertEquals(ends('(throw $v (i32.const 7))'), 'exception v 7');
+    assertEquals(ends('(throw $v (i32.const 8))'), 'exception v 8');
+    assertEquals(ends('(throw $h)'), 'exception of no exported tag');
+    assertEquals(ends('(unreachable)'), ends('(unreachable)'));
+    assert(ends('(unreachable)')!.startsWith('trap: '));
   });
 });

@@ -25,6 +25,17 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   levels": it now folds as many as fit.
 - **Output change. `--code-folding` folds every place it can in a long function.** It stopped after
   1,000 rounds of one place each. Nothing in the benchmark modules or the corpus changes.
+- **Fixed: a few bytes could use up all memory, and a small valid module minutes of time.**
+  `array.new_fixed` with a large count after an `unreachable` took memory for each operand that is
+  not there: a count of 1,000,000, in 30 bytes, about 1 GB. And every statement cost time for each
+  result of a call still waiting on the stack: 42 KB of a valid module took 26 s to read. A module
+  may now ask for 100,000 such values and one for each of its bytes (README, "Limits on untrusted
+  input"); more is an error. Through 4.2.0.
+- **Fixed: the text format takes no sign on a limit or a page size, and `array.new_fixed` needs its
+  count** ("expected a natural number"). `(memory +1)` was read as `(memory 1)`; a count that was
+  missing, signed or too large was ignored and made up from what stood before. Through 4.2.0.
+- **`--code-pushing` looks at most 500 statements back from a branch.** Thousands of sets before
+  thousands of branches took time by the square. Nothing in the corpus changes.
 - **Fixed: work and memory that grew with the square of a function's or module's size** in
   `--coalesce-locals` (many `catch`es in one function) and `--code-folding` (many equal endings),
   and memory in `--simplify-locals` (`-O4` on 4,000 plain statements needed over 330 MB, now under
