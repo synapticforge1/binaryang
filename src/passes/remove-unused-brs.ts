@@ -73,7 +73,7 @@ import type { WasmModule } from '../ir/module.ts';
 import { type BlockResult, requireIndex, type ValueType, varIndex, varName } from '../ir/ir.ts';
 import { None, Unreachable, ValType } from '../ir/types.ts';
 import { slots } from '../ir/derive-types.ts';
-import { operandsInOrder } from '../ir/phantoms.ts';
+import { isSealed, pushesNothing, stackUse } from '../ir/phantoms.ts';
 import {
   deepEffects,
   type Effects,
@@ -368,6 +368,11 @@ function _tablify<T extends Expression & { children: Expression[] }>(
       continue;
     }
     const value = first.value;
+    // The table stands in a block of its own.
+    if (!isSealed(value)) {
+      start++;
+      continue;
+    }
     let same: (x: Expression) => boolean;
     if (value.kind === ExpressionKind.LocalTee) {
       const local = requireIndex(value.var, 'local index');
@@ -632,7 +637,7 @@ function flowRecursive(e: Expression, tail: Reach): Expression {
     // it for the `end` (spec `unwind.wast`: `(i32.const 3) (block (i64.const 1) (br 1))`, invalid
     // at -O2 once the `br` went — found by the gate's spec-behaviour). So a list counts as
     // reaching an end only when everything before its last statement leaves nothing.
-    const end = children.slice(0, -1).every((c) => c.type === None) ? reached : _NONE;
+    const end = pushesNothing(children.slice(0, -1)) ? reached : _NONE;
     let changed = false;
     const out: Expression[] = [];
     for (const [i, c] of children.entries()) {
@@ -675,7 +680,7 @@ function flowRecursive(e: Expression, tail: Reach): Expression {
   switch (e.kind) {
     case ExpressionKind.Region: {
       const out = list(e.children, tail);
-      return out === null ? e : { ...e, children: out };
+      return out === null ? e : _regionWith(e, out);
     }
     case ExpressionKind.Block: {
       const end = e.type === None && blockParamsOf(e) === undefined ? own(e.label, true) : _NONE;
@@ -691,15 +696,15 @@ function flowRecursive(e: Expression, tail: Reach): Expression {
       return {
         ...e,
         condition,
-        ifTrue: ifTrue === null ? e.ifTrue : { ...e.ifTrue, children: ifTrue },
+        ifTrue: ifTrue === null ? e.ifTrue : _regionWith(e.ifTrue, ifTrue),
         ifFalse: e.ifFalse === null || ifFalse === null
           ? e.ifFalse
-          : { ...e.ifFalse, children: ifFalse },
+          : _regionWith(e.ifFalse, ifFalse),
       };
     }
     case ExpressionKind.Loop: {
       const out = list(e.body.children, e.type === None ? own(e.label, false) : _NONE);
-      return out === null ? e : { ...e, body: { ...e.body, children: out } };
+      return out === null ? e : { ...e, body: _regionWith(e.body, out) };
     }
     default: {
       const kids: Expression[] = [];
@@ -761,6 +766,16 @@ const FLOW_LEAVES: ReadonlySet<string> = new Set([
   ExpressionKind.Rethrow,
 ]);
 
+/**
+ * A region with other statements: its type is its last one's, so that an arm whose `br` went is no
+ * longer typed `unreachable`. 🔧 Left so, CodePushing took the arm for one that never finishes, and
+ * moved a set into the other although the code after the `if` reads it (release review of 4.3.0).
+ */
+function _regionWith(region: RegionExpr, children: Expression[]): RegionExpr {
+  const last = children[children.length - 1];
+  return { ...region, children, type: last === undefined ? None : typeOf(last) };
+}
+
 /** One node's rewrite: it yields `[child, tail]` for each child to rewrite, and gets it back. */
 type FlowSteps = Generator<[Expression, Reach], Expression, Expression>;
 
@@ -776,7 +791,7 @@ function* flowSteps(e: Expression, tail: Reach): FlowSteps {
     // it for the `end` (spec `unwind.wast`: `(i32.const 3) (block (i64.const 1) (br 1))`, invalid
     // at -O2 once the `br` went — found by the gate's spec-behaviour). So a list counts as
     // reaching an end only when everything before its last statement leaves nothing.
-    const end = children.slice(0, -1).every((c) => c.type === None) ? reached : _NONE;
+    const end = pushesNothing(children.slice(0, -1)) ? reached : _NONE;
     let changed = false;
     const out: Expression[] = [];
     for (const [i, c] of children.entries()) {
@@ -819,7 +834,7 @@ function* flowSteps(e: Expression, tail: Reach): FlowSteps {
   switch (e.kind) {
     case ExpressionKind.Region: {
       const out = yield* list(e.children, tail);
-      return out === null ? e : { ...e, children: out };
+      return out === null ? e : _regionWith(e, out);
     }
     case ExpressionKind.Block: {
       const end = e.type === None && blockParamsOf(e) === undefined ? own(e.label, true) : _NONE;
@@ -835,15 +850,15 @@ function* flowSteps(e: Expression, tail: Reach): FlowSteps {
       return {
         ...e,
         condition,
-        ifTrue: ifTrue === null ? e.ifTrue : { ...e.ifTrue, children: ifTrue },
+        ifTrue: ifTrue === null ? e.ifTrue : _regionWith(e.ifTrue, ifTrue),
         ifFalse: e.ifFalse === null || ifFalse === null
           ? e.ifFalse
-          : { ...e.ifFalse, children: ifFalse },
+          : _regionWith(e.ifFalse, ifFalse),
       };
     }
     case ExpressionKind.Loop: {
       const out = yield* list(e.body.children, e.type === None ? own(e.label, false) : _NONE);
-      return out === null ? e : { ...e, body: { ...e.body, children: out } };
+      return out === null ? e : { ...e, body: _regionWith(e.body, out) };
     }
     default: {
       const kids: Expression[] = [];
@@ -905,7 +920,7 @@ function _tailReturn(body: RegionExpr): RegionExpr {
   // (spec `unwind.wast`: `(i32.const 3) (i64.const 1) (return (i32.const 9))`).
   // Falling through instead would leave them as results: only when every
   // instruction before it leaves nothing.
-  if (children.some((c) => c.type !== None)) return body;
+  if (!pushesNothing(children)) return body;
   if (last.values.length === 1) children.push(last.values[0]!);
   return { ...body, children };
 }
@@ -961,11 +976,11 @@ function _optimizeIf(expr: IfExpr, shrink: number): Expression {
     _NUMERIC.has(typeOf(t.values[0]!))
   ) {
     // The value is now pushed BEFORE the condition: one it leaves for a later statement, or takes
-    // from an earlier one, would find it in the way ({@link _sealed}).
-    if (!_sealed(expr.condition)) return expr;
+    // from an earlier one, would find it in the way ({@link isSealed}).
+    if (!isSealed(expr.condition)) return expr;
     const value = _effectsOf(t.values[0]!);
     const cond = { ..._effectsOf(expr.condition), pop: false };
-    if (!hasSideEffects(value) && !invalidates(value, cond)) {
+    if (!hasSideEffects(value) && !invalidates(value, cond, true)) {
       return makeDrop(makeBreak(labelName(t.target), expr.condition, t.values));
     }
   }
@@ -989,14 +1004,14 @@ function _optimizeIf(expr: IfExpr, shrink: number): Expression {
     _NUMERIC.has(expr.type) && a !== undefined && b !== undefined && free(a) && free(b)
   ) {
     // 🔧 The arms are pushed BEFORE the condition, so it must use only values it makes itself and
-    // leave just its one ({@link _sealed}). Unchecked, `call $two; if (result i32) …; i32.add`
+    // leave just its one ({@link isSealed}). Unchecked, `call $two; if (result i32) …; i32.add`
     // — the call's first value used after the `if` — became a `select` that took that value as
     // its first arm (open-work 31 step 22). Its `pop`s, which {@link invalidates} would take as
     // clashing with anything, are then the condition's own.
-    if (!_sealed(expr.condition)) return expr;
+    if (!isSealed(expr.condition)) return expr;
     const arms = mergeEffects(mergeEffects(noEffects(), _effectsOf(a)), _effectsOf(b));
     const cond = { ..._effectsOf(expr.condition), pop: false };
-    if (!invalidates(arms, cond)) {
+    if (!invalidates(arms, cond, true)) {
       return makeSelect(a, b, expr.condition);
     }
   }
@@ -1058,37 +1073,6 @@ function _shallowCost(n: Expression): number {
 }
 
 /**
- * Whether `e`, emitted on its own, takes nothing from the stack below it and leaves its one value:
- * every `pop` in it stands for a value made inside it. The emitted code simulated: a node takes
- * one stack value per operand ({@link operandsInOrder}: a construct's own operands only, its body
- * being balanced by validation) and pushes its result's slots; a `pop` pushes nothing, as it
- * emits nothing. Below zero, a value came from outside; more than one at the end, a value made
- * inside is taken outside. Any `unreachable` node: no.
- */
-function _sealed(e: Expression): boolean {
-  // Post-order on an explicit stack (a condition may be deep: nesting option 2). A node is pushed
-  // twice: first to push its operands, then, `done`, to be emitted after them.
-  let depth = 0;
-  const work: { n: Expression; done: boolean }[] = [{ n: e, done: false }];
-  while (work.length > 0) {
-    const { n, done } = work.pop()!;
-    if (n.kind === ExpressionKind.Pop) continue;
-    const ops = operandsInOrder(n);
-    if (!done) {
-      work.push({ n, done: true });
-      for (let i = ops.length - 1; i >= 0; i--) work.push({ n: ops[i]!, done: false });
-      continue;
-    }
-    const t = typeOf(n);
-    if (t === Unreachable) return false;
-    depth -= ops.length;
-    if (depth < 0) return false;
-    depth += slots(t).length;
-  }
-  return depth === 1;
-}
-
-/**
  * Upstream's `restructureIf` for a dropped `br_if` with a value (open-work 31 step 59): a block
  * whose only branch is a `br_if` to itself, its first statement, its value dropped:
  *
@@ -1123,12 +1107,12 @@ function _droppedLeadingBrIf(
   const byCondition = deepEffects(condition);
   const byValue = deepEffects(value);
   if (!hasSideEffects(byValue)) {
-    if (invalidates(byCondition, byValue)) return null;
+    if (invalidates(byCondition, byValue, true)) return null;
     return makeIf(condition, makeRegion([value], t), makeRegion(rest, t), '', t);
   }
   const others = makeBlock(rest, null, t);
   const byRest = deepEffects(others);
-  if (hasSideEffects(byRest) || invalidates(byCondition, byRest)) return null;
+  if (hasSideEffects(byRest) || invalidates(byCondition, byRest, true)) return null;
   return makeSelect(value, others, condition, typeof t === 'object' ? t as ValueType : null);
 }
 
@@ -1167,6 +1151,8 @@ function _leadingBrIfToIf(
     const rest = block.children.slice(1);
     if (rest.some((c) => branchTargets(c).has(label))) return null;
     if (branchTargets(first.condition!).has(label)) return null;
+    // A value the condition leaves is read by `rest`, which moves into the arm (or by nothing).
+    if (!isSealed(first.condition!)) return null;
     return makeIf(makeUnary(UnaryOp.EqzI32, first.condition!), makeRegion(rest));
   }
   if (first?.kind !== ExpressionKind.Loop || blockParamsOf(first) !== undefined) return null;
@@ -1190,9 +1176,9 @@ function _leadingBrIfToIf(
   const exit = body[at] as BreakExpr;
   const rest = body.slice(at + 1);
   if (body.some((c, i) => i !== at && branchTargets(c).has(label))) return null;
-  if (branchTargets(exit.condition!).has(label)) return null;
+  if (branchTargets(exit.condition!).has(label) || !isSealed(exit.condition!)) return null;
   if (at > 0) {
-    if (body.slice(0, at).some((c) => c.type !== None)) return null;
+    if (!pushesNothing(body.slice(0, at))) return null;
     if (rest.some((c) => deepEffects(c).pop)) return null;
   }
   const stay = _negate(exit.condition!);
@@ -1267,7 +1253,7 @@ function _loopStatements(
     last.kind !== ExpressionKind.Break || last.condition !== undefined ||
     last.values.length !== 0 || labelName(last.target) !== loopLabel
   ) return null;
-  if (body.some((c, i) => i < n - 1 && c.type !== None)) return null;
+  if (!pushesNothing(body.slice(0, -1))) return null;
   for (let i = n - 2; i >= 0; i--) {
     const c = body[i]!;
     if (c.kind === ExpressionKind.If) {
@@ -1355,7 +1341,7 @@ function _deadUnreachable(
   if (prev.kind !== ExpressionKind.Loop || prev.type !== None) return block;
   const body = prev.body.children;
   if (body.length === 0 || body[body.length - 1]!.type !== Unreachable) return block;
-  if (block.children.slice(0, -1).some((c) => c.type !== None)) return block;
+  if (!pushesNothing(block.children.slice(0, -1))) return block;
   return { ...block, children: block.children.slice(0, -1) };
 }
 
@@ -1383,7 +1369,7 @@ function _optimizeBlock(
     // `(i32.eqz (br 0))` leaves an i32 that only the trailing `br` unwound); falling through
     // keeps it for the `end`, which -O2 then refused as invalid (issue #1, as `_dropFlowingBrs`
     // and `_tailReturn` already check).
-    if (rest.some((c) => c.type !== None)) return block;
+    if (!pushesNothing(rest)) return block;
     return { ...block, type: None, children: rest };
   }
 
@@ -1396,7 +1382,7 @@ function _optimizeBlock(
   if (
     last.kind === ExpressionKind.Switch && last.values.length === 0 &&
     [...last.targets, last.defaultTarget].every((v) => v.kind === 'name') &&
-    block.children.slice(0, -1).every((c) => c.type === None)
+    pushesNothing(block.children.slice(0, -1))
   ) {
     const other = labelName(last.defaultTarget);
     const odd = last.targets.flatMap((v, i) => (labelName(v) === other ? [] : [i]));
@@ -1426,6 +1412,9 @@ function _optimizeBlock(
   ) {
     const rest = block.children.slice(0, -1);
     if (rest.some((c) => c.type !== None)) return block;
+    // The values may be ones `rest` left (`pop`s); nothing may be under them.
+    const use = stackUse([...rest, ...last.values]);
+    if (use !== undefined && use.leaves !== slots(typeOf(block)).length) return block;
     const value = last.values[0]!;
     if (
       last.values.length === 1 && rest.length === 0 && typeOf(value) === block.type &&
@@ -1465,6 +1454,9 @@ type SetOrTee = Extract<
 function _setIfs(body: Expression): Expression {
   return mapExpression(body, (e) => {
     if (e.kind === ExpressionKind.LocalTee) {
+      // Into a block of its own: a condition that takes a value from outside it, or leaves one for
+      // outside, stays where it is.
+      if (e.value.kind !== ExpressionKind.If || !isSealed(e.value.condition)) return e;
       const r = _setIf(e);
       if (r === undefined) return e;
       _again = true;

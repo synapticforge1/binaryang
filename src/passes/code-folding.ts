@@ -67,6 +67,7 @@ import {
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import type { Var } from '../ir/ir.ts';
 import { None, Unreachable } from '../ir/types.ts';
+import { pushesNothing, stackUse } from '../ir/phantoms.ts';
 import { mapChildrenShallow, mapExpression, visitChildren, walkExpression } from '../ir/walk.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { pushAll } from '../core/arrays.ts';
@@ -704,6 +705,8 @@ function commonWayTail(b: BlockExpr, into: WayIn[]): { lists: WayIn[]; depth: nu
     const first = at(ways[0]!);
     // The kind first: keying a whole subtree is the expensive part.
     if (first.type !== None || ways.some((w) => at(w).kind !== first.kind) || pinned(first)) break;
+    // What it leaves on the stack, the `br` after it discards; after the block nothing would.
+    if (!pushesNothing([first])) break;
     if (mayThrow(first) && (tries ??= hasTry(b))) break;
     const key = deepKey(first);
     if (!ways.every((w) => deepKey(at(w)) === key)) break;
@@ -795,6 +798,8 @@ function foldBranchValues(fn: WasmFunction): boolean {
     if (values.length < 2) continue;
     const v = values[0]!;
     if (pinned(v) || (mayThrow(v) && hasTry(b))) continue;
+    // A value it leaves under its own, each branch discards; after the block nothing would.
+    if ((stackUse([v])?.leaves ?? 1) !== 1) continue;
     const key = deepKey(v);
     if (!values.every((x) => x.kind === v.kind && deepKey(x) === key)) continue;
     const parent = inList.has(b) ? undefined : firstOf.get(b);

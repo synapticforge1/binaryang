@@ -57,7 +57,7 @@ import {
 import { requireIndex } from '../ir/ir.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { Unreachable } from '../ir/types.ts';
-import { mapExpression } from '../ir/walk.ts';
+import { branchTargets, mapExpression } from '../ir/walk.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 
 /** Pushes `local.set`s forward, past conditional branches and into `if` arms. */
@@ -166,7 +166,7 @@ function optimizeSegment(
     const e = list[i]!;
     if (isPushable(e)) {
       const effects = pushableEffects(e);
-      if (invalidates(effects, cumulative)) mergeEffects(cumulative, effects);
+      if (invalidates(effects, cumulative, false)) mergeEffects(cumulative, effects);
       else toPush.push(e);
     } else {
       mergeEffects(cumulative, preciseEffects(e));
@@ -204,6 +204,7 @@ function optimizeIntoIf(
   for (let j = pushPoint + 1; j < list.length; j++) {
     for (const l of deepEffects(list[j]!).localsRead) postIfReads.add(l);
   }
+  const leavesByLabel = (arm: RegionExpr) => iff.label !== '' && branchTargets(arm).has(iff.label);
   let changed = false;
   for (let i = pushPoint; i !== firstPushable;) {
     i--;
@@ -214,7 +215,7 @@ function optimizeIntoIf(
       continue;
     }
     const effects = pushableEffects(e);
-    if (invalidates(effects, cumulative)) {
+    if (invalidates(effects, cumulative, false)) {
       mergeEffects(cumulative, preciseEffects(e));
       continue;
     }
@@ -229,8 +230,12 @@ function optimizeIntoIf(
         return false;
       }
       if (otherEffects !== undefined && otherEffects.localsRead.has(index)) return false;
-      // Read after the if: only when the other arm never ends is every such read through this arm.
-      if (postIfReads.has(index) && (other === null || typeOf(other) !== Unreachable)) return false;
+      // Read after the if: only when the other arm never gets there is every such read through this
+      // arm. 🔧 A branch to the `if`'s own label gets there too (an `if` of upstream's has none).
+      if (
+        postIfReads.has(index) &&
+        (other === null || typeOf(other) !== Unreachable || leavesByLabel(other))
+      ) return false;
       return true;
     };
     if (into(iff.ifTrue, iff.ifFalse, trueEffects, falseEffects)) {

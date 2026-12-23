@@ -467,7 +467,7 @@ name. Each limit refuses with a typed error or diagnostic; none is silent. (Secu
 | SSANoMerge | the locals it would leave the function with: at most `COALESCE_MAX_REFERENCED_LOCALS` (20,000), the number CoalesceLocals colours; past it the new locals would stay and SimplifyLocals and LocalCSE would pay for them | that function is left as it is (still correct) |
 | CoalesceLocals | the liveness sets of its blocks: one entry per block and live local, up to 2^23 entries together (`COALESCE_MAX_LIVENESS_CELLS`: about 2 × blocks × live locals, so about 1,450 locals each live across 1,450 loops) | that function is left as it is (still correct) |
 | ConstantPropagation, PrecomputePropagate | one lattice cell per block and per local the function SETS (a local nothing sets needs none): at most 2^25 cells (`CONSTANT_PROPAGATION_MAX_CELLS`: (blocks + 1) × set locals; about 3,000 set locals and 11,000 blocks) | that function is left as it is (still correct) |
-| Interpreter: nested calls | 1,000 (`maxDepth`); on V8 (Node, Deno) the host's JavaScript stack can end a run first, measured at 130–440 calls | trap `call stack exhausted` at the limit; `Stop('unsupported')`, "ran out of its host's stack …", when the host's stack ends it first (no claim about the program). Only calls spend that stack: blocks, loops, ifs, trys and deep operands run on the interpreter's own stacks, so how deeply a function nests does not lower the depth of calls it can reach |
+| Interpreter: nested calls | 1,000 (`maxDepth`); on V8 (Node, Deno) the host's JavaScript stack can end a run first, measured at 130–440 calls | trap `call stack exhausted` at the limit; `Stop('unsupported')`, "ran out of its host's stack …", when the host's stack ends it first (no claim about the program). Blocks, loops, ifs and trys written as statements, and operands more than 32 levels deep, run on the interpreter's own stacks, so nesting them does not lower the depth of calls a function can reach. A call made inside a shallower operand, or inside a construct that is itself an operand, spends the host's stack for those levels too |
 | Interpreter: locals of every active call | 4,000,000 (`maxStackLocals`) | trap `call stack exhausted` |
 | Interpreter: fuel | unlimited by default; when set, charged per instruction AND per element, per 8 bytes and per local of bulk work | `Stop('fuel')` |
 | Interpreter: a memory / a table / an array | 1 GiB / 10,000,000 / 10,000,000 elements | `Stop('unsupported')` |
@@ -499,14 +499,15 @@ RemoveUnusedBrs stops merging adjacent `br_if`s to one label into an `i32.or` ch
 chain would pass 256 (a flat run of 255 once refused the module; the branches stay separate),
 and a module built through
 the API is refused by the writers, the passes, `resolveNames`, `validateModule`, `ExprVisitor`
-and the interpreter. The stages recurse once per level, so the depth they could reach was the host's
-JavaScript stack: measured 2026-11-13 from a cold start, 425 levels at the lowest on Node 22.18,
+and the interpreter. Through 4.2.0 the stages recursed once per level, so the depth they could reach
+was the host's JavaScript stack: measured 2026-11-13 from a cold start, 425 levels at the lowest on Node 22.18,
 24 and 26 and on Deno, 5,794 on Bun 1.4.4, and on Node one module at one depth was refused cold
 and accepted once the JIT had warmed. 256 sits under the lowest of those, with room for a
 caller's own stack, and is 6–10 times the deepest real module measured (25 levels in 421
 real-compiler modules, 40 in the spec testsuite). It is measured without recursing, before any
-stage recurses, so a module far deeper than any stack is the same refusal. The limit is to rise
-as the recursive stages are made iterative, lowest ceiling first.
+stage recurses, so a module far deeper than any stack is the same refusal. The stages
+now recurse for the first levels only and walk the rest on stacks of their own; the limit stays
+256, the same for every stage and pass.
 
 **What is untrusted.** The input binaryang defends against is bytes and text: what its readers and
 parsers take. A module built or edited through the API is the caller's own code. The bounds and

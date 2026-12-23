@@ -20,6 +20,24 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   `--code-folding` with "the module nests deeper than this tool can follow" (from about 4,000
   statements at `-Oz` on Node, more on Bun), though nothing in it nests.
 
+- **Output change. Fixed: `-O2` and above, `-Os` and `-Oz` could break a function that leaves one of
+  a multi-value call's results on the stack.** After `call $two` and one `local.set`, the call's
+  other result still waits for a later instruction, or for a branch to discard it. Passes that move
+  or remove code (`--remove-unused-brs`, `--vacuum`, `--code-folding`) took such a set for a
+  statement that leaves nothing. The output was an invalid module, or a valid one that computed a
+  wrong value. Through 4.2.0.
+- **Output change. Fixed: `--dae` (and `-O2` and above, `-Os` and `-Oz`) wrote an invalid module
+  when one operand of a call gave two of its parameters**, such as a `block (result i32 i32)`, and
+  a parameter was removed. Such a call's function keeps its parameters. Through 4.2.0.
+- **Output change. Fixed: every `-O` level (and `--simplify-locals`) could lose a write to a local
+  at the end of a legacy `try`'s body.** When a `catch` read that local, the write moved into the
+  handler, so after a `try` in which nothing threw the local still held its old value.
+  `try_table` was not affected. Through 4.2.0.
+- **Output change. Fixed: `--simplify-locals` moved a call that can throw past a write to a local
+  inside a `try` or `try_table`**, so the handler read the local's new value where the program gave
+  it the old one. No `-O` level was seen to do it. Through 4.2.0. A local that no handler can still
+  read does not stop the move, so `try` code is smaller than before in places (corpus -Oz −6 bytes).
+
 - **Output change. From `-O2`, and at `-Os` / `-Oz`, a `block` no branch names is written without
   its `block` and `end`, as upstream's writer does (StackIR `removeUnneededBlocks`); added:
   `Module.optimizeStackBlocks` and the writer option `stackBlocks`.** `Module.optimizeStack` (-O3,
@@ -369,7 +387,8 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   imports, exports, the name section and linking symbols, as upstream's; the output starts with
   a blank line and the module's name, as upstream's. Through 4.2.0 it stopped after the exports.
   Where we differ on purpose: a `v128` global's initial value is printed (upstream prints a
-  leftover value), and names are made printable.
+  leftover value), a GC instruction as an initial value is named, a struct or array type prints as
+  `(struct)` or `(array)` without its fields, and names are made printable.
 - **Output change. `wasm-objdump` (and `-h`) prints the section table as wabt's does**: capitalized section
   names in a 9-character column, `start: N` for the start section, a custom section's name at
   the end of its line, and no blank line after the table. Through 4.2.0 the names were lower

@@ -40,6 +40,7 @@ import {
   type RegionExpr,
   typeOf,
 } from './expressions.ts';
+import { slots } from './derive-types.ts';
 import { None, Unreachable } from './types.ts';
 import { mapWithSequences, visitChildren } from './walk.ts';
 
@@ -73,6 +74,68 @@ export function operandsInOrder(e: Expression): Expression[] {
       return out;
     }
   }
+}
+
+/**
+ * What `code`, emitted in order, takes from the stack below it and leaves on it; `undefined` when
+ * something in it never returns. The emitted code simulated: a node takes one stack value per
+ * operand ({@link operandsInOrder}: a construct's own operands only, its body being balanced by
+ * validation) and pushes its result's slots; a `pop` pushes nothing, as it emits nothing.
+ *
+ * Its TYPE does not say it: `(local.set $x (call $two))` is typed none and leaves the call's first
+ * value for a later `pop`. Code put into a block of its own, or taken out of one, asks this.
+ */
+export function stackUse(
+  code: readonly Expression[],
+): { takes: number; leaves: number } | undefined {
+  // Post-order on an explicit stack (an operand may be deep: nesting option 2). A node is pushed
+  // twice: first to push its operands, then, `done`, to be emitted after them.
+  let depth = 0;
+  let takes = 0;
+  const work: { n: Expression; done: boolean }[] = [];
+  for (let i = code.length - 1; i >= 0; i--) work.push({ n: code[i]!, done: false });
+  while (work.length > 0) {
+    const { n, done } = work.pop()!;
+    if (n.kind === ExpressionKind.Pop) continue;
+    const ops = operandsInOrder(n);
+    if (!done) {
+      work.push({ n, done: true });
+      for (let i = ops.length - 1; i >= 0; i--) work.push({ n: ops[i]!, done: false });
+      continue;
+    }
+    const t = typeOf(n);
+    if (t === Unreachable) return undefined;
+    depth -= ops.length;
+    if (depth < 0) {
+      takes -= depth;
+      depth = 0;
+    }
+    depth += slots(t).length;
+  }
+  return { takes, leaves: depth };
+}
+
+/**
+ * Whether `e`, emitted on its own, takes nothing from the stack below it and leaves its one value:
+ * every `pop` in it stands for a value made inside it. Any `unreachable` node: no.
+ */
+export function isSealed(e: Expression): boolean {
+  const use = stackUse([e]);
+  return use !== undefined && use.takes === 0 && use.leaves === 1;
+}
+
+/** Whether `code`, emitted in order, leaves the stack as it found it, and falls through. */
+export function leavesStackAsItWas(code: readonly Expression[]): boolean {
+  const use = stackUse(code);
+  return use !== undefined && use.takes === 0 && use.leaves === 0;
+}
+
+/**
+ * Whether `code` is statements that each push nothing, and none leaves a value for a later one: what
+ * must hold of the code before a branch for the branch to go, as it also DISCARDS what is there.
+ */
+export function pushesNothing(code: readonly Expression[]): boolean {
+  return code.every((c) => typeOf(c) === None) && leavesStackAsItWas(code);
 }
 
 /** An operand as a statement that still evaluates it: one value is dropped. */

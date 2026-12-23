@@ -416,6 +416,33 @@ describe('CL7, second part — every section, as upstream prints it (open-work 5
   });
 });
 
+describe('GC initial values have names of their own', () => {
+  it('one instruction or several, never <INVALID>', () => {
+    // Was: `<INVALID>` for each of the first three, `struct.new` for a `_default` in a list.
+    const lines = details(`(module
+      (type $s (struct (field i32)))
+      (type $e (struct))
+      (type $a (array i32))
+      (global (ref $s) (struct.new_default $s))
+      (global (ref $e) (struct.new $e))
+      (global (ref $a) (array.new_fixed $a 0))
+      (global (ref $s) (struct.new $s (i32.const 1)))
+      (global (ref $a) (array.new_default $a (i32.const 3)))
+      (global (ref $a) (array.new $a (i32.const 7) (i32.const 3))))`);
+    assertEquals(
+      lines.filter((l) => l.startsWith(' - global')).map((l) => l.slice(l.indexOf('init '))),
+      [
+        'init (struct.new_default)',
+        'init (struct.new)',
+        'init (array.new_fixed)',
+        'init (i32.const 1, struct.new)',
+        'init (i32.const 3, array.new_default)',
+        'init (i32.const 7, i32.const 3, array.new)',
+      ],
+    );
+  });
+});
+
 describe('CL8 — the -h table is upstream’s, line for line', () => {
   it('names, widths, start:, a data count, custom names, the blank lines', () => {
     // Was: the lower-case name padded to 14, no `start:`, the custom name in the name column, no

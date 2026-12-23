@@ -89,7 +89,8 @@ import {
 } from '../ir/expressions.ts';
 import type { WasmModule } from '../ir/module.ts';
 import { type BlockResult, indexOf, sameVar } from '../ir/ir.ts';
-import { deepEffects, hasSideEffects, invalidates } from '../ir/effects.ts';
+import { deepEffects, hasSideEffects, hasTry, invalidates } from '../ir/effects.ts';
+import { leavesStackAsItWas, stackUse } from '../ir/phantoms.ts';
 import { ValType } from '../ir/types.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 import { mapExpression, walkExpression } from '../ir/walk.ts';
@@ -111,10 +112,12 @@ export class OptimizeInstructionsPass implements Pass {
   run(module: WasmModule, _options: PassOptions): void {
     for (const fn of module.functions) {
       _localBits = _scanLocals(fn);
+      _caught = hasTry(fn.body);
       try {
         fn.body = mapExpression(fn.body, _optimizeNode);
       } finally {
         _localBits = null;
+        _caught = true;
       }
     }
     for (const global of module.globals) {
@@ -241,6 +244,10 @@ function _optimizeIf(expr: IfExpr): Expression {
   ) {
     const stmts = condition.children.slice(0, -1);
     const last = condition.children[condition.children.length - 1]!;
+    // 🔧 All of it goes into a block of the `if`'s type: a value it leaves for code after the `if`
+    // (`call $two; if … end; drop`) would be left inside, or stand in for the `if`'s result.
+    const use = stackUse([condition]);
+    if (use !== undefined && (use.leaves !== 1 || !leavesStackAsItWas(stmts))) return expr;
     return makeBlock(
       [...stmts, _optimizeNode({ ...expr, condition: last })],
       null,
@@ -310,12 +317,12 @@ function _optimizeSelect(expr: SelectExpr): Expression {
 /**
  * `r` in place of an operation whose result is `r` whatever `x` is: `x`
  * itself when it has no effect, else `(block (drop x) r)` — but never around
- * a `pop`, which a block would cut off from its stack value.
+ * a `pop`, which a block would cut off from its stack value, nor around a value left for one.
  */
 function _dropThen(x: Expression, r: Expression): Expression | undefined {
   const fx = deepEffects(x);
   if (!hasSideEffects(fx)) return r;
-  if (fx.pop || fx.branches) return undefined;
+  if (fx.pop || fx.branches || (stackUse([x])?.leaves ?? 1) !== 1) return undefined;
   return makeBlock([makeDrop(x), r], null, r.type as BlockResult);
 }
 
@@ -324,9 +331,15 @@ function _pure(e: Expression): boolean {
   return !hasSideEffects(deepEffects(e));
 }
 
+/** Whether a `try` may catch what the code at hand throws; assumed outside the pass. */
+let _caught = true;
+
 /** Two operands evaluated in turn may be evaluated in the other order. */
 function _canReorder(a: Expression, b: Expression): boolean {
-  return !invalidates(deepEffects(a), deepEffects(b));
+  // 🔧 Each must push its one value and no other: `(select (call $two) x c)` leaves the call's first
+  // under the `select`; with the arms swapped it came between them.
+  if ((stackUse([a])?.leaves ?? 1) !== 1 || (stackUse([b])?.leaves ?? 1) !== 1) return false;
+  return !invalidates(deepEffects(a), deepEffects(b), _caught);
 }
 
 /** An integer constant's value, signed; `undefined` for anything else. */
@@ -804,7 +817,9 @@ function _bitLength(v: bigint): number {
  * nothing is known. Upstream's `Bits::getMaxBits`.
  */
 const _maxBits = deepFn<Expression, number>((e, of) => {
-  const w = e.type === ValType.I64 ? 64 : 32;
+  // 🔧 Several values (a multi-value call, whose last a `local.set` takes) say nothing of the
+  // width: 32 taken for an `i64` let `x & 0xffffffff` go.
+  const w = Array.isArray(e.type) || e.type === ValType.I64 ? 64 : 32;
   switch (e.kind) {
     case ExpressionKind.Const: {
       const k = _int(e);

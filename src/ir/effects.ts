@@ -299,6 +299,28 @@ export function mergeEffects(a: Effects, b: Effects): Effects {
   return a;
 }
 
+/**
+ * Which locals a handler of the function may read after a throw: none (`false`, no `try` about),
+ * any (`true`), or these. See {@link invalidates}.
+ */
+export type Caught = boolean | ReadonlySet<number>;
+
+/** Whether code with effects `e` writes a local that a handler may read. */
+export function writesCaught(e: Effects, caught: Caught): boolean {
+  return typeof caught === 'boolean'
+    ? caught && e.localsWritten.size > 0
+    : _meets(e.localsWritten, caught);
+}
+
+/** Whether `expr` holds a `try` or a `try_table`: see `caught` in {@link invalidates}. */
+export function hasTry(expr: Expression): boolean {
+  let found = false;
+  walkExpression(expr, (e) => {
+    if (e.kind === ExpressionKind.Try || e.kind === ExpressionKind.TryTable) found = true;
+  });
+  return found;
+}
+
 /** The effects of `expr` and everything under it. */
 export function deepEffects(expr: Expression): Effects {
   // Every node's own effects, merged in the recursion's pre-order — so each set fills in the
@@ -329,7 +351,7 @@ export function hasSideEffects(e: Effects): boolean {
   return _observable(e) || e.trap || e.localsWritten.size > 0 || e.unknown || e.pop;
 }
 
-const _meets = (a: Set<number>, b: Set<number>) => {
+const _meets = (a: ReadonlySet<number>, b: ReadonlySet<number>) => {
   for (const x of a) if (b.has(x)) return true;
   return false;
 };
@@ -376,10 +398,18 @@ export function writesWhatItReads(writer: Effects, reader: Effects): boolean {
 /**
  * True when code with effects `a` and code with effects `b` may NOT change
  * places: some order of the two is observable.
+ *
+ * `caught`: a `try` of the same function may catch what they throw ({@link hasTry}). 🔧 A call may
+ * throw, and the handler then reads the locals as they stood at the call: a write to a local moved
+ * across it is seen, or missed (the release review of 4.3.0: `f(1)` gave 2 for 1 at every level).
+ * Outside every `try` a throw leaves the function and its locals with it. Every caller says which,
+ * so that none forgets to ask. A set of locals: only those may still be read once a handler has
+ * been entered (`handlerLocals`, passes/cfg.ts), so a write to any other goes unseen.
  */
-export function invalidates(a: Effects, b: Effects): boolean {
+export function invalidates(a: Effects, b: Effects, caught: Caught): boolean {
   if (a.unknown || b.unknown) return true;
   if (a.pop || b.pop) return true;
+  if ((a.calls && writesCaught(b, caught)) || (b.calls && writesCaught(a, caught))) return true;
   if ((a.branches && hasSideEffects(b)) || (b.branches && hasSideEffects(a))) return true;
   if (
     (a.calls && (b.calls || b.trap || _touchesGlobalState(b))) ||

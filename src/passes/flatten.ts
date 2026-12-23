@@ -505,10 +505,8 @@ function* flattenValueBreak(br: BreakExpr, ctx: Ctx): Steps<Flat> {
       temps: allocTemps(ctx, v.values.map((x) => typeOf(x) as ValType)),
       types: v.values.map((x) => typeOf(x) as ValType),
     };
-    pre.push(
-      ...setsOf(t, v.values),
-      makeIf(cond.values[0]!, makeRegion([makeReturn(getsOf(t))]), null),
-    );
+    pushAll(pre, setsOf(t, v.values));
+    pre.push(makeIf(cond.values[0]!, makeRegion([makeReturn(getsOf(t))]), null));
     return fallThrough(getsOf(t));
   }
   const t = targetTemps(name, ctx);

@@ -249,6 +249,8 @@ function optimizeOnceBodies(
     if (payload.kind !== ExpressionKind.Call || !onceFuncGlobals.has(varName(payload.func))) {
       continue;
     }
+    // 🔧 Itself, by a tail call (a plain one is gone already): the guard is what ends it.
+    if (varName(payload.func) === fn.name) continue;
     // Its only work is another once function, which has its own guard: one guard is enough.
     if (removedExitLogic.has(varName(payload.func))) continue;
     (list[0] as Marked)[NOP] = true;

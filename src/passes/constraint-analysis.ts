@@ -445,7 +445,8 @@ class FunctionAnalysis {
     const local = requireIndex(cond.var, 'constraint-analysis');
     const parsed = ParsedAndedConstraints.parseCondition(v, this.ctx);
     if (!holds) parsed.negate();
-    const items = parsed.items.filter((c) => c.local !== local);
+    // 🔧 As a fact's term too: `local.tee $x (y < x)` gave `y < x` of the new x.
+    const items = parsed.items.filter((c) => c.local !== local && c.constraint.term !== local);
     items.push({ local, constraint: cons(Op.Eq, intLit('i32', holds ? 1 : 0)) });
     return items.filter((c) => this.relevantLocals[c.local]);
   }

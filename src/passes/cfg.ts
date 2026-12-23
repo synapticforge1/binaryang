@@ -49,6 +49,7 @@
 
 import { type Expression, ExpressionKind, labelName } from '../ir/expressions.ts';
 import { visitChildren } from '../ir/walk.ts';
+import { type Caught, hasTry } from '../ir/effects.ts';
 import { requireIndex } from '../ir/ir.ts';
 
 // ---------------------------------------------------------------------------
@@ -106,6 +107,8 @@ export interface CFG {
    * (when anything reaches it); the rest are back edges — upstream's `loopTops`.
    */
   loopTops: BasicBlock[];
+  /** The blocks a throw inside a `try` may go to: the handlers that some throwing code reaches. */
+  handlers: ReadonlySet<BasicBlock>;
 }
 
 // ---------------------------------------------------------------------------
@@ -128,7 +131,30 @@ export function buildCFG(body: Expression, bodyLabel?: string): CFG {
   builder.current = builder.newBlock();
   const entry = builder.current;
   builder.visit(body);
-  return { entry, blocks: builder.blocks, loopTops: builder.loopTops };
+  return { entry, blocks: builder.blocks, loopTops: builder.loopTops, handlers: builder.handlers };
+}
+
+/** The most entries {@link handlerLocals}' live sets may hold together (CoalesceLocals' bound). */
+const HANDLER_MAX_LIVENESS_CELLS = 1 << 23;
+
+/**
+ * The locals a handler of the function may read, before it writes them, once a throw has reached it:
+ * those live where one starts. A write to any other local may change places with a call that throws
+ * (`invalidates`, ir/effects.ts). `false`: no code here can throw to a handler; `true`: any local may
+ * be read (too large to work out).
+ *
+ * It holds for the body as it stands. Moving code along a straight line, with no label, loop or
+ * edge of a `try` between, keeps it: every way from a handler to a read's new place still passes its
+ * old one. Adding a read (an `else` made to read the local) does not.
+ */
+export function handlerLocals(body: Expression, bodyLabel?: string): Caught {
+  if (!hasTry(body)) return false;
+  const cfg = buildCFG(body, bodyLabel);
+  if (cfg.handlers.size === 0) return false;
+  if (!computeLiveness(cfg, HANDLER_MAX_LIVENESS_CELLS)) return true;
+  const live = new Set<number>();
+  for (const h of cfg.handlers) for (const x of h.start) live.add(x);
+  return live;
 }
 
 /**
@@ -157,6 +183,8 @@ class _CFGBuilder {
   blocks: BasicBlock[] = [];
   /** Each loop's top block (see {@link CFG.loopTops}). */
   loopTops: BasicBlock[] = [];
+  /** See {@link CFG.handlers}. */
+  handlers = new Set<BasicBlock>();
   current: BasicBlock | null = null;
   /** Stack of label scopes: label name → destination block. */
   private labelStack: Array<{ name: string; target: BasicBlock }> = [];
@@ -177,7 +205,10 @@ class _CFGBuilder {
   private linkToHandlers(): void {
     if (this.current === null) return;
     for (const scope of this.handlerStack) {
-      for (const h of scope) this.link(this.current, h);
+      for (const h of scope) {
+        this.link(this.current, h);
+        this.handlers.add(h);
+      }
     }
   }
 

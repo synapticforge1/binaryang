@@ -1647,8 +1647,10 @@ export function makeSelect(
   // blindly mistyped a select whose `ifTrue` is `unreachable` (e.g. it ends in
   // a trap/branch) even though `ifFalse` yields a real value, the same hazard
   // `makeIf` was fixed for.
+  const arm = typeOf(ifTrue) === Unreachable ? typeOf(ifFalse) : typeOf(ifTrue);
+  // An arm of several values (a multi-value call) gives the `select` its last.
   const type: ExprType = (resultType.length === 1 ? resultType[0] : undefined) ??
-    (typeOf(ifTrue) === Unreachable ? typeOf(ifFalse) : typeOf(ifTrue));
+    (Array.isArray(arm) ? arm[arm.length - 1]! : arm);
   return { kind: ExpressionKind.Select, type, val1: ifTrue, val2: ifFalse, condition, resultType };
 }
 

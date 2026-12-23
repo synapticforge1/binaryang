@@ -50,8 +50,8 @@ import type { WasmModule } from '../ir/module.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import { slots } from '../ir/derive-types.ts';
 import { branchTargets, mapChildrenShallow, mapExpression, walkExpression } from '../ir/walk.ts';
-import { operandsInOrder } from '../ir/phantoms.ts';
-import { deepEffects, hasSideEffects, invalidates, mergeEffects } from '../ir/effects.ts';
+import { operandsInOrder, pushesNothing } from '../ir/phantoms.ts';
+import { deepEffects, hasSideEffects, hasTry, invalidates, mergeEffects } from '../ir/effects.ts';
 import { pushAll } from '../core/arrays.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
 
@@ -66,9 +66,19 @@ export class MergeBlocksPass implements Pass {
   readonly requiresNonNullableLocalFixups = false;
 
   run(module: WasmModule, _options: PassOptions): void {
-    for (const fn of module.functions) fn.body = mapExpression(fn.body, _visit);
+    try {
+      for (const fn of module.functions) {
+        _caught = hasTry(fn.body);
+        fn.body = mapExpression(fn.body, _visit);
+      }
+    } finally {
+      _caught = true;
+    }
   }
 }
+
+/** Whether the function at hand holds a `try` ({@link invalidates}' `caught`). */
+let _caught = true;
 
 registerPass(MergeBlocksPass);
 
@@ -125,7 +135,8 @@ function _hasDeadCode(children: Expression[]): boolean {
  * when those push nothing. 🔧 A value one pushed stays on the stack for the branch to discard
  * (spec `unwind.wast`); out of the block it outlived the branch, and -O's output no longer
  * validated (`remove_unused_brs_flowing.test.ts`). Upstream's IR leaves no value between
- * statements.
+ * statements. A statement typed none may leave one too: `(local.set $x (call $two))`, the call's
+ * first value ({@link pushesNothing}).
  */
 function _childBlock(block: Block): Expression[] | undefined {
   const children = block.children;
@@ -139,7 +150,7 @@ function _childBlock(block: Block): Expression[] | undefined {
   if (keep === -1) return children;
   if (keep === 0) return undefined;
   const head = children.slice(0, keep);
-  if (head.some((c) => typeOf(c) !== None)) return undefined;
+  if (!pushesNothing(head)) return undefined;
   return [...head, { ...block, children: children.slice(keep) }];
 }
 
@@ -353,10 +364,10 @@ function _block(block: Block, before: readonly Expression[], first: boolean): Li
   const head = children.slice(0, -1);
   if (!first) {
     // Past what is evaluated before it: one value, and leading children that push nothing.
-    if (blockSlots.length !== 1 || head.some((c) => typeOf(c) !== None)) return undefined;
+    if (blockSlots.length !== 1 || !pushesNothing(head)) return undefined;
     if (before.length > 0) {
       const earlier = before.map(deepEffects).reduce((a, b) => mergeEffects(a, b));
-      if (head.some((c) => invalidates(earlier, deepEffects(c)))) return undefined;
+      if (head.some((c) => invalidates(earlier, deepEffects(c), _caught))) return undefined;
     }
   }
   return { head, node: last };
@@ -381,12 +392,14 @@ function _loopTail(loop: Loop): Expression[] | undefined {
   const body = loop.body.children;
   const n = body.length;
   if (n === 0) return undefined;
-  for (let i = 0; i < n - 1; i++) if (body[i]!.type !== None) return undefined;
   const t = body[n - 1]!.type;
   if (t !== None && t !== Unreachable) return undefined;
   let keep = n;
   while (keep > 0 && !branchTargets(body[keep - 1]!).has(loop.label)) keep--;
   if (keep === n || keep === 0) return undefined;
+  if (body.slice(keep, -1).some((c) => c.type !== None) || !pushesNothing(body.slice(0, keep))) {
+    return undefined;
+  }
   const tail = body.slice(keep);
   if (tail.some((c) => deepEffects(c).pop)) return undefined;
   return [{ ...loop, body: makeRegion(body.slice(0, keep), None) }, ...tail];

@@ -255,25 +255,25 @@ describe('the effect analysis classifies what running code cannot isolate', () =
       nodeOf(`(module (memory 1) (func (drop (memory.size))))`, 'memory.size'),
     );
     expect(store.writesMemory).toBe(true);
-    expect(invalidates(store, size)).toBe(true);
-    expect(invalidates(size, size)).toBe(false);
+    expect(invalidates(store, size, false)).toBe(true);
+    expect(invalidates(size, size, false)).toBe(false);
   });
 
   it('a global by index and a global by name are never proved apart', () => {
     const write = { ...noEffects(), globalsWritten: new Set(['#0']) };
     const named = { ...noEffects(), globalsRead: new Set(['$g']) };
     const other = { ...noEffects(), globalsRead: new Set(['#1']) };
-    expect(invalidates(write, named)).toBe(true);
-    expect(invalidates(named, write)).toBe(true);
-    expect(invalidates(write, other)).toBe(false);
+    expect(invalidates(write, named, false)).toBe(true);
+    expect(invalidates(named, write, false)).toBe(true);
+    expect(invalidates(write, other, false)).toBe(false);
   });
 });
 
 describe('the effect analysis fails safe', () => {
   it('a kind it does not classify conflicts with everything', () => {
     const unknown = { ...noEffects(), unknown: true };
-    expect(invalidates(unknown, noEffects())).toBe(true);
-    expect(invalidates(noEffects(), unknown)).toBe(true);
-    expect(invalidates(noEffects(), noEffects())).toBe(false);
+    expect(invalidates(unknown, noEffects(), false)).toBe(true);
+    expect(invalidates(noEffects(), unknown, false)).toBe(true);
+    expect(invalidates(noEffects(), noEffects(), false)).toBe(false);
   });
 });

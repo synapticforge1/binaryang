@@ -18,9 +18,13 @@ import { wasmOpt } from '../../../src/tools/wasm-opt.ts';
 import { formatErrors } from '../../../src/core/error.ts';
 import { pushAll, replaceAll } from '../../../src/core/arrays.ts';
 
-/** A call whose arguments include a spread: `f(...x)`, `f(a, ...x)` — not `[...x]` or `{...x}`. */
-const CALL_SPREAD =
-  /\b(push|unshift|splice|max|min|fromCharCode|fromCodePoint|apply|of)\((?:[^()[\]{}]*?,\s*)?\.\.\./;
+/**
+ * A call whose arguments include a spread, over any number of lines: `f(...x)`, `f(a, ...x)` — not
+ * `[...x]` or `{...x}`. ANY function's: the scan named `push`, `max` and the like until 2026-12-22,
+ * when `stackUse(...statements)` passed it and refused the 300,000 below. A rest parameter of a
+ * named function matches too: take a list instead.
+ */
+const CALL_SPREAD = /\b[\w$]+\((?:[^()[\]{}'"`]*?,)?\s*\.\.\./g;
 /** A line that is all comment: a doc comment's body, or `//`. */
 const COMMENT = /^\s*(\*|\/\/|\/\*)/;
 
@@ -35,11 +39,11 @@ describe('C9 — no append by argument spread in src/', () => {
         else if (e.name.endsWith('.ts')) {
           files++;
           const lines = (await fsx.readTextFile(url)).split('\n');
-          lines.forEach((l, i) => {
-            if (!COMMENT.test(l) && CALL_SPREAD.test(l)) {
-              offenders.push(`${url.pathname.split('/src/')[1]}:${i + 1}: ${l.trim()}`);
-            }
-          });
+          const code = lines.map((l) => COMMENT.test(l) ? '' : l).join('\n');
+          for (const m of code.matchAll(CALL_SPREAD)) {
+            const line = code.slice(0, m.index).split('\n').length;
+            offenders.push(`${url.pathname.split('/src/')[1]}:${line}: ${m[0]}`);
+          }
         }
       }
     };
@@ -55,9 +59,11 @@ describe('C9 — no append by argument spread in src/', () => {
         'a.splice(0, a.length, ...b);',
         'Math.max(...xs)',
         'a.push(x, ...b)',
+        'stackUse(...rest, ...last.values)',
+        'f(\n  a,\n  ...b,\n)',
       ]
     ) {
-      assert(CALL_SPREAD.test(bad), bad);
+      assert(bad.search(CALL_SPREAD) >= 0, bad);
     }
     for (
       const ok of [
@@ -68,7 +74,7 @@ describe('C9 — no append by argument spread in src/', () => {
         'const [x, ...rest] = a;',
       ]
     ) {
-      assert(!CALL_SPREAD.test(ok), ok);
+      assert(ok.search(CALL_SPREAD) < 0, ok);
     }
   });
 

@@ -881,6 +881,10 @@ function mnemonic(e: Expression): string {
       return 'ref.null';
     case ExpressionKind.RefFunc:
       return 'ref.func';
+    case ExpressionKind.StructNew:
+      return `struct.new${e.defaultInit ? '_default' : ''}${e.desc ? '_desc' : ''}`;
+    case ExpressionKind.ArrayNew:
+      return `array.new${e.init === undefined ? '_default' : ''}`;
     default: {
       const op = (e as { opcode?: number }).opcode;
       return (op === undefined ? undefined : opcodeName(op as Opcode)) ?? e.kind;
@@ -888,32 +892,37 @@ function mnemonic(e: Expression): string {
   }
 }
 
+/** The instructions of an initial value as a list: `(i32.const 1, i32.const 2, i32.add)`. */
+function initList(insts: readonly Expression[], names: Names): string {
+  const parts = insts.map((i) => {
+    let s = mnemonic(i);
+    if (i.kind === ExpressionKind.Const) {
+      const v = i.value;
+      if (v.type === ValType.I32) s += ` ${v.value | 0}`;
+      else if (v.type === ValType.I64) s += ` ${BigInt.asIntN(64, v.value)}`;
+      // Upstream's format ends these two in a line break, inside the list.
+      else if (v.type === ValType.F32) s += ` ${floatHex(BigInt(v.bits >>> 0), 23, 8)}\n`;
+      else if (v.type === ValType.F64) s += ` ${floatHex(BigInt.asUintN(64, v.bits), 52, 11)}\n`;
+    } else if (i.kind === ExpressionKind.GlobalGet) {
+      const g = indexOf(i.var);
+      s += ` ${g ?? '?'}${g === undefined ? '' : named(names.global[g])}`;
+    }
+    return s;
+  });
+  return `(${parts.join(', ')})`;
+}
+
 /**
  * The text after upstream's ` - init ` (`PrintInitExpr`): one instruction in its short form
  * (`i32=8`, `global=0 <g>`, `ref.func:1 <f>`), several as `(i32.const 1, i32.const 2, i32.add)`.
- * An offset prints its integer unsigned, a global's and an element's signed.
+ * An offset prints its integer unsigned, a global's and an element's signed. One instruction with no
+ * short form (`struct.new_default`) prints as a list of one, where upstream's has only
+ * `<INVALID>`.
  */
 function initExpr(e: RegionExpr | undefined, unsigned: boolean, names: Names): string {
   const insts = e === undefined ? [] : e.children.flatMap(instructions);
   if (insts.length === 0) return '<EMPTY>';
-  if (insts.length > 1) {
-    const parts = insts.map((i) => {
-      let s = mnemonic(i);
-      if (i.kind === ExpressionKind.Const) {
-        const v = i.value;
-        if (v.type === ValType.I32) s += ` ${v.value | 0}`;
-        else if (v.type === ValType.I64) s += ` ${BigInt.asIntN(64, v.value)}`;
-        // Upstream's format ends these two in a line break, inside the list.
-        else if (v.type === ValType.F32) s += ` ${floatHex(BigInt(v.bits >>> 0), 23, 8)}\n`;
-        else if (v.type === ValType.F64) s += ` ${floatHex(BigInt.asUintN(64, v.bits), 52, 11)}\n`;
-      } else if (i.kind === ExpressionKind.GlobalGet) {
-        const g = indexOf(i.var);
-        s += ` ${g ?? '?'}${g === undefined ? '' : named(names.global[g])}`;
-      }
-      return s;
-    });
-    return `(${parts.join(', ')})`;
-  }
+  if (insts.length > 1) return initList(insts, names);
   const i = insts[0]!;
   switch (i.kind) {
     case ExpressionKind.Const: {
@@ -945,7 +954,7 @@ function initExpr(e: RegionExpr | undefined, unsigned: boolean, names: Names): s
     case ExpressionKind.RefNull:
       return `ref.null ${valueTypeName(refNullType(i.refType))}`;
     default:
-      return '<INVALID>';
+      return initList(insts, names);
   }
 }
 

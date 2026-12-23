@@ -27,7 +27,9 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
 - Platforms passed at 36e6141c8: win-x64 (gate 32/32, 7,189 Bun tests; gate --release 34/34 at
   the bump), linux-x64 (fresh WSL clone: every step incl. spec, wat2wasm, size ratchet,
   --self-check); pending: four
-- 4.3.0: first review STARTED 2026-12-22, scope v4.2.0..this branch, class by class (review-issues.md)
+- 4.3.0: first review since 2026-12-22 (review-issues.md): basic done, its 18 findings and those of `bun run random` fixed
+- PAUSED 2026-12-22 (owner); resume: hardening, licensing, security, privacy (one at a time), re-review of the
+  fixes, then the gate on Windows and Linux. No letter to wasmtk: the owner tells them when 4.3.0 is out
 
 ## Next
 1. C67: merge and release this branch as 4.3.0 after the nesting work (owner 12-04; not yet "merge to main" / "release"),
@@ -44,9 +46,7 @@ Updated: 2026-12-22, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes
   to 12a91d4a0; 2026-12-07 (owner: "push") to 3e69684a2; 2026-12-18 to fd982534a;
   2026-12-22 (owner: "yes") to 03bfdff3c, a fast-forward (Bun 1.5.0, `bun lint`, item 60). `main` unchanged, 72fcae3e0.
-- 2026-11-27: 58 merged local branches deleted (working-rules § Git), none unmerged; `main` at
-  ff1178746 (the 4.2.0 record, run 46089585871 green); `fixes-batch-before-trailers` deleted.
-- 2026-11-25: tag `v4.2.0` at 3d7046355 (read back); `release/4.2.0`, `accept-4.2.0` kept.
+- 2026-11-27: 58 merged local branches deleted (working-rules § Git); `main` at ff1178746 (the 4.2.0 record); tag `v4.2.0` at 3d7046355; `release/4.2.0`, `accept-4.2.0` kept.
 - 2026-11-19: rulesets read back — `main` (27683565: the default branch; deletion, force push)
   and a TAG ruleset (27687370, `refs/tags/v*`: deletion, force push, update; creation allowed,
   so CI tags). A history purge needs both switched off for it.

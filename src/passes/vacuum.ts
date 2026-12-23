@@ -49,6 +49,7 @@ import type { WasmModule } from '../ir/module.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import { deepEffects, hasSideEffects } from '../ir/effects.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
+import { pushesNothing } from '../ir/phantoms.ts';
 import { branchTargets, mapExpression, walkExpression } from '../ir/walk.ts';
 
 // ---------------------------------------------------------------------------
@@ -224,7 +225,7 @@ function _headOutside(children: readonly Expression[], label: string): number {
   let n = 0;
   while (n < children.length - 1) {
     const c = children[n]!;
-    if (c.type !== None || branchTargets(c).has(label)) break;
+    if (!pushesNothing([c]) || branchTargets(c).has(label)) break;
     n++;
   }
   return n;

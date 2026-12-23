@@ -47,7 +47,7 @@ export function immediateFallthrough(e: Expression): Expression {
       // EARLIER value.
       const value = e.values[0];
       if (e.condition === undefined || value === undefined || e.values.length !== 1) return e;
-      return invalidates(deepEffects(e.condition), deepEffects(value)) ? e : value;
+      return invalidates(deepEffects(e.condition), deepEffects(value), false) ? e : value;
     }
     case ExpressionKind.Try: {
       if (e.label !== '') return e;

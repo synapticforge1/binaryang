@@ -1410,10 +1410,11 @@ export class Interpreter {
     const s = this.stack;
     const args = s.splice(s.length - func.sig.params.length);
     if (tail) throw new TailCall(func, args);
-    s.push(
-      ...(func.owner === this
+    pushAll(
+      s,
+      func.owner === this
         ? this.call(this.funcs[func.index]!, args)
-        : func.owner.callIndex(func.index, args)),
+        : func.owner.callIndex(func.index, args),
     );
   }
 

@@ -44,6 +44,7 @@
 import { ExternalKind } from '../core/binary.ts';
 import {
   deepEffects,
+  hasTry,
   hasUnremovableSideEffects,
   invalidates,
   transfersControlFlow,
@@ -65,7 +66,7 @@ import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { deepFn } from '../ir/deep.ts';
 import { structuralJson } from '../ir/structural-json.ts';
 import { freshCopy } from '../ir/unshare.ts';
-import { operandsInOrder } from '../ir/phantoms.ts';
+import { isSealed, operandsInOrder } from '../ir/phantoms.ts';
 import { makeTypeInterner } from '../ir/synthesize-types.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import { branchTargets, mapExpression, walkExpression } from '../ir/walk.ts';
@@ -187,7 +188,9 @@ export class DeadArgumentEliminationPass implements Pass {
     if (worthOptimizing.size === 0) {
       for (let i = 0; i < n; i++) {
         const fn = module.functions[i]!;
-        if (fn.sig.results.length === 0 || scan.unseen[i]) continue;
+        // One result only: a `drop` takes one value, and the rest are read by later `pop`s, which
+        // upstream's IR does not have.
+        if (fn.sig.results.length !== 1 || scan.unseen[i]) continue;
         if (scan.hasTailCalls[i] || scan.tailCallee[i]) continue;
         const calls = scan.calls[i]!;
         if (calls.length === 0 || !calls.every((c) => scan.dropped.has(c))) continue;
@@ -366,7 +369,7 @@ function removeParameters(
     if (!unused.has(p)) continue;
     const ok = calls.every((c) => {
       const op = c.operands[p]!;
-      return typeOf(op) !== Unreachable && !hasUnremovableSideEffects(op);
+      return typeOf(op) !== Unreachable && !hasUnremovableSideEffects(op) && ownsItsValue(c, p);
     });
     if (!ok) continue;
     removeParameter(fn, p);
@@ -374,6 +377,23 @@ function removeParameters(
     removed.push(p);
   }
   return { removed, failure: removed.length < unused.size };
+}
+
+/**
+ * Whether a call's operand `p` gives its parameter's value and nothing else, so that both can go.
+ * 🔧 In `(call $c (pop) (call $two))` the last operand gives both parameters: with either one's
+ * operand removed the call left a value, or lacked one. Nor under a `br_on_*` in a later operand,
+ * whose branch carries the values beneath it to its label.
+ */
+function ownsItsValue(call: CallNode, p: number): boolean {
+  if (!isSealed(call.operands[p]!)) return false;
+  let carried = false;
+  for (const later of call.operands.slice(p + 1)) {
+    walkExpression(later, (e) => {
+      if (e.kind === ExpressionKind.BrOn) carried = true;
+    });
+  }
+  return !carried;
 }
 
 /** One parameter becomes a local appended after the others; the indices above it move down. */
@@ -506,12 +526,14 @@ function localizeCallsTo(module: WasmModule, targets: ReadonlySet<string>): void
       }
     });
     if (!any) continue;
+    const caught = hasTry(fn.body);
     fn.body = mapExpression(fn.body, (e) => {
       if (e.kind !== ExpressionKind.Call || (e as Marked)[LOCALIZE] !== true) return e;
       const call = { ...e } as Marked & CallNode;
       delete call[LOCALIZE];
       const r = results.get((call.func as { name: string }).name) ?? [];
-      return childLocalize(fn, call, r.length === 0 ? None : r.length === 1 ? r[0]! : [...r]);
+      const standsFor = r.length === 0 ? None : r.length === 1 ? r[0]! : [...r];
+      return childLocalize(fn, call, standsFor, caught);
     }) as RegionExpr;
   }
 }
@@ -521,7 +543,12 @@ function localizeCallsTo(module: WasmModule, targets: ReadonlySet<string>): void
  * or one ordered with another operand, is set to a new local before the call; from an unreachable
  * operand on, the operands are kept for their effects and the call is not reached.
  */
-function childLocalize(fn: WasmFunction, call: CallNode, standsFor: BlockResult): Expression {
+function childLocalize(
+  fn: WasmFunction,
+  call: CallNode,
+  standsFor: BlockResult,
+  caught: boolean,
+): Expression {
   const ops = call.operands;
   const effects = ops.map((o) => {
     const e = deepEffects(o);
@@ -546,7 +573,7 @@ function childLocalize(fn: WasmFunction, call: CallNode, standsFor: BlockResult)
     }
     let needLocal = hasUnremovableSideEffects(op);
     if (!needLocal) {
-      needLocal = effects.some((other, j) => j !== i && invalidates(effects[i]!, other));
+      needLocal = effects.some((other, j) => j !== i && invalidates(effects[i]!, other, caught));
     }
     if (needLocal) {
       const type = typeOf(op) as ValueType;

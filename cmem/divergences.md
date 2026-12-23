@@ -173,3 +173,14 @@ stood: `git show f2ee1a41f:cmem/divergences.md`.
    classification flipped DEFECT → DESIGN, and the real defect was ADJACENT to the row (the dropped
    `id`), not in it. Rows carry what someone believed when they wrote them; the vendored sources and
    the spec text carry what is so.
+6. **Three facts of OUR IR that upstream's code never checks** (release review of 4.3.0, 2026-12-22:
+   nearly every optimizer bug it found was one of them):
+   - A statement typed `none` may still leave a value on the stack: `(local.set $x (call $two))`.
+     Before moving, hoisting or removing a statement, or a `br` over one, ask `stackUse` /
+     `pushesNothing` (`src/ir/phantoms.ts`). A branch discards what is left; falling through keeps it.
+   - An `if` can carry a label, so a branch may reach the code after it from inside an arm.
+   - A call inside a `try` may throw to a handler that reads the locals: `invalidates` takes
+     `caught` as a required argument: `false` only with a reason, `hasTry`, or finer, the locals live
+     where a handler starts (`handlerLocals`, passes/cfg.ts; SimplifyLocals' walk, upstream has none).
+     That set holds while code moves along a straight line; a pass that ADDS a read must not keep it.
+   - A legacy `try`'s handlers follow its body in our tree, not in time: nothing waits across.

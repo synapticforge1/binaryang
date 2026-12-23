@@ -77,7 +77,7 @@ export function uncoveredNonNullableLocals(fn: WasmFunction): Set<number> {
   type Task = Expression | 'open' | 'close' | number;
   const work: Task[] = [fn.body];
   /** `tasks`, in this order, before anything else that is left. */
-  const next = (...tasks: Task[]): void => {
+  const next = (tasks: readonly Task[]): void => {
     for (let i = tasks.length - 1; i >= 0; i--) work.push(tasks[i]!);
   };
   const scan = (e: Expression): void => {
@@ -89,32 +89,32 @@ export function uncoveredNonNullableLocals(fn: WasmFunction): Set<number> {
       }
       case ExpressionKind.LocalSet:
       case ExpressionKind.LocalTee:
-        next(e.value, requireIndex(e.var, e.kind)); // the value is evaluated first
+        next([e.value, requireIndex(e.var, e.kind)]); // the value is evaluated first
         return;
       case ExpressionKind.Block:
         // The children in one push each, not as arguments: a block may hold any number.
         work.push('close');
         for (let i = e.children.length - 1; i >= 0; i--) work.push(e.children[i]!);
-        next(...(e.params?.values ?? []), 'open');
+        next([...(e.params?.values ?? []), 'open']);
         return;
       case ExpressionKind.If:
-        if (e.ifFalse) next('open', e.ifFalse, 'close');
-        next(...(e.params?.values ?? []), e.condition, 'open', e.ifTrue, 'close');
+        if (e.ifFalse) next(['open', e.ifFalse, 'close']);
+        next([...(e.params?.values ?? []), e.condition, 'open', e.ifTrue, 'close']);
         return;
       case ExpressionKind.Loop:
       case ExpressionKind.TryTable:
-        next(...(e.params?.values ?? []), 'open', e.body, 'close');
+        next([...(e.params?.values ?? []), 'open', e.body, 'close']);
         return;
       case ExpressionKind.Try:
-        for (let i = e.catches.length - 1; i >= 0; i--) next('open', e.catches[i]!.body, 'close');
-        next(...(e.params?.values ?? []), 'open', e.body, 'close');
+        for (let i = e.catches.length - 1; i >= 0; i--) next(['open', e.catches[i]!.body, 'close']);
+        next([...(e.params?.values ?? []), 'open', e.body, 'close']);
         return;
       case ExpressionKind.Break:
         if (e.condition) work.push(e.condition);
-        next(...e.values);
+        next(e.values);
         return;
       case ExpressionKind.Switch:
-        next(...e.values, e.condition);
+        next([...e.values, e.condition]);
         return;
       default: {
         const kids: Expression[] = [];

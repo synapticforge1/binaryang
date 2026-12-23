@@ -139,6 +139,15 @@ deterministic, CI-safe; bisects the pipeline to name the first offending pass.
 GC nodes — so it could not have constructed either defect from the duplicate-dispatcher sweep.
 **Grep the harness for the node kinds it emits before assuming it covers a new construct.**
 
+**`bun run random` (`scripts/check-random.ts`, a gate step since 2026-12-22, owner)** — random programs
+with exceptions (`try_table` or legacy `try`, throwing calls), multi-value calls whose results wait on the stack, and
+labels on every construct, each optimized at every level and by single passes and compared on V8
+with the original. New programs for every commit (the seed is its hash), 60 s in 4 processes. A
+failure prints the seed, the mode and a reduced program: `--seed=N --mode=O2` repeats it. An endless
+loop counts as a failure after 30 s of silence. The suite runs 100 fixed seeds
+(`optimize_random.test.ts`); what it found is pinned in `release_review_4_3_0.test.ts`. On the code
+before those fixes: 35 failures in 1,082 programs in 30 s. No GC, SIMD or memory yet.
+
 **`corpus_roundtrip.test.ts` holds one binary to byte identity instead of an engine verdict**
 (`ENGINE_UNSTABLE`, `420a948aa`, 2026-09-18): V8 in Deno 2.9.7 has no stable verdict on binaryen's
 `lit/control-flow-input.wast.wasm` (legacy + new EH mixed) — 39 of 40 `compile` / `validate` calls

@@ -15,7 +15,7 @@
  * commits not yet on GitHub), the dependency audit, the browser bundle, both test legs (V8 and
  * Bun), the byte baseline, the API surface, the JSR dry run, the npm package, the CLI on Bun and
  * on Deno (the same bytes), every Node LTS line, then the spec testsuite prepared from the sibling
- * wasmtk checkout and every corpus and behaviour check, and binaryang's `wat2wasm` bytes against upstream's.
+ * wasmtk checkout and every corpus and behaviour check, random programs through every pass, and binaryang's `wat2wasm` bytes against upstream's.
  *
  * The prepared corpora go in a fresh folder under the system temp directory, removed at the end
  * (`--keep` keeps it and prints where). A FAILED step's whole output is kept in a private folder
@@ -103,6 +103,8 @@ const steps: Step[] = [
     bun('scripts/v8.ts', 'scripts/check-translate-eh.ts', join(suite, 'legacy'), teh!),
   ],
   ['optimize-corpus', bun('run', 'optimize-corpus')],
+  // Random programs, new ones for every commit (the release review of 4.3.0; owner, 2026-12-22).
+  ['random', bun('run', 'random')],
   ['proposals', bun('scripts/check-proposals.ts', suite, prop!)],
   ['interp', bun('scripts/check-interp.ts', spec!, legacy!)],
   ['hostile', bun('scripts/v8.ts', 'scripts/check-hostile.ts', spec!)],

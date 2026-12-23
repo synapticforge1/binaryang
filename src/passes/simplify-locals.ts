@@ -71,12 +71,17 @@ import { slots } from '../ir/derive-types.ts';
 import { pushAll } from '../core/arrays.ts';
 import { operandsInOrder } from '../ir/phantoms.ts';
 import {
+  type Caught,
   deepEffects,
   type Effects,
+  hasTry,
   invalidates,
   mergeEffects,
   shallowEffects,
+  transfersControlFlow,
+  writesCaught,
 } from '../ir/effects.ts';
+import { handlerLocals } from './cfg.ts';
 import { deepFn } from '../ir/deep.ts';
 import { structuralJson } from '../ir/structural-json.ts';
 
@@ -228,11 +233,34 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     }
     return effectsDone.get(set)!;
   };
+  /** Whether a set's value may transfer control out of itself, the sets sunk into it included. */
+  const leaveDone = new Map<LocalSetExpr, boolean>();
+  const mayLeave = (set: LocalSetExpr): boolean => {
+    if (!effectsOf(set).branches) return false;
+    const work: LocalSetExpr[] = [set];
+    while (work.length > 0) {
+      const s = work[work.length - 1]!;
+      const deps = outsideOf.get(s)!.filter((d) => effectsOf(d).branches);
+      const missing = deps.filter((d) => !leaveDone.has(d));
+      if (missing.length > 0) {
+        pushAll(work, missing);
+        continue;
+      }
+      work.pop();
+      if (leaveDone.has(s)) continue;
+      leaveDone.set(s, deps.some((d) => leaveDone.get(d)) || transfersControlFlow(s.value));
+    }
+    return leaveDone.get(set)!;
+  };
   // The sets waiting, found by the local their value writes / reads: a node that only touches
   // locals (most of them) asks which waiting sets it conflicts with and goes to those, not
   // through all of them — n sets of n different locals made that n² (20,000 sets: 45 s).
   const writing = new Map<number, Set<number>>();
   const reading = new Map<number, Set<number>>();
+  /** The sets waiting whose value may leave them by a branch out of it. */
+  const leaving = new Set<number>();
+  /** In a `try`, the sets waiting whose value calls: it may leave for a handler. */
+  const throwing = new Set<number>();
   const indexOf = (m: Map<number, Set<number>>, local: number) => {
     let at = m.get(local);
     if (at === undefined) m.set(local, at = new Set());
@@ -249,6 +277,8 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     const effects = s.effects = effectsOf(s.set);
     for (const x of effects.localsWritten) indexOf(writing, x).add(i);
     for (const x of effects.localsRead) indexOf(reading, x).add(i);
+    if (mayLeave(s.set)) leaving.add(i);
+    if (tryDepth > 0 && effects.calls) throwing.add(i);
   };
   const drop = (i: number) => {
     const s = sinkables.get(i);
@@ -260,6 +290,8 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     }
     for (const x of s.effects!.localsWritten) writing.get(x)!.delete(i);
     for (const x of s.effects!.localsRead) reading.get(x)!.delete(i);
+    leaving.delete(i);
+    throwing.delete(i);
   };
   const keep = (i: number, s: Sinkable) => {
     flush();
@@ -273,7 +305,14 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     sinkables.clear();
     writing.clear();
     reading.clear();
+    leaving.clear();
+    throwing.clear();
   };
+  /** The locals a handler may read, worked out at the first `try`. */
+  let handled: Caught | undefined;
+  /** What a throw where the walk is may be seen to have missed ({@link invalidates}). */
+  const caughtHere = (): Caught =>
+    tryDepth === 0 ? false : handled ??= handlerLocals(fn.body, fn.bodyFrameLabel);
   /** How many `try` / `try_table` the walk is inside (see the call rule in `visit`). */
   let tryDepth = 0;
   const invalidate = (by: Effects) => {
@@ -286,9 +325,16 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
         for (const i of [...(writing.get(x) ?? [])]) drop(i);
         for (const i of [...(reading.get(x) ?? [])]) drop(i);
       }
+      // 🔧 A write to ANY local, before a value that may leave: where it goes (a branch's target)
+      // that write is not done yet, and was. For a handler, a local it may read.
+      if (by.localsWritten.size > 0) { for (const i of [...leaving]) drop(i); }
+      if (throwing.size > 0 && writesCaught(by, caughtHere())) {
+        for (const i of [...throwing]) drop(i);
+      }
       return;
     }
-    for (const [i, s] of sinkables) if (invalidates(s.effects!, by)) drop(i);
+    const caught = caughtHere();
+    for (const [i, s] of sinkables) if (invalidates(s.effects!, by, caught)) drop(i);
   };
   /**
    * The most sets waiting to sink at once. Every node of the straight line is checked against all
@@ -355,9 +401,14 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
       case ExpressionKind.TryTable:
         clear();
         tryDepth++;
-        for (const c of childrenOf(e)) yield c;
+        // 🔧 Each on its own: a handler runs only after a throw, so a set at the body's end must not sink
+        // into it, nor one of a handler's into the next (the release review of 4.3.0: it was lost
+        // when nothing threw).
+        for (const c of childrenOf(e)) {
+          yield c;
+          clear();
+        }
         tryDepth--;
-        clear();
         return;
     }
     for (const c of childrenOf(e)) yield c;
@@ -418,8 +469,9 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     // call) was not done yet when the handler read it: `f(1)` returned 0 where the module returns
     // 1, at --simplify-locals, -O2, -O3 and -Oz (code lens pass 3, 2026-10-28; upstream does
     // not move a local write across a throwing call in a try). Outside every `try` a throw leaves
-    // the function, and its locals with it, so nothing changes there.
-    if (own.branches || own.unknown || (tryDepth > 0 && own.calls)) {
+    // the function, and its locals with it, so nothing changes there; nor for a local that no
+    // handler reads ({@link handlerLocals}): `invalidate` asks.
+    if (own.branches || own.unknown) {
       clear();
     } else {
       invalidate(own);
@@ -510,9 +562,14 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
       case ExpressionKind.TryTable:
         clear();
         tryDepth++;
-        for (const c of childrenOf(e)) visitChild(c);
+        // 🔧 Each on its own: a handler runs only after a throw, so a set at the body's end must not sink
+        // into it, nor one of a handler's into the next (the release review of 4.3.0: it was lost
+        // when nothing threw).
+        for (const c of childrenOf(e)) {
+          visitChild(c);
+          clear();
+        }
         tryDepth--;
-        clear();
         return;
     }
     for (const c of childrenOf(e)) visitChild(c);
@@ -573,8 +630,9 @@ function _sinkRound(fn: WasmFunction, allowTee = true): boolean {
     // call) was not done yet when the handler read it: `f(1)` returned 0 where the module returns
     // 1, at --simplify-locals, -O2, -O3 and -Oz (code lens pass 3, 2026-10-28; upstream does
     // not move a local write across a throwing call in a try). Outside every `try` a throw leaves
-    // the function, and its locals with it, so nothing changes there.
-    if (own.branches || own.unknown || (tryDepth > 0 && own.calls)) {
+    // the function, and its locals with it, so nothing changes there; nor for a local that no
+    // handler reads ({@link handlerLocals}): `invalidate` asks.
+    if (own.branches || own.unknown) {
       clear();
     } else {
       invalidate(own);
@@ -963,13 +1021,12 @@ function _stackSinks(
   // A `try` anywhere: a call may throw to a handler that reads a local, so a write may not be
   // delayed past one — the sinks into a local read elsewhere too are not tried (the walk's
   // `tryDepth` rule, more simply).
-  let hasTry = false;
   walkExpression(fn.body, (e) => {
     if (seen.has(e)) shared = true;
     seen.add(e);
     if (e.kind === ExpressionKind.Block || e.kind === ExpressionKind.Region) lists.push(e.children);
-    if (e.kind === ExpressionKind.Try || e.kind === ExpressionKind.TryTable) hasTry = true;
   });
+  const caught = hasTry(fn.body);
   // An edit by node identity needs a tree, not a graph.
   if (shared) return;
   // Windows only for the locals a stack value is set to: the rest never ask.
@@ -1006,9 +1063,9 @@ function _stackSinks(
       // cannot be a tee's value, so only into its one reader.
       if (multi && read.count !== 1) continue;
       if (!allowTee && read.count !== 1) continue;
-      if (hasTry && !read.exact && read.count !== 1) continue;
+      if (caught && !read.exact && read.count !== 1) continue;
       if (multi) {
-        const landed = _pairSink(list, at, reads, sinks, sunk, direct);
+        const landed = _pairSink(list, at, reads, sinks, sunk, direct, caught);
         if (landed >= 0) {
           fence = landed;
           continue;
@@ -1045,7 +1102,7 @@ function _stackSinks(
         if (
           between.pop || between.branches || between.unknown || between.localsRead.has(i) ||
           between.localsWritten.has(i) || _leavesValues(s) ||
-          (effects !== undefined && invalidates(effects, between))
+          (effects !== undefined && invalidates(effects, between, caught))
         ) break;
       }
     }
@@ -1070,6 +1127,7 @@ function _pairSink(
   sinks: Map<LocalGetExpr, LocalSetExpr>,
   sunk: Set<LocalSetExpr>,
   direct: Set<LocalSetExpr>,
+  caught: boolean,
 ): number {
   const last = list[at] as LocalSetExpr;
   const first = list[at + 1];
@@ -1091,7 +1149,7 @@ function _pairSink(
     const by = deepEffects(e);
     return !(by.pop || by.branches || by.unknown || by.localsRead.has(l) || by.localsRead.has(f) ||
       by.localsWritten.has(l) || by.localsWritten.has(f) || _leavesValues(e) ||
-      invalidates(effects, by));
+      invalidates(effects, by, caught));
   };
   const isFirst = (x: Expression) =>
     x.kind === ExpressionKind.LocalGet && requireIndex(x.var, 'local index') === f;
@@ -1328,18 +1386,19 @@ function _structureRound(fn: WasmFunction): boolean {
   if (shared) return false;
 
   const typeOfLocal = (i: number) => fn.locals[i]?.type;
+  const caught = hasTry(fn.body);
 
   // The sets that may move to a way out: the sinkables before it in its list, and for a
   // `br_if` past its condition too (upstream notes the branch after its condition is visited).
   const atWay = (w: { list: Expression[]; at: number }): Map<number, number> => {
-    const out = _armSinkables(w.list.slice(0, w.at));
+    const out = _armSinkables(w.list.slice(0, w.at), caught);
     const condition = (w.list[w.at] as BreakExpr).condition;
     if (condition === undefined) return out;
     const by = deepEffects(condition);
     for (const [i, at] of out) {
       if (
         by.localsRead.has(i) || by.localsWritten.has(i) || by.pop ||
-        invalidates(deepEffects(w.list[at]!), by)
+        invalidates(deepEffects(w.list[at]!), by, caught)
       ) out.delete(i);
     }
     return out;
@@ -1371,7 +1430,7 @@ function _structureRound(fn: WasmFunction): boolean {
     const conditional = (w: { list: Expression[]; at: number }) =>
       (w.list[w.at] as BreakExpr).condition !== undefined;
     if (!fallsThrough && into.some(conditional)) return;
-    const atEnd = fallsThrough ? _armSinkables(e.children) : undefined;
+    const atEnd = fallsThrough ? _armSinkables(e.children, caught) : undefined;
     const atWays = into.map(atWay);
     // Of the locals set at every way out, the lowest index, as upstream's ordered map gives.
     const i = _lowest(
@@ -1469,6 +1528,7 @@ function childrenOf(e: Expression, mapped = false): Expression[] {
  */
 function _ifRound(fn: WasmFunction): boolean {
   let changed = false;
+  const caught = hasTry(fn.body);
   fn.body = mapExpression(fn.body, (e) => {
     if (e.kind !== ExpressionKind.If || e.type !== None || blockParamsOf(e) !== undefined) return e;
     if (
@@ -1477,7 +1537,7 @@ function _ifRound(fn: WasmFunction): boolean {
     ) return e;
     const t = e.ifTrue.children;
     const f = e.ifFalse?.children;
-    const inT = _armSinkables(t);
+    const inT = _armSinkables(t, caught);
     let i: number | undefined;
     if (f === undefined) {
       if (_ends(t)) return e;
@@ -1485,7 +1545,7 @@ function _ifRound(fn: WasmFunction): boolean {
       const type = i === undefined ? undefined : fn.locals[i]?.type;
       if (type === undefined || !_defaultable(type)) return e;
     } else {
-      const inF = _armSinkables(f);
+      const inF = _armSinkables(f, caught);
       if (_ends(t)) i = _ends(f) ? undefined : _lowest(inF.keys());
       else if (_ends(f)) i = _lowest(inT.keys());
       else i = _lowest([...inT.keys()].filter((k) => inF.has(k)));
@@ -1503,7 +1563,7 @@ function _ifRound(fn: WasmFunction): boolean {
       };
     };
     const atT = _ends(t) ? undefined : inT.get(i);
-    const atF = f === undefined || _ends(f) ? undefined : _armSinkables(f).get(i);
+    const atF = f === undefined || _ends(f) ? undefined : _armSinkables(f, caught).get(i);
     const target = ((atT !== undefined ? t[atT] : f![atF!]) as LocalSetExpr).var;
     changed = true;
     return makeLocalSet(target, {
@@ -1540,7 +1600,7 @@ function _defaultable(t: ValueType): boolean {
  * The sets in an arm's list whose value may move to its end, by local: each statement after the
  * set pushes nothing, neither reads nor writes the local, and may change places with it.
  */
-function _armSinkables(list: readonly Expression[]): Map<number, number> {
+function _armSinkables(list: readonly Expression[], caught: boolean): Map<number, number> {
   const out = new Map<number, number>();
   for (let at = list.length - 1; at >= 0; at--) {
     const i = _setIndex(list[at]);
@@ -1553,7 +1613,7 @@ function _armSinkables(list: readonly Expression[]): Map<number, number> {
       const s = list[k]!;
       const by = deepEffects(s);
       ok = typeOf(s) === None && !by.localsRead.has(i) && !by.localsWritten.has(i) &&
-        !by.pop && !invalidates(effects, by);
+        !by.pop && !invalidates(effects, by, caught);
     }
     if (ok) out.set(i, at);
   }
