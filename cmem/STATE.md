@@ -1,6 +1,6 @@
 # STATE: binaryang
 
-Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 at c0f5f965f); item 60 done; 4.3.0 in its release review, round 4 of the fixes
+Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 at c0f5f965f); item 60 done; 4.3.0 in its release review, round 5, one agent type at a time
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
@@ -27,9 +27,10 @@ Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
   the bump), linux-x64 (fresh WSL clone: every step incl. spec, wat2wasm, size ratchet,
   --self-check); pending: four
 - 4.3.0: first review since 2026-12-22 (review-issues.md): basic and hardening done, every finding fixed (hardening-growth.md)
-- 2026-12-23: result fidelity in the gate (owner; `bun run fidelity`, testing.md); licensing, security, privacy done;
-  re-reviews of the fixes: 7, then 9 more, fixed (9ab67eafa, 2e0c0b206: 7,841 tests on V8 and Bun); round 4: 12, and 5 more by random programs, fixed; round 5 next. Until a round finds
-  nothing: fix, checks, review again; then the gate on Windows and Linux, `review:record`. No letter to wasmtk: the owner tells them
+- 2026-12-23: result fidelity in the gate (owner; `bun run fidelity`, testing.md); licensing, security, privacy done; fix re-reviews
+  1–4 fixed (d1fc283e8). Round 5, ONE AGENT TYPE AT A TIME (owner; review-process.md): reader / parser runs 1–5 found 4, 2, 8, 7, 1, all in
+  4.2.0 too, all fixed (review_round5.test.ts); run 6 next; then the optimizer agent again (its 2 low: fixed, b85bb0766). When both are
+  clean: full checks once, the gate on Windows and Linux, `review:record`. No letter to wasmtk: the owner tells them
 
 ## Next
 1. C67: merge and release this branch as 4.3.0 after the nesting work (owner 12-04; not yet "merge to main" / "release"),
@@ -55,5 +56,4 @@ Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
 - Nothing open. (Issue #1: posted and closed, owner 2026-12-22; release.md § 4.1.1)
 
 ## Read next
-- design-decisions.md: Bun runs with memory64 on; engine limits; no skips
-- release.md § 4.2.0: how this release went
+- design-decisions.md: Bun runs with memory64 on; engine limits; no skips. release.md § 4.2.0: how this release went

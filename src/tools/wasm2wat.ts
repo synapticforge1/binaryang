@@ -43,11 +43,13 @@ import { writeWatModule } from '../writer/wat-writer.ts';
 import { generateNames } from '../ir/generate-names.ts';
 import { Result } from '../core/result.ts';
 import {
+  addError,
   formatErrors,
   hasErrors,
   isStackExhausted,
   makeErrorList,
   nestingTooDeep,
+  unknownLocation,
 } from '../core/error.ts';
 import type { ErrorList } from '../core/error.ts';
 import {
@@ -183,7 +185,23 @@ function disassemble(binary: Uint8Array, opts: Wasm2WatOptions): Wasm2WatResult 
   // Only on request — see `Wasm2WatOptions.generateNames`.
   if (opts.generateNames === true) generateNames(module);
 
-  const text = writeWatModule(module, {
+  let text: string;
+  try {
+    text = write(module, opts);
+  } catch (e) {
+    // What the text cannot say of an INVALID module read without validation (a table whose
+    // initializer is `unreachable`, or two expressions) is an error of the input. 🔧 The writer's
+    // refusal escaped: `wasm2wat --no-check` ended in a stack trace (the 4.3.0 review; in 4.2.0 too).
+    if (!(e instanceof Error) || !e.message.startsWith('wat writer: ')) throw e;
+    addError(errors, unknownLocation(opts.filename ?? ''), e.message);
+    return { text: '', errors, result: Result.Error };
+  }
+  return { text, errors, result: Result.Ok };
+}
+
+/** The text of `module`, read from a binary, as `opts` ask for it. */
+function write(module: Parameters<typeof writeWatModule>[0], opts: Wasm2WatOptions): string {
+  return writeWatModule(module, {
     inlineExport: opts.inlineExport !== false,
     fold: opts.fold !== false,
     asWritten: opts.asWritten ?? opts.fold === undefined,
@@ -198,8 +216,6 @@ function disassemble(binary: Uint8Array, opts: Wasm2WatOptions): Wasm2WatResult 
     // runs `ApplyNames` for exactly this, and `wasm-tools print` agrees.
     namedReferences: true,
   });
-
-  return { text, errors, result: Result.Ok };
 }
 
 // ---------------------------------------------------------------------------

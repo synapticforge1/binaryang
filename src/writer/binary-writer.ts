@@ -2276,6 +2276,11 @@ class BinaryWriter {
       this.writeCustomSectionsAfter(id);
     }
     this.writeTrailingCustomSections();
+    // `linking` and `reloc.*`, made from the text's `(@reloc)` marks: where a module read back has
+    // them, among its trailing custom sections and before a generated `name` (wasm-ld's order too).
+    // 🔧 They were written last, and came back from `wasm2wat`'s text before `name`: other bytes
+    // after a round trip (the 4.3.0 review).
+    this.writeRelocSections();
     // A `name` section already among the customs is one the reader kept as raw
     // bytes — it was written verbatim above, so generating another would put a
     // second name section beside it — or its PLACE, where it was generated (M2f). Otherwise one is generated when the
@@ -2293,9 +2298,7 @@ class BinaryWriter {
     // section, so a read → write round trip puts it back where it was. What
     // the reader would predict is the canonical forms of the module IN HAND
     // (`text-form.ts`): the parser's tree and the reader's tree of the same
-    // bytes are the same tree for nearly every valid module (⚠️ not when a folded instruction holds
-    // an instruction without a value after an operand, `(i32.eqz (i32.const 1) (call $void))`: that
-    // function's entry is skipped by the reader, divergences-open.md; open-work 10, measured
+    // bytes are the same tree for every valid module (open-work 10, measured
     // 2026-10-06: 5,437 of 5,437 — the corpus and every prepared spec module,
     // linear and folded). This read the bytes back to get it, +26–35% on
     // `wat2wasm`, while the two trees differed. For an INVALID module (written
@@ -2311,7 +2314,6 @@ class BinaryWriter {
         s.writeBytes(textForm);
       });
     }
-    this.writeRelocSections();
 
     return s.toUint8Array();
   }

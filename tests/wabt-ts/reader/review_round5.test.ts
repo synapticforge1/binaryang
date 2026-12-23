@@ -195,10 +195,52 @@ describe('what the fourth run found', () => {
     assertEquals(textErrors('(table 1 funcref) (elem funcref) (table 1 (ref null extern))'), '');
   });
 
+  it('a folded instruction holding one without a value comes back as it was written', () => {
+    // The children are instructions in order: the tree is the reader's, and so is the written form.
+    const folded = [
+      '(func $f) (func (result i32) (i32.eqz (i32.const 1) (call $f)))',
+      '(memory 1) (func (i32.store8 (i32.const 1) (i32.const 0) (nop)))',
+      '(func $f) (func (result i32) (i32.add (i32.const 1) (call $f) (i32.const 2) (nop)))',
+      '(func $f (param i32 i32)) (func (call $f (i32.const 1) (nop) (i32.const 2)))',
+    ];
+    for (const fields of folded) {
+      const text = roundTrip(fields).replace(/\s+/g, ' ');
+      const written = fields.slice(fields.lastIndexOf('(func') + 6, -1).replace(
+        /^\(result i32\) /,
+        '',
+      );
+      assertStringIncludes(text, written);
+    }
+  });
+
+  it('`(@reloc)` text comes back to the same bytes, its sections in the same order', () => {
+    roundTrip(
+      '(memory 1) (data (i32.const 1040) (@reloc data) "\\00\\00\\00\\00" "\\04\\00\\00\\00") ' +
+        '(func $f (export "w") (result i32) (i32.load (i32.add (@reloc data) (i32.const 4) (i32.const 0))))',
+    );
+  });
+
   it('text over the operand placeholders its binary may have is refused, not written', () => {
     // In tokens the text is longer than its binary in bytes: within the one budget, over the other.
     const fields = `(func $f (param ${'i32 '.repeat(1000)})) (func ${'(nop) '.repeat(60_000)}
       unreachable ${'(call $f) '.repeat(180)})`;
     assertStringIncludes(textErrors(fields), 'too many operand placeholders');
+  });
+});
+
+describe('what the fifth run found', () => {
+  it('`wasm2wat` without validation reports a table initializer the text cannot say', () => {
+    const head = [0, 0x61, 0x73, 0x6d, 1, 0, 0, 0];
+    const tables = [
+      [4, 8, 1, 0x40, 0, 0x70, 0, 1, 0x00, 0x0b], // its initializer is `unreachable`
+      [4, 11, 1, 0x40, 0, 0x70, 0, 1, 0xd0, 0x70, 0xd0, 0x70, 0x0b], // two expressions
+    ];
+    for (const table of tables) {
+      for (const fold of [true, false]) {
+        const { text, errors } = wasm2wat(Uint8Array.from([...head, ...table]), { fold });
+        assertEquals(text, '');
+        assertStringIncludes(formatErrors(errors), 'table initializer');
+      }
+    }
   });
 });

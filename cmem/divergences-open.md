@@ -124,18 +124,3 @@ Last verified 2026-11-20. The register, its classes and the checklist are in [di
     can be a bigint)" (`binaryen.js-post.js:1142`); `binaryen_compat.test.ts` pins it at run time
     and, by `@ts-expect-error`, at compile time — both inverted. Upstream asserts the same for
     `f64.const_bits`, which our facade does not have. CL19 is now CLOSED
-
-## Found by the 4.3.0 review, round 5 (2026-12-23): two round trips that lose FORM, not meaning
-
-Both LOW, both in 4.2.0 too, code bytes equal; left open for the text-form spec (open-work 56):
-
-- **A folded instruction that holds an instruction without a value after an operand**,
-  `(i32.eqz (i32.const 1) (call $void))` or `(i32.store8 (i32.const 1) (i32.const 0) (nop))`: the
-  parser's tree and the reader's differ, so the hash the text-form entry is written against is not
-  the reader's, and the reader skips that function's entry. It prints as predicted, not as written.
-  The writer predicts from the module in hand (binary-writer.ts, `encodeTextForm(this.m, this.m)`);
-  reading the bytes back, +26–35% on `wat2wasm`, would give the reader's. Fix: read back only when
-  the parser saw this shape.
-- **`(@reloc)` text**: `wat2wasm` writes `name`, `linking`, `reloc.*`; after `wasm2wat` the two come
-  back as `(@custom …)` and are written BEFORE `name`. Fix: `wasm2wat` turns them back into marks,
-  or the writer puts `name` in one place.

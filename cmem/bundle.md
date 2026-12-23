@@ -123,7 +123,8 @@ shrink, the sections stay) is refused at its second entry, which is exactly Tiny
 ## Known gaps
 
 - `wasm2wat` prints a marked module's marks as the `(@custom "linking" …)` / `(@custom "reloc.*" …)`
-  sections, not as `(@reloc data)` annotations. The round trip is byte-exact for a valid module, so
+  sections, not as `(@reloc data)` annotations. The round trip is byte-exact for a valid module
+  (since 4.3.0 the sections' order too: `linking`, `reloc.*`, then `name`, as wasm-ld), so
   the entries stay right; a text edited by hand leaves them stale, which the bundler then refuses.
 - Not measured on wasmtk's own bundle / merge projects: they are built by `wasic`, which emits no
   marks yet. The letter asks for that measurement once wasic marks its addresses.

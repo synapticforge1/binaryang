@@ -249,6 +249,22 @@ fallthru class. Not a regression — a second defect the first one had been hidi
 **A pass count is a sum over files; diff the per-file outcomes, not the totals.** "4 fixed, 1 moved
 class" and "5 fixed, 1 new regression" produce the same total.
 
+## 🆕 One review agent type at a time, and what its runs taught (2026-12-23)
+
+- **One type runs until it finds nothing; then the next** (owner). Between runs only the area's
+  tests, the spec suite and the baseline: under a minute, against ten for the full checks.
+- **Aim each run at what the earlier ones did not reach.** Runs 1–2 looked at text type uses; run 3,
+  the first at the binary reader, found 8; run 4, at the text writer and names, 7. A clean run on
+  an area already walked says little about the next area.
+- **A fix has siblings: name them in the next brief.** The validator kept a `try`'s label after
+  `delegate`; the text writer did too, and printed another branch. The name section's suffix loop
+  was n², and so was `generateNames`'. Ask the reviewer for the same mistake at the sibling places.
+- **A new test can find more than the report.** The test for void calls in a row was written for
+  four constructs; the block one failed, a second bug (every block of a written type counted as a value).
+- **Give the agent a frozen copy** (`git archive` into scratch): fixes go on in the repository while it reads.
+- **Tests that pin a tree say how far a fix may go**: taking a fold's children as the linear form does
+  was right for a child without a value, and wrong for a branch's children (two pinned tests said so).
+
 ## 🆕 Measure the way the gate measures, and trace a small growth too (2026-12-23)
 
 - **`-Oz` is three rounds** (`OZ_ROUNDS`), each on the last one's bytes. One `optimizeAs` run showed

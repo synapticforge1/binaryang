@@ -4390,15 +4390,23 @@ export class WastParser {
     //    valid here per WAT grammar; immediates have already been consumed.
     const innerCtx = newCtx();
     let inner = 0; // folded items written inside the parens (S7)
+    let valueless = false; // one of them leaves no value
     while (
       (this.peek() === TokenType.Lpar &&
         (isPlainInstr(this.peek(1)) || isBlockInstr(this.peek(1)))) ||
       this.peekIsRelocInstr()
     ) {
       // A `(@reloc data)` among the children marks the child after it.
+      const statements = innerCtx.stmts.length;
       if (this.peekIsRelocInstr()) (yield this.parseRelocInstrSteps(innerCtx)) as Result;
       else (yield this.parseOneInstrSteps(innerCtx)) as Result;
       inner++;
+      // A child pushed as a statement that is no branch leaves no value (a conditional branch is
+      // one for the values it carries on).
+      const last = innerCtx.stmts[innerCtx.stmts.length - 1];
+      if (innerCtx.stmts.length > statements && last?.kind !== 'br' && last?.kind !== 'br_on') {
+        valueless = true;
+      }
     }
     // 🔧 Collected WITH their `pop`s: among an instruction's folded children a
     // `pop` is a VALUE in its place — the earlier results of a multi-result
@@ -4407,7 +4415,21 @@ export class WastParser {
     // (call $two))`, $g taking three, built `$g(pop, x, $two)` where the
     // reader builds `$g(x, pop, $two)` — x in the wrong slot (open-work 10's
     // probe, 2026-10-06; corpus `27_string-functions.wat`).
-    for (const e of innerCtx.stack) innerCtx.stmts.push(e);
+    if (valueless && !KEEPS_CARRIED.has(tt2)) {
+      // A child that leaves no value stands among them: `(i32.eqz (i32.const 1) (call $void))`.
+      // The children are instructions in order, so they are taken as the linear form takes them:
+      // the statement moves what stood before it off the stack, and the instruction takes what
+      // is left, as the binary reader's tree has it. 🔧 The LAST children were its operands
+      // whatever they were, here the call without a value: the bytes right, the tree another, and
+      // the written form recorded against it was not the reader's (the 4.3.0 review; in 4.2.0 too).
+      // Not for a branch, which holds every child as what it carries.
+      commitPending(ctx.stack, ctx.stmts);
+      pushAll(ctx.stmts, innerCtx.stmts);
+      pushAll(ctx.stack, innerCtx.stack);
+      innerCtx.stmts.length = 0;
+    } else {
+      for (const e of innerCtx.stack) innerCtx.stmts.push(e);
+    }
     innerCtx.stack.length = 0;
     const subExprEndPos = this.pos;
 

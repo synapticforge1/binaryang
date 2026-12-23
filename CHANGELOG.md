@@ -79,6 +79,14 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   (`(table 1 i32)`, which `wat2wasm` wrote). `wat2wasm` also refuses text whose binary would be over
   the limit on operand placeholders; it wrote a file this library then refused to read. Through 4.2.0.
 - **Fixed: `--generate-names` on many imports of one name took time by the square** (20,000: 41 s).
+- **Output change. `wat2wasm` writes the `linking` and `reloc.*` sections of `(@reloc)` text before
+  the `name` section** (wasm-ld's order); they were last. `wasm2wat`'s text of such a module now
+  assembles to the same bytes.
+- **Fixed: a folded instruction that holds an instruction without a value after an operand**,
+  `(i32.eqz (i32.const 1) (call $void))`, **is printed by `wasm2wat` as it was written.** It came
+  back in the plain form. The code bytes are the same. Through 4.2.0.
+- **Fixed: `wasm2wat --no-check` ended in a stack trace** on an invalid module whose table
+  initializer is not one constant expression; it is an error of the input now. Through 4.2.0.
 - **Fixed: text with a wrong type use is refused.** A tag whose inline parameters differ from the type
   it names, a tag that names a struct or array type (when validating) and a block that names an unknown type were
   accepted, each with a type the text did not say. Through 4.2.0.

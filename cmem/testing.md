@@ -155,6 +155,11 @@ different instructions, dead code; since round 4 also blocks and loops with para
 Judge such a program on V8: JavaScriptCore refuses some valid ones (a `delegate` or `rethrow` at the
 top level) and accepts an instruction that takes from an empty stack in dead code.
 
+**Round 5 of the 4.3.0 review** — `tests/wabt-ts/reader/review_round5.test.ts` (hand-made binaries, round
+trips, CPU bounds) and `parser/forward_type_use.test.ts`; each fails on the code before its fix. The
+focused run of an area: its test folders on V8, the spec suite (core and legacy), `bun run baseline`;
+`direct` and `direct-behaviour` when the parser's tree changes.
+
 **`bun run fidelity <spec> <legacy>` (`scripts/check-fidelity.ts`, a gate step since 2026-12-23,
 owner: "result fidelity for the output specifically")** — what a program OUTPUTS is the same after
 the optimizer: the 421 compiler programs really run on a small WASI host, their printed text, exit

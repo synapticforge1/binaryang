@@ -32,7 +32,9 @@ output: `pad` leaves a branch's values out past the budget, as the reader does.
 Round 4 (2026-12-23): results and tag parameters held to the locals' limit (`moduleResultsProblem`), and the
 `wat2wasm`'s write asks the reader's counts (`writtenLocalsProblem`, not the optimizer's write); past `MAX_BRANCH_VALUES` the optimizer refuses (it left
 those branches out: an invalid module); text: imports counted, and types by name looked up, once each.
-DAE moved the same operand for ever, 10,000 rounds: a loop until nothing changes must be told what changed.
+DAE moved the same operand for 10,000 rounds (19 s, not for ever): a loop until nothing changes must be told what changed.
+Round 5: a "first free suffix" search that begins at 1 for every name is n² (`uniqueName` in the name section, 40,000
+names 43 s; `generateNames`' `useName`, 20,000 imports 41 s): keep the next suffix for each base.
 
 ## Rules
 - A count read from the input (`array.new_fixed`, a type's results used by a two-byte call) buys memory
