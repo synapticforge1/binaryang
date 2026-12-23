@@ -14,9 +14,12 @@
  *
  * Every program ends: each loop counts its rounds, and calls go only to functions defined before
  * their caller. Half the programs count in a global, half in the host (`tick`), which no pass may
- * remove. A program may be invalid (stack code is written without tracking every value's type):
+ * remove. A program prints (`print`) as it goes. Some hold the parts of `more.ts` too: decimals,
+ * wider memory, vectors, objects, calls through a table. A program may be invalid (stack code is written without tracking every value's type):
  * the runner skips those, and fails if too many are.
  */
+
+import { decimals, indirect, memory, objects, type Part, SHARED, vectors } from './more.ts';
 
 /** What a program may contain, beyond plain structured `i32` code. */
 interface Features {
@@ -62,6 +65,7 @@ export function randomProgram(seed: number): string {
     wide: R(4) === 0,
     tick: R(2) === 0,
   };
+  const kinds = [decimals, memory, vectors, objects, indirect].filter(() => R(5) === 0);
   let made = 0;
   let labels: { name: string; value: boolean }[] = [];
   const label = () => `$b${made++}`;
@@ -83,6 +87,7 @@ export function randomProgram(seed: number): string {
   /** An `i32` value. */
   const expr = (d: number): string => {
     if (d <= 0 || R(3) === 0) return leaf();
+    if (values.length > 0 && R(3) === 0) return pick(values)(d);
     const e = () => expr(d - 1);
     switch (R(f.wide ? 13 : 12)) {
       case 0:
@@ -218,8 +223,9 @@ export function randomProgram(seed: number): string {
     if (f.multi && R(4) === 0) return stacked(d);
     if (f.wide && R(6) === 0) return `(local.set ${pick(['$w0', '$w1'])} ${wide(d)})`;
     if (f.tries && R(4) === 0) return throwing(d);
+    if (statements.length > 0 && R(3) === 0) return pick(statements)(d);
     const out = voids();
-    switch (R(14)) {
+    switch (R(16)) {
       case 0:
       case 1:
       case 2:
@@ -257,10 +263,39 @@ export function randomProgram(seed: number): string {
       case 11:
         return `(local.set ${local()} (local.get ${local()}))`;
       case 12:
+        return `(call $print ${expr(d)})`;
+      case 13:
+        return inOrder(d);
+      case 14:
         return `(if ${e()} (then (local.set ${local()} ${e()})) (else (local.set ${local()} ${e()})))`;
       default:
         return f.calls ? pick(['(call $once)', '(call $once2)', `(drop ${call(d)})`]) : '(nop)';
     }
+  };
+
+  /**
+   * A place read, then written, then the value read before used, or two traps of different kinds
+   * one after the other: a pass that moves the first past the second changes the result.
+   */
+  const inOrder = (d: number): string => {
+    const [a, b] = [local(), local()];
+    const parts = [ORDINARY, ...mixed].filter((p) => p.reads.length > 0);
+    const part = pick(parts);
+    const first = R(4) === 0
+      ? pick([`(i32.div_u (i32.const 9) ${leaf()})`, `(i32.load8_u ${leaf()})`])
+      : pick(part.reads);
+    const then = R(4) === 0 ? `(drop (i32.rem_s (i32.const 9) ${leaf()}))` : pick(part.writes)(d);
+    return `(local.set ${a} ${first}) ${then} (local.set ${b} (i32.xor (local.get ${a}) ${leaf()}))`;
+  };
+
+  /** What every program has: a global, and a byte of memory. */
+  const ORDINARY: Pick<Part, 'reads' | 'writes'> = {
+    reads: ['(global.get $g)', '(i32.load8_u (i32.const 3))'],
+    writes: [
+      (d) => `(global.set $g ${expr(d - 1)})`,
+      (d) => `(i32.store8 (i32.const 3) ${expr(d - 1)})`,
+      (d) => `(call $print ${expr(d - 1)})`,
+    ],
   };
 
   const loop = (d: number): string => {
@@ -321,6 +356,9 @@ export function randomProgram(seed: number): string {
   const stmts = (d: number, n: number): string =>
     Array.from({ length: n }, () => stmt(d)).join(' ');
 
+  const mixed: Part[] = kinds.map((make) => make({ R, pick, expr, stmt, label }));
+  const values = mixed.flatMap((p) => p.values);
+  const statements = mixed.flatMap((p) => p.statements);
   labels = [];
   const body = stmts(3, 2 + R(5));
   const sum = Array.from(
@@ -328,6 +366,7 @@ export function randomProgram(seed: number): string {
     (_, i) => `(i32.mul (local.get ${i}) (i32.const ${2 * i + 1}))`,
   )
     .reduce((a, b) => `(i32.add ${a} ${b})`);
+  const ends = mixed.reduce((all, p) => `(i32.xor ${all} ${p.end})`, '(i32.const 0)');
   const wides = f.wide
     ? '(i32.wrap_i64 (i64.xor (local.get $w0) (i64.shr_u (local.get $w1) (i64.const 7))))'
     : '(i32.const 0)';
@@ -335,10 +374,13 @@ export function randomProgram(seed: number): string {
   const bump = (n: number) => `(global.set $g (i32.add (global.get $g) (i32.const ${n})))`;
   return `(module
   (import "h" "tick" (func $tick (result i32)))
-  (memory (export "m") 1)
+  (import "h" "print" (func $print (param i32)))
+  (memory (export "m") 1 3)
   (global $g (export "g") (mut i32) (i32.const 0))
   (global $fuel (mut i32) (i32.const 0)) (global $o (mut i32) (i32.const 0)) (global $o2 (mut i32) (i32.const 0))
   ${f.tries ? '(tag $e) (tag $v (param i32))' : ''}
+  ${mixed.length > 0 ? SHARED : ''}
+  ${mixed.map((p) => p.fields).join('\n  ')}
   (func $two (param i32) (result i32 i32) ${bump(3)} (global.get $g) (local.get 0))
   (func $mixed (param i64) (result i32 i64) (global.get $g) (local.get 0))
   (func $pair (param i32 i32) (result i32) ${
@@ -358,7 +400,9 @@ export function randomProgram(seed: number): string {
   (func $throws7 (param i32) (result i32) (if (i32.and (local.get 0) (i32.const 1)) (then (throw $v (local.get 0)))) (i32.const 7))`
       : ''
   }
-  (func (export "f") (param i32 i32) (result i32) (local i32 i32 i32) ${wideLocals} (global.set $fuel (i32.const 0))
+  (func (export "f") (param i32 i32) (result i32) (local i32 i32 i32) ${wideLocals}
+    ${mixed.map((p) => p.locals).join(' ')} (global.set $fuel (i32.const 0))
+    ${mixed.map((p) => p.start).join(' ')}
     ${body}
-    (i32.add ${sum} ${wides})))`;
+    (i32.add (i32.add ${sum} ${wides}) ${ends})))`;
 }

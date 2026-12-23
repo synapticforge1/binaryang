@@ -141,12 +141,25 @@ GC nodes — so it could not have constructed either defect from the duplicate-d
 
 **`bun run random` (`scripts/check-random.ts`, a gate step since 2026-12-22, owner)** — random programs
 with exceptions (`try_table` or legacy `try`, throwing calls), multi-value calls whose results wait on the stack, and
-labels on every construct, each optimized at every level and by single passes and compared on V8
-with the original. New programs for every commit (the seed is its hash), 60 s in 4 processes. A
+labels on every construct, each optimized at every level, by every pass alone and by a random sequence, and compared on V8
+with the original. New programs for every commit (the seed is its hash), 60 s in 8 processes. A
 failure prints the seed, the mode and a reduced program: `--seed=N --mode=O2` repeats it. An endless
 loop counts as a failure after 30 s of silence. The suite runs 100 fixed seeds
 (`optimize_random.test.ts`); what it found is pinned in `release_review_4_3_0.test.ts`. On the code
-before those fixes: 35 failures in 1,082 programs in 30 s. No GC, SIMD or memory yet.
+before those fixes: 35 failures in 1,082 programs in 30 s. Since 2026-12-23 some programs also hold
+decimals (NaN bits made one), wide memory, SIMD, GC objects and calls through a table
+(`random/more.ts`), print as they go, and read-write-use one place (`inOrder`).
+
+**`bun run fidelity <spec> <legacy>` (`scripts/check-fidelity.ts`, a gate step since 2026-12-23,
+owner: "result fidelity for the output specifically")** — what a program OUTPUTS is the same after
+the optimizer: the 421 compiler programs really run on a small WASI host, their printed text, exit
+code and calls to the host compared at every level and after every pass alone; and every spec module,
+the legacy exception ones too, after every pass alone. ~107,000 outputs, 2 min in 12 processes;
+expect 0 failed. A pass is in `PASSES` or, with a reason, in `NOT_ALONE` (a test holds the two to
+the registry). Proved by putting bugs back: the lost write of a legacy `try` (only the legacy modules
+and random programs see it: no compiler here writes exceptions), a call moved past a global's write
+(`1_select.wat` printed another text), two traps in the other order and an object's write moved
+(only random programs see those two).
 
 **`corpus_roundtrip.test.ts` holds one binary to byte identity instead of an engine verdict**
 (`ENGINE_UNSTABLE`, `420a948aa`, 2026-09-18): V8 in Deno 2.9.7 has no stable verdict on binaryen's

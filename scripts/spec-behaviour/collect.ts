@@ -13,8 +13,11 @@ import type { Invoke, SpecInput } from './differential.ts';
 import type { ScriptInput } from './script-run.ts';
 import { needsWrapper, type Sig } from './v128.ts';
 
-/** Every binary module with invocations after it, in manifest order; names start with `prefix`. */
-export function collectInputs(root: string, prefix = ''): SpecInput[] {
+/**
+ * Every binary module with invocations after it, in manifest order; names start with `prefix`.
+ * With `every`, those with none too: that they still compile and start is compared.
+ */
+export function collectInputs(root: string, prefix = '', every = false): SpecInput[] {
   const inputs: SpecInput[] = [];
   const dirs = readdirSync(root, { withFileTypes: true }).filter((e) => e.isDirectory()).map((e) =>
     e.name
@@ -51,7 +54,7 @@ export function collectInputs(root: string, prefix = ''): SpecInput[] {
           });
         }
       }
-      if (invokes.length > 0) {
+      if (every || invokes.length > 0) {
         const v128 = [...sigs].filter(([, sig]) => needsWrapper(sig));
         inputs.push({
           name: `${prefix}${d}/${file}`,

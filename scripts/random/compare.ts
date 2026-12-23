@@ -5,7 +5,7 @@
  * @module scripts/random/compare
  *
  * One random program, before and after the optimizer, on the host's engine: the same results,
- * traps, exceptions, exported global and memory, or a {@link Difference}.
+ * traps, exceptions, printed values, exported global and memory, or a {@link Difference}.
  */
 
 import { wat2wasm } from '../../src/tools/wat2wasm.ts';
@@ -35,10 +35,12 @@ export const PASSES = [
   'DeadArgumentEliminationOptimizing',
   'Directize',
   'DuplicateFunctionElimination',
+  'DuplicateImportElimination',
   'Flatten',
   'Inlining',
   'InliningOptimizing',
   'LocalCSE',
+  'MemoryPacking',
   'MergeBlocks',
   'MergeLocals',
   'MergeSimilarFunctions',
@@ -51,14 +53,33 @@ export const PASSES = [
   'RemoveUnusedBrs',
   'RemoveUnusedModuleElements',
   'RemoveUnusedNames',
+  'RemoveUnusedTypes',
+  'ReorderGlobals',
+  'ReorderGlobalsAlways',
   'ReorderLocals',
   'SSANoMerge',
   'SimplifyGlobals',
+  'SimplifyGlobalsOptimizing',
   'SimplifyLocals',
   'SimplifyLocalsNoStructure',
   'SimplifyLocalsNoTeeNoStructure',
   'Vacuum',
 ] as const;
+
+/** The other registered passes, and why a program run after one alone may not do what it did. */
+export const NOT_ALONE: Readonly<Record<string, string>> = {
+  Asyncify: 'adds the interface that suspends a program (asyncify.test.ts)',
+  LowerCustomPageSizes: 'the host sees another page size (lower_custom_page_sizes tests)',
+  Memory64Lowering: 'the host sees another memory type (`bun run lowering`)',
+  MinifyImports: 'renames what the host sees (`bun run spec-behaviour` runs it through its map)',
+  MinifyImportsAndExports: 'as MinifyImports',
+  MinifyImportsAndExportsAndModules: 'as MinifyImports',
+  RelaxedSimdLowering: 'changes only relaxed SIMD (relaxed_simd_lowering.test.ts)',
+  StripEH: 'turns a throw into a trap, by design',
+  Table64Lowering: 'the host sees another table type (`bun run lowering`)',
+  TranslateToExnref: 'changes only legacy exceptions (`scripts/check-translate-eh.ts`)',
+  WideArithmeticLowering: 'changes only wide arithmetic (its tests)',
+};
 
 /** What the function is called with, in order, on one instance. */
 const CALLS: readonly (readonly [number, number])[] = [
@@ -69,6 +90,12 @@ const CALLS: readonly (readonly [number, number])[] = [
   [-0x80000000, -1],
   [2, 0],
 ];
+
+/** Values a program may print in one run: more is one that does not end soon. */
+const PRINTS = 5000;
+
+/** Where the programs write, but for the few addresses past the end. */
+const MEMORY_SEEN = 512;
 
 /** Rounds a loop counted by the host may take in all of a program's calls. */
 const TICKS = 200;
@@ -91,28 +118,48 @@ export function optimizeAs(bytes: Uint8Array, mode: string): Uint8Array {
   return writeWasm(module);
 }
 
-/** What the module does: each call's result or how it ended, then its global and memory. */
+/**
+ * A trap's message, as V8 or JavaScriptCore words it. A call through a table that cannot be made is
+ * `unreachable` after Directize, as upstream's: one trap here.
+ */
+const trapKind = (message: string): string =>
+  /^(unreachable|null function or function signature mismatch|table index is out of bounds)$|^(Unreachable code|call_indirect to a|Out of bounds call_indirect)/
+      .test(message)
+    ? 'unreachable'
+    : message;
+
+/** What the module does: what each call prints and gives or how it ends, then global and memory. */
 export function behaviour(bytes: Uint8Array): string {
   let ticks = 0;
+  const out: string[] = [];
   const { exports } = new WebAssembly.Instance(new WebAssembly.Module(bytes as BufferSource), {
-    h: { tick: () => (++ticks > TICKS || ticks % 20 === 0 ? 1 : 0) },
+    h: {
+      tick: () => (++ticks > TICKS || ticks % 20 === 0 ? 1 : 0),
+      print: (value: number) => {
+        if (out.length < PRINTS) out.push(`p${value}`);
+      },
+    },
   });
   const f = exports['f'] as ((a: number, b: number) => number) | undefined;
   if (f === undefined) return '';
-  const out: string[] = [];
   for (const args of CALLS) {
     try {
       out.push(String(f(...args)));
     } catch (e) {
       // A trap by its message; a wasm exception (it reached the host) as itself.
-      out.push(e instanceof WebAssembly.RuntimeError ? `trap: ${e.message}` : 'exception');
+      out.push(
+        e instanceof WebAssembly.RuntimeError ? `trap: ${trapKind(e.message)}` : 'exception',
+      );
     }
   }
   // Absent from a program the reducer cut them from.
   const g = exports['g'] as WebAssembly.Global | undefined;
   const m = exports['m'] as WebAssembly.Memory | undefined;
   if (g !== undefined) out.push(`g=${g.value}`);
-  if (m !== undefined) out.push(`m=${new Uint8Array(m.buffer, 0, 16).join(',')}`);
+  if (m !== undefined) {
+    const seen = new Uint8Array(m.buffer, 0, Math.min(MEMORY_SEEN, m.buffer.byteLength));
+    out.push(`m=${m.buffer.byteLength}:${seen.join(',').replace(/(,0)+$/, '')}`);
+  }
   return out.join(' | ');
 }
 
@@ -146,14 +193,13 @@ export function firstDifference(
   return undefined;
 }
 
-/** The modes a seed is checked in: every level, two passes alone, and a sequence of 2 to 5. */
+/** The modes a seed is checked in: every level, every pass alone, and a sequence of 2 to 5. */
 export function modesFor(seed: number): string[] {
   const at = (k: number) => PASSES[(((seed * 31 + k * 17) ^ (seed >>> 3)) >>> 0) % PASSES.length]!;
   const length = 2 + (seed % 4);
   return [
     ...Object.keys(LEVELS),
-    at(0),
-    at(1),
+    ...PASSES,
     Array.from({ length }, (_, k) => at(k * k + 2 + (seed % 7))).join(','),
   ];
 }

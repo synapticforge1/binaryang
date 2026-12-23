@@ -205,7 +205,7 @@ function _mapSeqRecursive(expr: Expression, fn: (e: Expression) => Mapped): Mapp
       const values: Expression[] = [];
       for (const v of params.values) {
         const r = _mapSeq(v, fn);
-        if (isSequence(r)) return { sequence: [...values.map(asEvaluated), ...r.sequence] };
+        if (isSequence(r)) return { sequence: [...evaluated(values), ...r.sequence] };
         values.push(r);
       }
       params = { types: params.types, values };
@@ -238,12 +238,12 @@ function _mapSeqRecursive(expr: Expression, fn: (e: Expression) => Mapped): Mapp
     if (isSequence(r)) {
       if (c.kind === ExpressionKind.Region) out.push(makeRegion(r.sequence));
       else {
-        hoisted = [...before, ...r.sequence];
+        hoisted = [...evaluated(before), ...r.sequence];
         out.push(c);
       }
       continue;
     }
-    if (c.kind !== ExpressionKind.Region) before.push(asEvaluated(r));
+    if (c.kind !== ExpressionKind.Region) before.push(r);
     out.push(r);
   }
   if (hoisted !== null) return { sequence: hoisted };
@@ -265,7 +265,7 @@ function* _mapSeqSteps(
       const values: Expression[] = [];
       for (const v of params.values) {
         const r = yield v;
-        if (isSequence(r)) return { sequence: [...values.map(asEvaluated), ...r.sequence] };
+        if (isSequence(r)) return { sequence: [...evaluated(values), ...r.sequence] };
         values.push(r);
       }
       params = { types: params.types, values };
@@ -298,17 +298,27 @@ function* _mapSeqSteps(
     if (isSequence(r)) {
       if (c.kind === ExpressionKind.Region) out.push(makeRegion(r.sequence));
       else {
-        hoisted = [...before, ...r.sequence];
+        hoisted = [...evaluated(before), ...r.sequence];
         out.push(c);
       }
       continue;
     }
-    if (c.kind !== ExpressionKind.Region) before.push(asEvaluated(r));
+    if (c.kind !== ExpressionKind.Region) before.push(r);
     out.push(r);
   }
   if (hoisted !== null) return { sequence: hoisted };
   let j = 0;
   return fn(_mapChildren(expr, () => out[j++]!));
+}
+
+/**
+ * The operands before a sequence, as statements. A `pop` among them goes: the value it stands for
+ * stays on the stack, which the sequence's end discards. 🔧 It was dropped in its place, before an
+ * operand after it that pushes it or takes the one above: `call $two local.tee 0 (<sequence>)
+ * select` was an invalid module (`bun run random`, 2026-12-23).
+ */
+function evaluated(operands: readonly Expression[]): Expression[] {
+  return operands.filter((e) => e.kind !== ExpressionKind.Pop).map(asEvaluated);
 }
 
 /**

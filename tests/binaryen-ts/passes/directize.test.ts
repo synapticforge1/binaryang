@@ -83,6 +83,19 @@ describe('directize: a constant slot of a known table', () => {
     }
   });
 
+  // `bun run random`, seed 604 (2026-12-23): the trap stands where the call was an operand, and the
+  // operands before it stay evaluated in place. One was a value a call left on the stack, and it was
+  // dropped before that call: an invalid module, at every level.
+  it('the trap as an operand, after values a call left on the stack', async () => {
+    const { before, after, text } = directize(MODULE(
+      `(local.get 0) call $two local.tee 0
+       (call_indirect $tab (type $t1) (local.get 0) (i32.const 1)) select`,
+      '(func $two (param i32) (result i32 i32) (local.get 0) (i32.const 7))',
+    ));
+    expect(count(text, 'call_indirect')).toBe(0);
+    await same(before, after, [0, 5]);
+  });
+
   it('a slot that is not a constant: left alone', () => {
     const { text } = directize(
       MODULE('(call_indirect $tab (type $t1) (local.get 0) (local.get 0))'),

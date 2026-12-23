@@ -27,9 +27,9 @@ Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
 - Platforms passed at 36e6141c8: win-x64 (gate 32/32, 7,189 Bun tests; gate --release 34/34 at
   the bump), linux-x64 (fresh WSL clone: every step incl. spec, wat2wasm, size ratchet,
   --self-check); pending: four
-- 4.3.0: first review since 2026-12-22 (review-issues.md): basic done, its 18 findings and those of `bun run random` fixed
-- 2026-12-23: hardening done, all findings fixed (hardening-growth.md); next: result-fidelity checks in the gate
-  (owner), then licensing, security, privacy (one at a time), re-review of the fixes, then the gate on Windows and Linux. No letter to wasmtk: the owner tells them when 4.3.0 is out
+- 4.3.0: first review since 2026-12-22 (review-issues.md): basic and hardening done, every finding fixed (hardening-growth.md)
+- 2026-12-23: result fidelity in the gate (owner; `bun run fidelity`, testing.md); next: licensing, security, privacy, re-review
+  of the fixes, then the gate on Windows and Linux. No letter to wasmtk: the owner tells them when 4.3.0 is out
 
 ## Next
 1. C67: merge and release this branch as 4.3.0 after the nesting work (owner 12-04; not yet "merge to main" / "release"),
