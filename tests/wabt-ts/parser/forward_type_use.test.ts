@@ -69,3 +69,72 @@ describe('a type use before its type', () => {
     assertStringIncludes(formatErrors(errors), '$none');
   });
 });
+
+describe('a type use of a type only an inline signature makes', () => {
+  // Each with the same module, its implicit types written out in front: the same bytes.
+  const P = '(type (func (param i32) (result i32)))';
+  const V = '(type (func))';
+  const modules: Record<string, [types: string, fields: string]> = {
+    'before the function that makes it': [
+      P,
+      '(func (type 0) (local $x i32) local.get $x) (func (param i32) (result i32) local.get 0)',
+    ],
+    'after it, and called': [
+      P,
+      '(func (param i32) (result i32) i32.const 5 local.get 0 call 1 i32.add) ' +
+      '(func (type 0) (local $x i32) local.get $x)',
+    ],
+    'made by a block, used by a call_indirect': [
+      `(type (func (result i32))) ${V} ${P}`,
+      '(table 1 funcref) (func (result i32) i32.const 9 i32.const 5 i32.const 0 ' +
+      'call_indirect (type 2) i32.add) (func i32.const 1 (block (param i32) (result i32)) drop)',
+    ],
+    'by a block and a loop': [
+      P,
+      '(func (param i32) (result i32) local.get 0 (block (type 0) (br 0)) (loop (type 0)))',
+    ],
+    'by an import': [
+      P,
+      '(import "m" "f" (func (param i32) (result i32))) (import "m" "g" (func (type 0))) ' +
+      '(func (result i32) i32.const 1 call 1)',
+    ],
+    'by a tag': [
+      '(type (func (param i32)))',
+      '(tag (param i32)) (tag (type 0)) (func i32.const 3 i32.const 3 drop throw 1)',
+    ],
+    // As operands of each other they would nest too deep.
+    'by hundreds of calls in a row': [
+      V,
+      `(table 1 funcref) (func ${'i32.const 0 call_indirect (type 0) '.repeat(400)})`,
+    ],
+  };
+  for (const [what, [types, fields]] of Object.entries(modules)) {
+    it(what, () => {
+      const bytes = assembled(fields);
+      assertEquals([...bytes], [...assembled(`${types} ${fields}`)]);
+      new WebAssembly.Module(bytes as BufferSource);
+    });
+  }
+
+  it('counts toward the limit on locals', () => {
+    const text = `(module ${'(func (type 0))'.repeat(1100)} (func (param ${'i32 '.repeat(1000)})))`;
+    assertStringIncludes(formatErrors(wat2wasm(text).errors), 'too many locals');
+  });
+});
+
+describe('a type use that does not fit is refused', () => {
+  const refused: Record<string, [fields: string, error: string]> = {
+    'a tag that restates its type wrongly': [
+      '(type $p (func (param i32))) (tag (type $p) (param i64))',
+      'inline function type does not match explicit type',
+    ],
+    'a tag of a struct type': ['(type $p (struct)) (tag (type $p))', 'type'],
+    'a block of an unknown type': ['(func (block (type $nope)))', 'unknown type $nope'],
+  };
+  for (const [what, [fields, error]] of Object.entries(refused)) {
+    it(what, () => {
+      const { errors } = wat2wasm(`(module ${fields})`, { validate: true });
+      assertStringIncludes(formatErrors(errors), error);
+    });
+  }
+});

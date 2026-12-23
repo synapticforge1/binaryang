@@ -20,6 +20,10 @@ Last verified 2026-11-18.
 - **No gate until a round is clean** (owner, 2026-11-25): fix and re-review until a round comes
   back with NO items in any class (notes included: "fix the notes"), THEN the gate once and the
   Linux run. A gate run while fixes still land is wasted, and a file edited mid-gate spoils it.
+- **One type of review agent at a time** (owner, 2026-12-23): the reader / parser / limits reviewer, then
+  the optimizer reviewer. The same type runs again after its fixes until it finds nothing; only then the
+  next starts, never two types at once. Only the tests of the area changed (and check, lint, fmt) run
+  before a commit. The full checks and the gate run once, when every type is clean.
 - Briefs say: never search any repo's `cmem/local` (a reviewer's grep surfaced wasmtk's private
   notes, round 6); the shell halves `\\`, so Windows paths are built in TypeScript.
 - Issues, fixes, rejections and counts: the gitignored `review-issues.md`. A completed review is

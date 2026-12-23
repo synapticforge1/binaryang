@@ -52,7 +52,11 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **Fixed: in text, a function that names its type before the type is defined, and does not repeat
   its parameters, gave its locals the parameters' indices.** `(func (type $t) (local $y i32) …)`
   before `(type $t (func (param i32)))` read `$y` as the parameter: a valid module that did
-  something else. Through 4.2.0.
+  something else. The same for a function that names by number a type only another function's (or a
+  block's, a tag's, a `call_indirect`'s) inline signature makes. Through 4.2.0.
+- **Fixed: text with a wrong type use is refused.** A tag whose inline parameters differ from the type
+  it names, a tag that names a struct or array type (when validating) and a block that names an unknown type were
+  accepted, each with a type the text did not say. Through 4.2.0.
 - **The results of a module's functions, and the parameters of its tags, have the limit its locals
   have** (README, "Limits on untrusted input"): 500 KB of functions of one type gave 405 MB of text.
   `wat2wasm` refuses text whose binary would be over the locals' limit; it wrote a file this library

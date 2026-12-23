@@ -1868,6 +1868,13 @@ export class WastParser {
    * the whole module field list is known — see {@link parsePendingBodies}.
    */
   private varArityForTok(tok: Token): number {
+    const n = this.knownArityForTok(tok);
+    // Draining the stack nests each call in the next: hundreds of calls in a row are too deep.
+    return n === -1 && this.learningTypes ? 0 : n;
+  }
+
+  /** {@link varArityForTok}, or -1 where it is not known. */
+  private knownArityForTok(tok: Token): number {
     // A branch's arity is its TARGET's (post-M8 fix 5, found by M8d): without
     // it `br` / `return` drained the whole stack — a void `call` and values
     // belonging to later instructions included — and `br_if` / `br_on_*`
@@ -2724,7 +2731,65 @@ export class WastParser {
     return module;
   }
 
+  /** {@link settleForwardType} for everything in `module` that names a type. */
+  private settleForwardTypes(module: Module, pending: readonly PendingBody[]): void {
+    for (const imp of module.imports) {
+      if (imp.kind === ExternalKind.Func) this.settleForwardType(module, imp.func);
+      else if (imp.kind === ExternalKind.Tag) this.adoptTagType(module, imp.tag, locOf(imp.tag));
+    }
+    for (const t of module.tags) this.adoptTagType(module, t, locOf(t));
+    for (const { func, scope } of pending) this.settleForwardType(module, func, scope);
+  }
+
+  /**
+   * Whether the text from token `from` to here has a type use, or a `call_ref`, of a type by an
+   * index of `count` or more: past the module's explicit types, so one only inline signatures make.
+   */
+  private namesTypeFrom(count: number, from: number): boolean {
+    for (let i = from + 1; i < this.pos; i++) {
+      const token = this.tokens[i]!;
+      if (token.tokenType !== TokenType.Nat) continue;
+      const before = this.tokens[i - 1]!.tokenType;
+      const names = before === TokenType.CallRef || before === TokenType.ReturnCallRef ||
+        (before === TokenType.Type && this.tokens[i - 2]?.tokenType === TokenType.Lpar);
+      if (names && Number(parseNatText((token as LiteralToken).literal.text) ?? -1) >= count) {
+        return true;
+      }
+    }
+    return false;
+  }
+
+  /**
+   * Adds the implicit types to `module.types` before the bodies are parsed for good, by parsing them
+   * once for their types alone: `(func (type 1) (local $x i32) …)` may name the type another
+   * function's inline signature makes, and where `$x` stands, or what a call of it takes, is known
+   * only with that type. The order of the types is that of the instructions in the binary, which a
+   * parsed body has. 🔧 `$x` was the parameter: a wrong value, or an invalid module (the 4.3.0
+   * review; in 4.2.0 too).
+   */
+  private learnImplicitTypes(module: Module, pending: PendingBody[]): void {
+    const errors = this.errors.length;
+    const typeUses = this.pendingTypeUses.length;
+    const placeholders = this.placeholders.made;
+    const padding = this.padding.made;
+    this.learningTypes = true;
+    this.parsePendingBodies(pending, module);
+    this.learningTypes = false;
+    // A body refused as too deep is not walked, and stays refused.
+    if (!this.nestingRefused) this.assignImplicitTypes(module, this.pendingBlockSigs);
+    for (const { func } of pending) func.body.children.length = 0;
+    this.pendingBlockSigs.clear();
+    // What there is to report, the second parse reports.
+    this.errors.length = errors;
+    this.pendingTypeUses.length = typeUses;
+    this.placeholders.made = placeholders;
+    this.padding.made = padding;
+  }
+  /** While {@link learnImplicitTypes} parses: what an unknown type takes is left where it stands. */
+  private learningTypes = false;
+
   private parseModuleFieldList(module: Module): void {
+    const fieldsPos = this.pos;
     // Nested `(module …)` fields recurse through here, so each field list
     // owns its own deferral queue.
     const savedPending = this.pendingBodies;
@@ -2773,12 +2838,11 @@ export class WastParser {
 
     const pending = this.pendingBodies;
     this.pendingBodies = savedPending;
-    for (const imp of module.imports) {
-      if (imp.kind === ExternalKind.Func) this.settleForwardType(module, imp.func);
-      else if (imp.kind === ExternalKind.Tag) this.adoptTagType(module, imp.tag, locOf(imp.tag));
+    this.settleForwardTypes(module, pending);
+    if (this.namesTypeFrom(module.types.length, fieldsPos)) {
+      this.learnImplicitTypes(module, pending);
+      this.settleForwardTypes(module, pending);
     }
-    for (const t of module.tags) this.adoptTagType(module, t, locOf(t));
-    for (const { func, scope } of pending) this.settleForwardType(module, func, scope);
     this.parsePendingBodies(pending, module);
     // Every body is parsed, so every implicit type is known: index them all, in
     // text order, after the explicit ones (W5).
@@ -4063,6 +4127,11 @@ export class WastParser {
     const typeVar = this.parseTypeUseOpt();
     const { sig } = this.parseFuncSignature();
     if (typeVar === null) return { sig };
+    // As a function's: the inline part restates the type's. 🔧 It was not compared, and a tag of a
+    // type `(param i32)` with `(param i64)` beside it was taken (the 4.3.0 review; in 4.2.0 too).
+    if (sig.params.length + sig.results.length > 0) {
+      this.pendingTypeUses.push({ typeVar, sig, loc: this.loc() });
+    }
     this.adoptTagType(module, { typeVar, sig }, this.loc());
     return { typeVar, sig };
   }
@@ -6493,6 +6562,9 @@ export class WastParser {
       }
       if (inline !== null && v !== null) {
         this.pendingTypeUses.push({ typeVar: v, sig: inline, loc: this.loc() });
+      } else if (v?.kind === 'name' && typeIdx < 0) {
+        // 🔧 It was read as a block with no type (the 4.3.0 review; in 4.2.0 too).
+        this.error(this.loc(), `unknown type ${v.name}`);
       }
       if (typeIdx >= 0) return { kind: 'func_type', typeIdx };
       return BLOCK_TYPE_VOID;

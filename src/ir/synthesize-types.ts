@@ -158,14 +158,13 @@ export function synthesizeTypes(module: Module): void {
     }
     if (tv.kind === 'index') {
       const entry = module.types[tv.value];
-      if (entry === undefined) return;
-      if (entry.kind === 'func') {
-        if (sigKey(entry.sig) === sigKey(tag.sig)) return;
-        if (tag.sig.params.length === 0 && tag.sig.results.length === 0) {
-          pushAll(tag.sig.params, entry.sig.params);
-          pushAll(tag.sig.results, entry.sig.results);
-          return;
-        }
+      // 🔧 A tag naming a struct was given another type, and the module made valid (the 4.3.0 review).
+      if (entry?.kind !== 'func') return;
+      if (sigKey(entry.sig) === sigKey(tag.sig)) return;
+      if (tag.sig.params.length === 0 && tag.sig.results.length === 0) {
+        pushAll(tag.sig.params, entry.sig.params);
+        pushAll(tag.sig.results, entry.sig.results);
+        return;
       }
     }
     tag.typeVar = firstOrIntern(tag.sig);
