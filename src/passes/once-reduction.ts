@@ -38,7 +38,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/OnceReduction.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { ExternalKind } from '../core/binary.ts';

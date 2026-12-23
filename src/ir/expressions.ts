@@ -33,7 +33,7 @@
  * );
  * ```
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 // The FIRST cross-half import: binaryen-ts depends on wabt-ts's opcode table.

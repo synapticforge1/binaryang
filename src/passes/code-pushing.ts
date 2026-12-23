@@ -34,7 +34,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/CodePushing.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

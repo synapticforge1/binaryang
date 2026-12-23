@@ -35,7 +35,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/MergeLocals.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

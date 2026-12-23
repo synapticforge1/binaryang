@@ -33,7 +33,7 @@
  * and `optimizeIfReturn`; open-work 31 step 52, which RemoveUnusedBrs'
  * `optimizeSetIf` completes).
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

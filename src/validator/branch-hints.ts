@@ -19,7 +19,7 @@
  * writer's). Only section framing and body sizes are read here — everything
  * else about the module comes from the reader (`funcImports`).
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { addError, type ErrorList } from '../core/error.ts';

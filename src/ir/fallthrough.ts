@@ -17,7 +17,7 @@
  * "cannot throw" when its effects show no call, branch or unclassified operation (this IR's
  * effects keep no separate throw).
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { type Expression, ExpressionKind } from './expressions.ts';

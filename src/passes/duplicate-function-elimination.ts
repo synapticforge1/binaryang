@@ -22,7 +22,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/DuplicateFunctionElimination.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { ExpressionKind, makeBlock, type RegionExpr } from '../ir/expressions.ts';

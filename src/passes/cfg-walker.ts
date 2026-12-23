@@ -33,7 +33,7 @@
  *
  * Iterative, on an explicit task stack like upstream's walker: no host frame per level.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { type Expression, ExpressionKind, labelName } from '../ir/expressions.ts';

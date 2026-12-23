@@ -22,7 +22,7 @@
  * Reference: `WebAssembly/binaryen/src/passes/ReorderLocals.cpp`,
  * `src/wasm/wasm-stack.cpp` (`mapLocalsAndEmitHeader`)
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { type Expression, ExpressionKind } from '../ir/expressions.ts';

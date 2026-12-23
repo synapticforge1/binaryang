@@ -31,7 +31,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/MergeSimilarFunctions.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

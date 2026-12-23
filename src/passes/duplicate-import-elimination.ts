@@ -25,7 +25,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/DuplicateImportElimination.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { ExternalKind } from '../core/binary.ts';

@@ -31,7 +31,7 @@
  *   renamed; with it, every import is, and every module becomes `a`;
  * - the map lists each side sorted by NEW name.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { ExternalKind } from '../core/binary.ts';

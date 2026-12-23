@@ -30,7 +30,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/Vacuum.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

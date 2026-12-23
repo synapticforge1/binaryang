@@ -16,7 +16,7 @@
  * (Cooper, Harvey and Kennedy's algorithm), discovering natural loops innermost first with a
  * union-find. Ported function for function; the comments are upstream's, shortened.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 /** What the ordering and the worklist need of a block. */

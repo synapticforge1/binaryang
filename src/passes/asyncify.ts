@@ -44,7 +44,7 @@
  *    imports are removed and their calls wired to the (internal, un-exported)
  *    control functions. Validated on real TinyGo goroutine output.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

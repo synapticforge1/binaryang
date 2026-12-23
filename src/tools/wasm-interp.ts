@@ -21,7 +21,7 @@
  * div(1, 0) => trap: integer divide by zero
  * ```
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { readValidForPasses } from '../ir/prepare.ts';

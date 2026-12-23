@@ -48,7 +48,7 @@
  * Reference: `WebAssembly/binaryen/src/passes/CoalesceLocals.cpp`,
  * `WebAssembly/binaryen/src/cfg/liveness-traversal.h`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

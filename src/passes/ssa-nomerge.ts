@@ -36,7 +36,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/SSAify.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { type Expression, ExpressionKind } from '../ir/expressions.ts';

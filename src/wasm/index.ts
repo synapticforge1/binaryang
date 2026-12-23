@@ -19,7 +19,7 @@
  * and Phase 3 binary encoder produce the embedded bytes. No external
  * toolchain dependency.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 export { DEMO_BYTES } from './demo_bytes.ts';

@@ -26,7 +26,7 @@
  * in the upstream Binaryen C++ library (the simplified post-order tail-trim
  * variant — full liveness-based DCE is deferred).
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

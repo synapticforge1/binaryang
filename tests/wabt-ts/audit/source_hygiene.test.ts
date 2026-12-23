@@ -161,6 +161,20 @@ describe('C13, H49 — every source file says whose it is', () => {
     assert(offenders.length === 0, `no attribution header:\n  ${offenders.join('\n  ')}`);
   });
 
+  // Owner, 2026-12-23: 69 derived files named Apache-2.0 at their head and `@license MIT` below.
+  it('a derived file does not tag itself MIT', async () => {
+    const base = new URL('../../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+    const offenders: string[] = [];
+    for await (const path of walk(`${base}src`)) {
+      const text = await fsx.readTextFile(path);
+      const derived = /^\/\/ (Ported from|Based on) WebAssembly\//m.test(
+        text.split(/\r?\n/, 8).join('\n'),
+      );
+      if (derived && /@license MIT/.test(text)) offenders.push(path.slice(base.length));
+    }
+    assertEquals(offenders, []);
+  });
+
   // The licensing review of 4.3.0 (2026-12-23): files from 2026 upstream sources, NOTICE.md to 2025.
   it("NOTICE.md's years for each upstream cover every derived file's", async () => {
     const base = new URL('../../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');

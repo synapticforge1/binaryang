@@ -29,7 +29,7 @@
  * body block declares the try's type (a construct's type is what it declares —
  * owner, 2026-09-16).
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

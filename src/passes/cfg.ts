@@ -44,7 +44,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/cfg/cfg-traversal.h`, `WebAssembly/binaryen/src/cfg/liveness-traversal.h`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { type Expression, ExpressionKind, labelName } from '../ir/expressions.ts';

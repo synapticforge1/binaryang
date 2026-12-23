@@ -38,7 +38,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/PickLoadSigns.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { BinaryOp, type Expression, ExpressionKind, type LoadExpr } from '../ir/expressions.ts';

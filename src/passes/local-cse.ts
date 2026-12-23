@@ -43,7 +43,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/LocalCSE.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { type Expression, ExpressionKind, makeLocalGet, makeLocalTee } from '../ir/expressions.ts';

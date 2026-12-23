@@ -27,7 +27,7 @@
  * - A term ({@link Term}) is a local index (a number) or a literal.
  * - Upstream's value types (copied on assignment) are classes here with explicit `clone()`.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { Opcode } from '../core/opcode.ts';

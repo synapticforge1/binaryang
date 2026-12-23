@@ -25,7 +25,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/RedundantSetElimination.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { asRegion, type Expression, ExpressionKind, makeDrop } from '../ir/expressions.ts';

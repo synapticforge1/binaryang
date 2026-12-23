@@ -20,7 +20,7 @@
  * what this process allocates, where answering −1 would be a result no engine
  * holding the table would give.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import type { Limits } from '../ir/ir.ts';

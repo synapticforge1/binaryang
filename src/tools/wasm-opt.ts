@@ -28,7 +28,7 @@
  * bun main.ts wasm-opt input.wasm -o output.wasm -O2
  * ```
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { readForPasses } from '../ir/prepare.ts';

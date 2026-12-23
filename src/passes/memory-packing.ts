@@ -29,7 +29,7 @@
  * in 390. Upstream: `MemoryPacking.cpp`, which also handles the passive and
  * bulk-memory cases this one leaves alone.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

@@ -38,7 +38,7 @@
  *
  * `null` means "not a SIMD operator this core evaluates" — never a guess.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

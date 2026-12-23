@@ -72,7 +72,7 @@
  *   factories from `/ir` directly for these)
  * - Relooper, source-map APIs
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { invalidity, readForPasses, readValidForPasses } from '../ir/prepare.ts';

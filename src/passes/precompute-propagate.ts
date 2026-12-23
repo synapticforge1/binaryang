@@ -26,7 +26,7 @@
  * Reference: `WebAssembly/binaryen/src/passes/Precompute.cpp` (`propagateLocals`, and the loop in
  * `doWalkFunction`)
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import type { WasmModule } from '../ir/module.ts';

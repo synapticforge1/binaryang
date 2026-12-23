@@ -28,7 +28,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/ReorderGlobals.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { pushAll } from '../core/arrays.ts';

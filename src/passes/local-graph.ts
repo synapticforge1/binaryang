@@ -15,7 +15,7 @@
  * (2.6 GB on 3,000 sequential `if`s). Shared by SSANoMerge, MergeLocals and Local2Stack
  * (`stack-ir.ts`).
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import type { Expression } from '../ir/expressions.ts';

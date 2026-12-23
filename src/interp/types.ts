@@ -26,7 +26,7 @@
  * array type}; func ⊇ every function type; extern; exn — with `none`,
  * `nofunc`, `noextern`, `noexn` at the bottom, which only null inhabits.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { invalid } from './interpreter.ts';

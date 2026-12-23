@@ -23,7 +23,7 @@
  * may not fail but this process cannot allocate that much: answering −1 there
  * would be a result no engine with the memory would give.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import type { Limits } from '../ir/ir.ts';

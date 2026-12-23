@@ -17,7 +17,7 @@
  * - {@link walkExpression} — visit every node pre-order (parent before
  *   children). Used by analysis passes that only read the tree.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

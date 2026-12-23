@@ -29,7 +29,7 @@
  * console.log(typeToString(tuple)); // "(i32 f64)"
  * ```
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { isRefType, type RefType, refTypeToString } from './gc-types.ts';

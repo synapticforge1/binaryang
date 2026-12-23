@@ -35,7 +35,7 @@
  * names it; then it becomes a function returning the results it computed. A
  * start function is evaluated first and removed when complete.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { readForPasses, readValidForPasses } from '../ir/prepare.ts';

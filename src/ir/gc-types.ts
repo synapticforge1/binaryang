@@ -23,7 +23,7 @@
  * const ref0: RefType   = { heapType: varIndex(0), nullable: false }; // (ref $0)
  * ```
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { valTypeName } from './types.ts';

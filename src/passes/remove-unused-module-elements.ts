@@ -42,7 +42,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/RemoveUnusedModuleElements.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { type Expression, ExpressionKind, makeRegion, makeUnreachable } from '../ir/expressions.ts';

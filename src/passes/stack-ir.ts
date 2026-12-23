@@ -38,7 +38,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/wasm/wasm-stack-opts.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

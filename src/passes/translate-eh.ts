@@ -55,7 +55,7 @@
  *   IRBuilder does, it resolves outward to the nearest try whose BODY encloses
  *   that label — a catch region does not count — or to the caller.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

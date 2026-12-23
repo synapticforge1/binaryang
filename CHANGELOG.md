@@ -12,6 +12,8 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - The opcode definitions (`./definitions`, D1) state that `encoding` is each entry's unique key and
   `name` is not unique (`select` names two). Data version 1.0.2: the rule's text only, no entry
   changed.
+- The `@license` tag in files derived from wabt or binaryen (and in their type declarations) says
+  Apache-2.0, as their headers and NOTICE.md do; it said MIT. The package's own licence is unchanged.
 - An error the library or the CLI reports in place of another (a file that cannot be opened, nesting
   too deep for the optimizer, a `wabt-compat` failure) now carries the original as `cause`. The
   messages are unchanged.

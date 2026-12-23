@@ -45,7 +45,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/CodeFolding.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

@@ -78,6 +78,9 @@ other upstream. Fixed (owner: "I agree with 1"):
 cites; 17 did not (nine of wabt's, said to be read from the files, were 2016 throughout), and
 `NOTICE.md` is now wabt 2016–2021, Binaryen 2015–2026 (`source_hygiene.test.ts` holds it to the headers).
 
+**A derived file's `@license` tag is Apache-2.0** (owner, 2026-12-23: 69 files said MIT under an Apache
+header; the package stays MIT with the Apache notices). Original files keep MIT. Held by the same test file.
+
 **The opcode data is the specification's, not wabt's** (2026-10-23, item 2): all 582 D1 opcodes
 are attested, opcode and name, by the WebAssembly spec and its proposal documents —
 [definitions.md](definitions.md) § "D1 against the specification".

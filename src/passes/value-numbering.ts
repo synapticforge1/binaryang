@@ -14,7 +14,7 @@
  * reference local's default get numbers of their own here, which can only keep apart values
  * upstream would find equal.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { type Expression, ExpressionKind } from '../ir/expressions.ts';

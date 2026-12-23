@@ -15,7 +15,7 @@
  * DuplicateFunctionElimination (open-work 31 step 34, where it was written) and
  * DuplicateImportElimination (step 61).
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { type Expression, ExpressionKind, type RegionExpr } from '../ir/expressions.ts';

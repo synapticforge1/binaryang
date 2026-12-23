@@ -33,7 +33,7 @@
  * type" — never a guess. A `v128` operand, or a splat, goes to `simd.ts`
  * (E3e), which computes each float lane through the scalar operator here.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

@@ -57,7 +57,7 @@
  * BrOn"). A block, loop, `if` or `try` with PARAMETERS is refused: the runner
  * lowers them before any pass runs, so one here was built by hand.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

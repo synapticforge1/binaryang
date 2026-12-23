@@ -38,7 +38,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/DeadArgumentElimination.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { ExternalKind } from '../core/binary.ts';

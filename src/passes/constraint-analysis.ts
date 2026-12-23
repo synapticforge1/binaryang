@@ -32,7 +32,7 @@
  *   `br_if` with a value only when value and condition are both free of effects: each a value
  *   left untracked, never a wrong one.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

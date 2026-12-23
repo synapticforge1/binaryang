@@ -38,7 +38,7 @@
  * atomic, single-threaded (open-work 38). What is left is a {@link Stop}: custom
  * descriptors, and a `memory.atomic.wait` with no timeout, which no other thread can end.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

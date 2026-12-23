@@ -26,7 +26,7 @@
  * runner.add("DCE").add("InliningOptimizing").run();
  * ```
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import { isStackExhausted, NESTING_TOO_DEEP } from '../core/error.ts';

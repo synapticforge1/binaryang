@@ -33,7 +33,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/Inlining.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

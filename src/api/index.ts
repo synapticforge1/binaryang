@@ -39,7 +39,7 @@
  * no external tool: the hybrid mode that handed `optimize()` to an upstream
  * `wasm-opt` subprocess left the product at 1.7.0 for the comparison suite.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

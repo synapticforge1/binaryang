@@ -39,7 +39,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/RemoveUnusedBrs.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

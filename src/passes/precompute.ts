@@ -36,7 +36,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/Precompute.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

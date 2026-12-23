@@ -39,7 +39,7 @@
  *   stability, see open-work), which would call `(br_if $l (local.get $x)
  *   (local.tee $x …))`'s read covered.
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {

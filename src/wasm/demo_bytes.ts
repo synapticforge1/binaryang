@@ -18,7 +18,7 @@
  * Regenerate:
  *   deno run --allow-read --allow-write scripts/binaryen-ts/gen_demo_bytes.ts
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 /** WASM bytes for the demo kernel — see {@link ../wasm/demo.wat | demo.wat}. */

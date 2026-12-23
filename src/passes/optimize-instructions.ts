@@ -64,7 +64,7 @@
  *
  * Reference: `WebAssembly/binaryen/src/passes/OptimizeInstructions.cpp`
  *
- * @license MIT
+ * @license Apache-2.0
  */
 
 import {
