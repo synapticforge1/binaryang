@@ -1707,6 +1707,9 @@ class WatWriter extends ModuleContext {
     };
     const begin = (e: Expr): Result => {
       const item = take(e);
+      // Only `(if` has folded items before its arms. 🔧 Those a section gave a `(block` or a
+      // `(loop` were not written at all: the instructions were gone from the text (the 4.3.0 review).
+      if (item.inner.length > 0 && e.kind !== 'if') fits = false;
       current().push(item);
       open.push(item);
       const arm: WrittenItem[] = [];

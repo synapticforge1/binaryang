@@ -162,9 +162,10 @@ export interface ReadBinaryOptions {
   /** Source filename used in error messages. Default: `'<input>'`. */
   filename?: string;
   /**
-   * If true (default), the `name` custom section is parsed and the names
+   * If true, the `name` custom section is parsed and the names
    * land on `func.name`, `global.name`, etc. If false, the section stays
-   * in `module.customSections` unparsed (used by `wasm-strip`).
+   * in `module.customSections` unparsed (used by `wasm-strip`): the default here. The tools
+   * and `readWasm` pass true.
    */
   readDebugNames?: boolean;
   /**
@@ -927,8 +928,7 @@ export class BinaryReader {
     // Multi-byte LEB. May be a large positive index or a negative abstract
     // heap type that didn't fit in one byte (none of the GC spec entries
     // require this, but the decoder must round-trip what writers emit).
-    const [v, n] = decodeS32Leb128(this.data, this.pos);
-    this.pos += n;
+    const v = this.readS32Leb();
     if (v < 0) {
       // An abstract heap type is a 7-bit two's-complement value (-0x40 … -1),
       // whatever padding encodes it: its byte is `v & 0x7f`. 🔧 This took
@@ -975,11 +975,9 @@ export class BinaryReader {
       return blockTypeFuncType(b);
     }
     // Multi-byte: read as s33 for type index
-    const [v, n] = decodeS32Leb128(this.data, this.pos);
-    this.pos += n;
+    const v = this.readS32Leb();
     if (v < 0) {
-      const b2 = -v & 0x7f;
-      if (isValType(b2)) return blockTypeValue(b2);
+      // 🔧 A value type is its one byte: `81 7f` (-127) was read as `i32` (the 4.3.0 review).
       this.err('expected valid block signature type');
       return BLOCK_TYPE_VOID;
     }
@@ -1909,6 +1907,12 @@ export class BinaryReader {
           const depth = this.readU32Leb();
           if (frame.kind !== 'try') {
             this.err('delegate outside try');
+            break;
+          }
+          // 🔧 After a `catch` the handler was read as the body, and the body and its catches
+          // dropped: an invalid module came out a valid one that did something else (the 4.3.0 review).
+          if (frame.tryBody !== undefined) {
+            this.err('delegate does not match a try: it follows a catch');
             break;
           }
           const tryBody = frame.flush();
@@ -3661,6 +3665,7 @@ export class BinaryReader {
       case GcOpcode.ArrayNewData: {
         const typeIdx = this.readU32Leb();
         const dataIdx = this.readU32Leb();
+        this.requireDataCount();
         const length = stack.pop() ?? nop();
         const offset = stack.pop() ?? nop();
         stack.push({
@@ -3752,6 +3757,7 @@ export class BinaryReader {
       case GcOpcode.ArrayInitElem: {
         const typeIdx = this.readU32Leb();
         const segIdx = this.readU32Leb();
+        if (op === GcOpcode.ArrayInitData) this.requireDataCount();
         const size = stack.pop() ?? nop();
         const srcOffset = stack.pop() ?? nop();
         const destOffset = stack.pop() ?? nop();

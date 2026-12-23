@@ -57,6 +57,20 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **Fixed: flat text was refused as nested too deep** when hundreds of blocks of a named type without
   results (`(block (type $v) …)`, `$v` a `(func)`) stood between instructions that take operands: each
   was read as an operand of the next. Through 4.2.0.
+- **Fixed: invalid modules that were read as valid ones.** In a binary: a `delegate` after a `catch`
+  (the handler was read as the body, and the body lost), a block type that is a negative number of
+  several bytes, `array.new_data` or `array.init_data` with no data count section. In both forms:
+  `array.init_data` of a data segment that is not there, and a shared table ("tables may not be
+  shared", as wabt). A block type or heap type whose number never ends is a decode error, where it
+  was "internal decode error". Through 4.2.0.
+- **Fixed: after a `try … delegate`, the validator looked up every label one level too deep**, so
+  `wat2wasm` and `wasm-validate` refused valid modules ("rethrow depth 1 does not name a catch
+  block") and took some invalid ones. Through 4.2.0.
+- **Fixed: a `name` section that gives many items one name was read in time by the square**: 40,000
+  functions named alike, 344 KB, took 43 s. The names given are the same. Through 4.2.0.
+- **Fixed: a `binaryang.text-form` section that does not fit its module could make `wasm2wat` leave
+  instructions out** (one that folds a `block` or `loop` around the instructions before it). Such a
+  function is printed as if the section were not there.
 - **Fixed: text with a wrong type use is refused.** A tag whose inline parameters differ from the type
   it names, a tag that names a struct or array type (when validating) and a block that names an unknown type were
   accepted, each with a type the text did not say. Through 4.2.0.

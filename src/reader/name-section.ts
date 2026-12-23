@@ -167,11 +167,19 @@ export function parseNameSection(payload: Uint8Array): ParsedNameSection | null 
  * target (names.md decision 2). Records the result in `used`.
  */
 function uniqueName(used: Set<string>, name: string): string {
+  // Names only join `used`, so the suffixes below the last one given are still taken. 🔧 Each
+  // began at `.1` again: 40,000 functions of one name, 344 KB, took 43 s to read (the 4.3.0 review).
+  let next = NEXT_SUFFIX.get(used);
+  if (next === undefined) NEXT_SUFFIX.set(used, next = new Map());
   let unique = name;
-  for (let n = 1; used.has(unique); n++) unique = `${name}.${n}`;
+  let n = next.get(name) ?? 1;
+  for (; used.has(unique); n++) unique = `${name}.${n}`;
+  if (unique !== name) next.set(name, n);
   used.add(unique);
   return unique;
 }
+/** For each set of used names: the next suffix to try for a name already given out. */
+const NEXT_SUFFIX = new WeakMap<Set<string>, Map<string, number>>();
 
 /** Counts label-introducing instructions in the order the binary writer writes them. */
 class LabelNamer implements ExprVisitorDelegate {

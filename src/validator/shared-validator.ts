@@ -688,6 +688,8 @@ export class SharedValidator {
     if (limits.is64) {
       r = combineResults(r, this.requireFeature('memory64', '64-bit table', loc));
     }
+    // As upstream wabt: only a memory may be shared. 🔧 Taken; no engine has such a table.
+    if (limits.isShared) r = combineResults(r, this.printError(loc, 'tables may not be shared'));
     // The element bound follows the INDEX TYPE: a 32-bit table tops out at
     // 2^32-1 entries, a 64-bit one at 2^64-1. A flat u32 cap rejected
     // `(table i64 0 0x1_0000_0000 funcref)`, which table64.wast declares
@@ -2217,6 +2219,10 @@ export class SharedValidator {
       isElem,
       isElem ? 'array.init_elem' : 'array.init_data',
     );
+    if (!isElem && segment !== undefined) {
+      // 🔧 Not looked at: `array.init_data` of a segment that is not there was taken.
+      kindCheck = combineResults(kindCheck, this.checkDataSegmentIndex(segment, loc));
+    }
     if (isElem && segment !== undefined) {
       const seg = this.checkElemSegmentIndex(segment, loc);
       if (seg) {

@@ -1446,7 +1446,11 @@ class ModuleValidator implements ExprVisitorDelegate {
     return this.sv.onCatch(locOf(c), c.tag ? varIdx(c.tag) : 0, isCatchAll);
   }
   onDelegateExpr(e: TryExpr): Result {
-    return this.sv.onDelegate(locOf(e), e.delegate ? this.labelDepth(e.delegate, 1) : 0);
+    const depth = e.delegate ? this.labelDepth(e.delegate, 1) : 0;
+    // `delegate` ends the `try` in place of its `end`. 🔧 Its label stayed, and every name after it
+    // was looked up one level too deep: valid text refused, invalid text taken (the 4.3.0 review).
+    this.labels.pop();
+    return this.sv.onDelegate(locOf(e), depth);
   }
   endTryExpr(e: TryExpr): Result {
     this.labels.pop();
