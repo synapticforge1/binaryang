@@ -296,6 +296,13 @@ function holdsDeadCode(f: WasmFunction): boolean {
   return found;
 }
 
+/** {@link cutDeadCode} in each function of `module` that holds some; whether one did. */
+export function cutDeadCodeIn(module: WasmModule): boolean {
+  const holding = module.functions.filter(holdsDeadCode);
+  holding.forEach(cutDeadCode);
+  return holding.length > 0;
+}
+
 /**
  * Cuts, in `f`, what never runs since control has left before it: an instruction one of whose
  * operands is a transfer (`br`, `return`, `throw`, `unreachable` …), at any depth, becomes the

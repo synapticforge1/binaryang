@@ -49,7 +49,7 @@ import type { WasmModule } from '../ir/module.ts';
 import { None, Unreachable } from '../ir/types.ts';
 import { deepEffects, hasSideEffects } from '../ir/effects.ts';
 import { type Pass, type PassOptions, registerPass } from './pass.ts';
-import { pushesNothing } from '../ir/phantoms.ts';
+import { isTransfer, pushesNothing } from '../ir/phantoms.ts';
 import { branchTargets, mapExpression, walkExpression } from '../ir/walk.ts';
 
 // ---------------------------------------------------------------------------
@@ -199,6 +199,11 @@ function _spliced(children: readonly Expression[]): Expression[] {
     }
     out.push(child);
   }
+  // What follows a `br`, a `return`, a throw or a trap is dead code, as upstream's visitBlock has it.
+  // 🔧 Missing until 2026-12-23: MergeBlocks and three other passes leave some, a few reached the
+  // output, and a read in it kept SSANoMerge from splitting its local in the next round.
+  const end = out.findIndex(isTransfer);
+  if (end >= 0) out.length = end + 1;
   return out;
 }
 
@@ -231,6 +236,10 @@ function _headOutside(children: readonly Expression[], label: string): number {
   return n;
 }
 
+/** Whether two lists hold the same nodes. By length alone, a nop gone and a block spliced were none. */
+const sameList = (a: readonly Expression[], b: readonly Expression[]): boolean =>
+  a.length === b.length && a.every((e, i) => e === b[i]);
+
 function _simplifyBlock(
   block: Extract<Expression, { kind: typeof ExpressionKind.Block }>,
 ): Expression {
@@ -260,7 +269,7 @@ function _simplifyBlock(
   }
 
   // No change
-  if (filtered.length === block.children.length) return block;
+  if (sameList(filtered, block.children)) return block;
 
   // Preserve the block's declared result type. Removing nops never changes the
   // value the block yields at its tail, so recomputing the type from the last

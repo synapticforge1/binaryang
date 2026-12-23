@@ -177,6 +177,14 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     reorder-globals, **63** once-reduction, **64** code-pushing, **65** dae-optimizing.
 62. ⏸ **Pass order by kind (owner, 12-14).** Precompute first; then, each step, the kind with the
     most bytes saved per compute cost, and so on, at every -O level. After 61's examples are ready.
+    **The plan (owner, 2026-12-23: "yes, add the pass order plan"; after 4.3.0):** (1) slide a window of three
+    neighbouring steps along the -O2 function passes and try its six orders (~110 candidates); keep the best
+    base. (2) Add each level's passes where they help most, as many as help (a pair may only pay
+    together: Flatten, LocalCSE), in two branches: size -O2 → -Os → -Oz; speed -O2 → -O3 → -O4, judged
+    by running time too. (3) Recheck the base once. Also leave each step out in turn: a pass that gains
+    nothing costs time. Choose on half the programs, confirm on the other half; look at the worst case,
+    not the average alone; then fidelity and random. Today's lists are nested already: -O2; -Os +
+    SSANoMerge, ConstraintAnalysis; -O3 and -Oz + MergeLocals; -O4 + Flatten, NoTeeNoStructure, LocalCSE.
 
 ## Quality passes — the lens plan (agreed 2026-09-02)
 

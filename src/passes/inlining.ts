@@ -81,6 +81,7 @@ import {
 } from '../ir/walk.ts';
 import { deepFn } from '../ir/deep.ts';
 import { operandsInOrder, stackUse } from '../ir/phantoms.ts';
+import { cutDeadCodeIn } from './spill-stack-values.ts';
 import { pushAll } from '../core/arrays.ts';
 import { slots } from '../ir/derive-types.ts';
 import { MAX_NESTING_DEPTH, nestingDepth } from '../ir/nesting.ts';
@@ -1207,6 +1208,10 @@ export class InliningPass implements Pass {
     for (let iter = 0; iter < maxIter; iter++) {
       if (!this._iteration(module, opts)) break;
     }
+    // The dead code the passes before this one left (MergeBlocks, mostly), and any made here: no pass
+    // of the round that starts now is to meet it, as none meets what was dead at the start (owner,
+    // 2026-12-23).
+    cutDeadCodeIn(module);
 
     this._splitter = null;
   }

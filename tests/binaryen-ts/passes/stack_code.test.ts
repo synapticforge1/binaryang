@@ -11,6 +11,10 @@ import { describe, it } from 'node:test';
 import { assertEquals } from '@std/assert';
 
 import { behaviour, LEVELS, optimizeAs, PASSES } from '../../../scripts/random/compare.ts';
+import { PassRunner } from '../../../src/passes/index.ts';
+import { cutDeadCodeIn } from '../../../src/passes/spill-stack-values.ts';
+import { readForPasses } from '../../../src/ir/prepare.ts';
+import { writeWasm } from '../../../src/ir/write-wasm.ts';
 import { wat2wasm } from '../../../src/tools/wat2wasm.ts';
 
 const PROGRAMS: Readonly<Record<string, string>> = {
@@ -69,4 +73,29 @@ describe('stack code does after every pass what it did before', () => {
       }
     });
   }
+});
+
+describe('dead code a pass makes is cut before the next round', () => {
+  // MergeBlocks takes the block's `return` into the list: the `br` and the set after it are dead.
+  const { binary } = wat2wasm(`(module (global $g (export "g") (mut i32) (i32.const 0))
+    (func (export "f") (param i32 i32) (result i32)
+      (block $out (block (global.set $g (i32.const 1)) (return (local.get 1))) (br $out))
+      (local.get 0)))`);
+  const deadAfter = (...passes: string[]): boolean => {
+    const m = readForPasses(binary);
+    const runner = new PassRunner(m, { optimizeLevel: 3 });
+    for (const p of passes) runner.add(p);
+    runner.run();
+    assertEquals(behaviour(writeWasm(m)), behaviour(binary), passes.join());
+    return cutDeadCodeIn(m);
+  };
+  it('MergeBlocks leaves some: the fixture discriminates', () => {
+    assertEquals(deadAfter('MergeBlocks'), true);
+  });
+  it('Vacuum removes it, as upstream', () => {
+    assertEquals(deadAfter('MergeBlocks', 'Vacuum'), false);
+  });
+  it('and none is left when Inlining ends', () => {
+    assertEquals(deadAfter('MergeBlocks', 'Inlining'), false);
+  });
 });

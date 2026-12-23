@@ -31,10 +31,13 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   result of a call still waiting on the stack: 42 KB of a valid module took 26 s to read. A module
   may now ask for 100,000 such values and one for each of its bytes (README, "Limits on untrusted
   input"); more is an error. Through 4.2.0.
-- **Output change. Code that can never run is removed before the first pass**, whichever passes
-  run: what follows a `br`, a `return`, a throw or a trap in the same block, and an instruction one
-  of whose operands is such a one. Compilers write none of it; nothing in the benchmark modules or
-  the corpus changes.
+- **Output change. Code that can never run is removed before the first pass, and again after
+  each `--inlining`**, whichever passes run: what follows a `br`, a `return`, a throw or a trap in the same block, and an instruction one
+  of whose operands is such a one. Compilers write none of it, but other passes
+  leave some behind.
+- **Output change. `--vacuum` (and every `-O` level, which runs it) removes what follows a `br`, a
+  `return`, a throw or a trap in a list**, as upstream's does. Some reached the output, and it kept
+  the passes of the next round from their work. Thirteen corpus modules get smaller at `-O1`.
 - **Output change. Fixed: `-O2` and above, `-Os`, `-Oz`, `--flatten`, `--inlining` and
   `--remove-unused-brs` could write an invalid module, or refuse a valid one,** for code only a
   stack machine writes: code after a `return`, a branch or a tail call, a `br_if` whose value an
