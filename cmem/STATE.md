@@ -1,12 +1,11 @@
 # STATE: binaryang
 
-Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 at c0f5f965f); `bun lint` replaced Biome; letter C73 filed; item 60 done
+Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 at c0f5f965f); item 60 done; 4.3.0 in its release review, round 4 of the fixes
 
 ## Version
 - Released: **4.2.0 on 2026-11-25** (JSR and npm, provenance on both; release.md § 4.2.0);
   publish.yml run 45712317393 green in every job, first attempt
-- 4.1.2 on 2026-11-20, run 44782414500 green in every job, first attempt
-- 4.1.1 on 2026-11-19 (release.md § 4.1.1), run 44639032099 green on the owner's re-run; 4.1.0 the same day, run 44621909375 green in every job
+- 4.1.2 on 2026-11-20, 4.1.1 and 4.1.0 on 2026-11-19: release.md
 - Unreleased on main: nothing; on the branch: 4.3.0's, review next (unreleased.md, CHANGELOG § Unreleased)
 - Working branch, the only one: `fix/defects-gaps` (pushed 2026-12-22 to 03bfdff3c). Owner
   12-17: `opt/below-upstream` (item 31, steps 17–68) merged into it, so 4.3.0 ships it (its label deleted 2026-12-22, owner)
@@ -29,12 +28,13 @@ Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
   --self-check); pending: four
 - 4.3.0: first review since 2026-12-22 (review-issues.md): basic and hardening done, every finding fixed (hardening-growth.md)
 - 2026-12-23: result fidelity in the gate (owner; `bun run fidelity`, testing.md); licensing, security, privacy done;
-  re-reviews of the fixes: 7, then 9 more, fixed (dead code is cut first); next: review those, then the gate on Windows and Linux. No letter to wasmtk: the owner tells them
+  re-reviews of the fixes: 7, then 9 more, fixed (9ab67eafa, 2e0c0b206: 7,841 tests on V8 and Bun); round 4, of those two commits, RUNNING. Until a round finds
+  nothing: fix, checks, review again; then the gate on Windows and Linux, `review:record`. No letter to wasmtk: the owner tells them
 
 ## Next
 1. C67: merge and release this branch as 4.3.0 after the nesting work (owner 12-04; not yet "merge to main" / "release"),
    then the section spec, then a letter to wasmrt with the tag (open-work 56); CHANGELOG marks output changes (working-rules)
-2. Item 31 FIRST (owner, 2026-12-07): steps 17–46, -Oz 3 rounds, -O4, wasm-opt CLI as upstream; corpus 796,759, six -Oz 136,304;
+2. Item 31 FIRST (owner, 2026-12-07): steps 17–46, -Oz 3 rounds, -O4, wasm-opt CLI as upstream; now: corpus -Oz 793,072, six -Oz 135,477, six -O2 137,940;
    gaps vs 134 closed: inlining (488 → 20), DFE, RUME, directize; 37 MergeBlocks (owner: "yes",
    prototyped first); 38–39 RUB, 40 SSA numbering, 41 RUB loops, 42 ReorderLocals, 43 loop tail, 44 dead unreachable, 45 equivalent locals, 46 LocalCSE keys + tee fact; 47–51 the "Not built" ports
 3. Nesting, open-work 60: RESUMED (owner 12-17): next after step 68, before 4.3.0. The gated optimizer
@@ -45,7 +45,7 @@ Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
 ## Pushed
 - `fix/defects-gaps` (letter H44: its own branch, read back each time): 2026-11-30 five pushes
   to 12a91d4a0; 2026-12-07 (owner: "push") to 3e69684a2; 2026-12-18 to fd982534a;
-  2026-12-22 (owner: "yes") to 03bfdff3c, a fast-forward (Bun 1.5.0, `bun lint`, item 60). `main` unchanged, 72fcae3e0.
+  2026-12-22 (owner: "yes") to 03bfdff3c, a fast-forward; every commit after it is LOCAL. `main` unchanged, 72fcae3e0.
 - 2026-11-27: 58 merged local branches deleted (working-rules § Git); `main` at ff1178746 (the 4.2.0 record); tag `v4.2.0` at 3d7046355; `release/4.2.0`, `accept-4.2.0` kept.
 - 2026-11-19: rulesets read back — `main` (27683565: the default branch; deletion, force push)
   and a TAG ruleset (27687370, `refs/tags/v*`: deletion, force push, update; creation allowed,

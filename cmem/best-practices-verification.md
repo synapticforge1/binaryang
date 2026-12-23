@@ -248,3 +248,13 @@ fallthru class. Not a regression — a second defect the first one had been hidi
 
 **A pass count is a sum over files; diff the per-file outcomes, not the totals.** "4 fixed, 1 moved
 class" and "5 fixed, 1 new regression" produce the same total.
+
+## 🆕 Measure the way the gate measures, and trace a small growth too (2026-12-23)
+
+- **`-Oz` is three rounds** (`OZ_ROUNDS`), each on the last one's bytes. One `optimizeAs` run showed
+  zig-debug +1; the gate's way showed +13. Measure with `scripts/check-optimize-corpus.ts`.
+- **A few bytes can point at a missing step.** Five bytes had been accepted as chance; the owner asked
+  whether a bug was behind them, and Vacuum turned out to lack a step upstream has. Trace the
+  growth to its pass before calling it chance.
+- **Name the pass that makes a shape by dumping after each pass**, not by reasoning: Inlining was
+  blamed for the dead code, and most of it came from MergeBlocks.

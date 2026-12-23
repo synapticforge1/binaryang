@@ -20,6 +20,19 @@ guide, letter H38, step 2). Last verified 2026-11-18.
   `process.versions.deno`; (4) history keeps Deno (CHANGELOG, archive); records written from
   then on do not, and the jsr-deno-exit-guide files are retired.
 
+## Dead code is cut before the optimizer looks (owner, 2026-12-23)
+
+- Code that never runs must not steer other passes. `cutDeadCode` (spill-stack-values.ts) runs before
+  the first pass of every run, and again when `InliningPass` ends. Four passes had been wrong on such code.
+- Passes make more of it as they run (MergeBlocks most; DAE-optimizing, PrecomputePropagate,
+  ConstraintAnalysis). Vacuum cuts it: a list ends at the first transfer, as upstream's
+  Vacuum.cpp does. Ours lacked that step until 2e0c0b206.
+- Accepted: zig-debug 13 bytes larger at -Oz (six -Oz 135,464 → 135,477). Cause: CoalesceLocals numbers
+  the locals otherwise, so CodeFolding no longer folds three equal panic calls in one function.
+- Tried and left out: a closing pass list (LocalCSE, CoalesceLocals, ReorderLocals, CodeFolding,
+  RemoveUnusedBrs, RemoveUnusedNames, Vacuum), 24 bytes smaller at -O3 but 12 larger at -Oz; one DCE at
+  the end, 6 larger at -Oz.
+
 ## M1 — the memory's structure (2026-09-14)
 
 - Decision 6: `cmem/` merges BY TOPIC, not by concatenation.
