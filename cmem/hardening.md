@@ -97,8 +97,8 @@ every branch is a thrown JavaScript exception. A speed item for the interpreter,
 ## Peak memory on linux-x64 — the 2026-11-24 hardening probes
 
 Measured by a reviewer in WSL (Ubuntu, Bun 1.4.4 and Node 24, `/usr/bin/time` max RSS, one
-`main.ts` run each); the generator, probes and logs are kept in the gitignored
-`cmem/local/probes/rv4-2026-11-24/`. They agree with README's "Memory grows with the input" and
+`main.ts` run each; the generator, probes and logs were purged 2026-12-23, the figures stand
+here). They agree with README's "Memory grows with the input" and
 add what it does not state: on Linux the peaks run above the 2026-11-13 Windows ones.
 
 | input | tool | time | peak RSS |
@@ -274,7 +274,7 @@ an operand chain (`i32.add` over `i32.add` …) and nested `block`s, from the sa
   (`--at=342`, open-work 60 D), so 256 stands. A bisection now goes below 256 as well.
 - **Run 3 stopped (owner, 2026-12-07, to scope the gated optimizer — open-work 60):** Bun
   complete (862 figures, judged on peak process memory: not yet usable), Node 22 at 483 of 862,
-  Node 24 / 26 and Deno not started. Logs of runs 1–3: `cmem/local/nesting-runs/` (private).
+  Node 24 / 26 and Deno not started. The logs of runs 1–3 were purged 2026-12-23 (owner).
 - **Where -O's memory and time go (mac-arm64, Node 24, 2026-12-07; `scripts/nesting/passes.ts`:
   each pass alone on a snapshot taken just before it in the -O2 pipeline).** Every pass but a few
   grows ≤ 12 MB at 2,000 levels. The few, each superlinear (~4× per doubling):

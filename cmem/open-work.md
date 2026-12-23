@@ -69,8 +69,8 @@ option dropped — [archive/open-work-to-4.1.1.md](archive/open-work-to-4.1.1.md
     a fixed depth: deterministic (the same output on every machine), and only hostile or
     pathological functions are optimized less. Tools, all in `scripts/nesting/`: `passes.ts`
     (each pass alone on its own snapshot: MB grown, ms), `capacity.ts` (`--budget-mb=64`),
-    `check-shapes.ts` (run it before a long probe), `size-memory.ts`; logs of runs 1–3 in
-    `cmem/local/nesting-runs/` (private). In order:
+    `check-shapes.ts` (run it before a long probe), `size-memory.ts` (the logs of runs 1–3 were
+    purged 2026-12-23). In order:
     - **A. Evidence.** (A1) `passes.ts` over every `-O` level (1, 2, 3, s, z) × the 55 shapes ×
       500 / 1,000 / 2,000 levels on Node 24, Bun for comparison: the list of passes whose memory
       or time grows ~4× per doubling; results and fixes in B3. (A2) `size-memory.ts` on real
