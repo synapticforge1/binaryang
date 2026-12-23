@@ -82,6 +82,22 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **Output change. `wat2wasm` writes the `linking` and `reloc.*` sections of `(@reloc)` text before
   the `name` section** (wasm-ld's order); they were last. `wasm2wat`'s text of such a module now
   assembles to the same bytes.
+- **Fixed: a branch hint could be written on another instruction.** In text, a hint before a folded
+  `if` or `br_if` whose value a later instruction takes (`(@metadata.code.branch_hint "\01") (if
+  (result i32) …) drop`) was recorded at the instruction that takes the value: on another branch,
+  or on an instruction `wasm-validate` then refused. It is recorded at its own instruction.
+  Through 4.2.0.
+- `wat2wasm` refuses a branch hint on an instruction that is not an `if` or a `br_if` when it
+  validates (the CLI's default), as `wasm-validate` does; it wrote the file. With `--no-check` it
+  is written as before.
+- A code-metadata annotation may stand among a folded instruction's children and before `(then`
+  (`(drop (i32.const 1) (@metadata.code.branch_hint "\01") (br_if 0 (local.get 0)))`), and a
+  `(@reloc)` mark before `(then`: both were refused as malformed.
+- **Fixed: more folded text lost its written form on a round trip.** A folded instruction whose
+  child takes a value from outside the parentheses (`(i32.const 1) (i32.const 2) (drop (drop))`),
+  one with a `br_if` among its children, items without a value before `(then`, and a
+  `br_on_null` to a label with values followed by the instruction that takes its reference:
+  `wasm2wat` printed them folded another way. The bytes of the code were right. Through 4.2.0.
 - **Fixed: a folded instruction that holds an instruction without a value after an operand**,
   `(i32.eqz (i32.const 1) (call $void))`, **is printed by `wasm2wat` as it was written.** It came
   back in the plain form. The code bytes are the same. Through 4.2.0.

@@ -244,3 +244,135 @@ describe('what the fifth run found', () => {
     }
   });
 });
+
+describe('what the sixth run found', () => {
+  const HINT = '(@metadata.code.branch_hint "\\01")';
+  const IF = '(if (result i32) (then (i32.const 1)) (else (i32.const 2)))';
+  /** The hints written for function 0, as [offset in the body, value]. */
+  const hints = (binary: Uint8Array): number[][] => {
+    const key = [...'metadata.code.branch_hint'].map((c) => c.charCodeAt(0));
+    const at = binary.findIndex((_, i) => key.every((b, k) => binary[i + k] === b));
+    assert(at >= 0, 'no branch hint section');
+    const p = at + key.length; // functions, function index, hints, then (offset, size, value) each
+    const out: number[][] = [];
+    for (let i = 0; i < binary[p + 2]!; i++) {
+      out.push([binary[p + 3 + 3 * i]!, binary[p + 5 + 3 * i]!]);
+    }
+    return out;
+  };
+  const assemble = (fields: string) => {
+    const r = wat2wasm(`(module ${fields})`, { validate: true, ...features });
+    assertEquals(formatErrors(r.errors), '');
+    assertEquals(verdict(r.binary), '');
+    return r.binary;
+  };
+
+  it('a hint stays on its folded branch when a later instruction takes the value', () => {
+    // 00 | local.get 0 | if: the `if` is the fourth byte of the body, whatever takes its value.
+    for (const taker of ['if end', 'drop', 'local.set 1', '(drop)', 'i32.eqz drop']) {
+      const binary = assemble(
+        `(func (param i32) (local i32) local.get 0 ${HINT} ${IF} ${taker})`,
+      );
+      assertEquals(hints(binary), [[5, 1]], taker); // 01 01 7f | 20 00 | 04
+    }
+  });
+
+  it('a hint among the children of a folded instruction stands on the child after it', () => {
+    // 00 | block | i32.const 1 | local.get 0 | br_if
+    assertEquals(
+      hints(assemble(
+        `(func (param i32) (block (drop (i32.const 1) ${HINT} (br_if 0 (local.get 0)))))`,
+      )),
+      [[7, 1]],
+    );
+    // Among a branch's own children: 00 | block | local.get 0 | if
+    const inner = '(if (result i32) (local.get 0) (then (i32.const 1)) (else (i32.const 0)))';
+    assertEquals(
+      hints(assemble(`(func (param i32) (block (br_if 0 ${HINT} ${inner})))`)),
+      [[5, 1]],
+    );
+    // After the last child it stands on the instruction itself: 00 | block | local.get 0 | br_if
+    assertEquals(
+      hints(assemble(`(func (param i32) (block (br_if 0 (local.get 0) ${HINT})))`)),
+      [[5, 1]],
+    );
+    // Before the condition of a folded `if`: 00 | local.get 0 | if
+    assertEquals(
+      hints(assemble(`(func (param i32) (if ${HINT} ${inner} (then)))`)),
+      [[3, 1]],
+    );
+  });
+
+  it('two hints of one kind on one instruction are still refused, two on two are not', () => {
+    assertStringIncludes(
+      textErrors(`(func (param i32) ${HINT} ${HINT} (if (local.get 0) (then)))`),
+      'duplicate annotation',
+    );
+    const both = '(if (local.get 0) (then))';
+    assertEquals(
+      hints(assemble(`(func (param i32) ${HINT} ${both} ${HINT} ${both})`)),
+      [[3, 1], [8, 1]], // 00 | local.get 0 | if 40 end | local.get 0 | if
+    );
+  });
+
+  it('`wat2wasm` refuses a hint on an instruction that is no branch, when validating', () => {
+    for (const code of [`${HINT} i32.const 0 drop`, `(drop (i32.const 1) ${HINT})`]) {
+      const source = `(module (func ${code}))`;
+      const checked = wat2wasm(source, { validate: true, ...features });
+      assertStringIncludes(formatErrors(checked.errors), 'invalid target');
+      assertEquals(checked.binary.length, 0);
+      // Without validation it is written, as every invalid module is, and the validator says so.
+      const unchecked = wat2wasm(source);
+      assertEquals(formatErrors(unchecked.errors), '');
+      assertStringIncludes(verdict(unchecked.binary), 'invalid target');
+    }
+  });
+
+  it('a folded instruction keeps its written form whatever its children leave', () => {
+    const bodies = [
+      '(i32.const 1) (i32.const 2) (drop (drop))', // the inner one takes a value from outside
+      '(block (drop (i32.eqz (i32.const 1) (br_if 0 (local.get 0)))))',
+      '(if (i32.const 1) (nop) (then))',
+      '(if (i32.const 1) (call 0) (then))',
+      '(if (i32.const 1) (block) (then))',
+      '(if (i32.const 1) (local.set 1 (local.get 0)) (then))',
+      '(block (if (i32.const 1) (br_if 0 (local.get 0)) (then)))',
+      '(block br 0 (drop (i32.eqz)))',
+      '(i32.const 1) (i32.const 2) (i32.const 3) return (drop (select))',
+      '(drop (i32.eqz (i32.const 1) (nop)))',
+      '(drop (i32.add (i32.const 1) (call 0) (i32.const 2)))',
+    ];
+    for (const code of bodies) {
+      const source = `(module (func) (func (param i32) (local i32) ${code}))`;
+      const first = wat2wasm(source);
+      assertEquals(formatErrors(first.errors), '', code);
+      const { text } = wasm2wat(first.binary);
+      // The text says the instructions as they were written …
+      const squeezed = text.replace(/\s*;; label = @\d+\s*/g, ' ').replace(/ \(;@\d+;\)/g, '')
+        .replace(/\s+/g, ' ').replace(/ \)/g, ')');
+      assertStringIncludes(squeezed, code, code);
+      // … and assembles to the same bytes, the record of the form included.
+      assertEquals(wat2wasm(text).binary, first.binary, code);
+    }
+  });
+
+  it('a `br_on_null` to a label with values keeps the written form of what follows', () => {
+    const source = `(module (type $t (func (param i32) (result i32)))
+      (func (param i32) (param (ref null $t)) (result i32)
+        (block (result i32)
+          local.get 0 local.get 1 br_on_null 0 (call_ref $t (i32.const 7)) return)))`;
+    const first = wat2wasm(source, features);
+    assertEquals(formatErrors(first.errors), '');
+    const { text } = wasm2wat(first.binary, features);
+    assertStringIncludes(
+      text.replace(/\s+/g, ' '),
+      'br_on_null 0 (;@1;) (call_ref $t (i32.const 7)) return',
+    );
+    assertEquals(wat2wasm(text, features).binary, first.binary);
+  });
+
+  it('a relocation mark stands among the items before `(then`', () => {
+    const r = wat2wasm('(module (memory 1) (func (if (@reloc data) (i32.const 1) (then))))');
+    assertEquals(formatErrors(r.errors), '');
+  });
+});

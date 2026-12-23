@@ -21,6 +21,7 @@
 
 import { Result } from '../core/result.ts';
 import { MAX_NESTING_DEPTH, NestingLimitError } from './nesting.ts';
+import { tiedTarget } from './code-metadata-ties.ts';
 import type {
   ArrayCopyExpr,
   ArrayFillExpr,
@@ -298,7 +299,9 @@ export class ExprVisitor {
         if (this.level >= MAX_NESTING_DEPTH) throw new NestingLimitError('ExprVisitor');
         this.level++;
         try {
-          r = this.d.onCodeMetadataExpr?.(expr, exprs[i + 1]) ?? Result.Ok;
+          // 🔧 The next item is not always it: an instruction that gives a value is inside the
+          // one that takes it, and the hint moved there (the 4.3.0 review; in 4.2.0 too).
+          r = this.d.onCodeMetadataExpr?.(expr, tiedTarget(expr) ?? exprs[i + 1]) ?? Result.Ok;
         } finally {
           this.level--;
         }
@@ -521,7 +524,7 @@ function* listSteps(v: ExprVisitor, exprs: Expr[]): Steps {
       if (v['level'] >= MAX_NESTING_DEPTH) throw new NestingLimitError('ExprVisitor');
       v['level']++;
       try {
-        r = v['d'].onCodeMetadataExpr?.(expr, exprs[i + 1]) ?? Result.Ok;
+        r = v['d'].onCodeMetadataExpr?.(expr, tiedTarget(expr) ?? exprs[i + 1]) ?? Result.Ok;
       } finally {
         v['level']--;
       }
@@ -1115,7 +1118,7 @@ function listRecursive(self: ExprVisitor, exprs: Expr[]): Result {
       if (self['level'] >= MAX_NESTING_DEPTH) throw new NestingLimitError('ExprVisitor');
       self['level']++;
       try {
-        r = self['d'].onCodeMetadataExpr?.(expr, exprs[i + 1]) ?? Result.Ok;
+        r = self['d'].onCodeMetadataExpr?.(expr, tiedTarget(expr) ?? exprs[i + 1]) ?? Result.Ok;
       } finally {
         self['level']--;
       }

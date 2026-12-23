@@ -40,6 +40,10 @@
 import { LexerSource } from '../parser/lexer-source.ts';
 import { FREE_PLACEHOLDERS, placeholdersMade } from '../ir/placeholders.ts';
 import { readBinaryIr } from '../reader/binary-reader.ts';
+import { hasCodeMetadata } from '../ir/code-metadata-ties.ts';
+import { branchOffsets, checkBranchHints } from '../validator/branch-hints.ts';
+import { countImports } from '../ir/ir.ts';
+import { ExternalKind } from '../core/binary.ts';
 import { parseWatModule } from '../parser/wast-parser.ts';
 import { writeBinaryIr } from '../writer/binary-writer.ts';
 import { resolveNames } from '../ir/resolve-names.ts';
@@ -207,6 +211,20 @@ function assemble(source: string | Uint8Array, opts: Wat2WasmOptions): Wat2WasmR
   // read (the 4.3.0 review). Only a module past the free budget is read back: none a compiler writes.
   if (placeholdersMade(module) > FREE_PLACEHOLDERS) {
     readBinaryIr(binary, errors, { filename: opts.filename ?? '<input>' });
+    if (hasErrors(errors)) return { binary: new Uint8Array(0), errors, result: Result.Error };
+  }
+  // A branch hint must stand on an `if` or a `br_if`. 🔧 One on another instruction was written
+  // when validating, a file `wasm-validate` then refused (the 4.3.0 review; in 4.2.0 too). The
+  // rule is about offsets in the binary, so the written module is read back: only one with a
+  // code-metadata annotation.
+  if (opts.validate && hasCodeMetadata(module)) {
+    const written = readBinaryIr(binary, errors, { filename: opts.filename ?? '<input>' });
+    checkBranchHints(
+      binary,
+      countImports(written, ExternalKind.Func),
+      errors,
+      branchOffsets(written),
+    );
     if (hasErrors(errors)) return { binary: new Uint8Array(0), errors, result: Result.Error };
   }
   return { binary, errors, result: Result.Ok };

@@ -40,7 +40,7 @@ import { readBinaryIr } from '../reader/binary-reader.ts';
 import type { ReadBinaryOptions } from '../reader/binary-reader.ts';
 import { validateModule } from '../validator/validator.ts';
 import type { ValidateOptions } from '../validator/shared-validator.ts';
-import { checkBranchHints } from '../validator/branch-hints.ts';
+import { branchOffsets, checkBranchHints } from '../validator/branch-hints.ts';
 import { countImports, locOf } from '../ir/ir.ts';
 import type { Location } from '../core/error.ts';
 import { ExternalKind } from '../core/binary.ts';
@@ -148,31 +148,6 @@ const CARRIERS: ReadonlySet<string> = new Set(['block', 'loop', 'if', 'try', 'tr
  * path's rule only: upstream `wat2wasm` accepts `(block (type $t))` naming a one-result type, so it
  * lives here and not in the shared validator.
  */
-/** The file offsets where an `if` or a `br_if` instruction starts, as the reader decoded them. */
-function branchOffsets(module: object): Set<number> {
-  const out = new Set<number>();
-  const seen = new Set<object>();
-  // A worklist, not the host stack (nesting option 2, 2026-11-30: recursing, it held ~1,660
-  // nested loops on Node 22). Only a set is filled, so the order does not matter.
-  const work: unknown[] = [module];
-  while (work.length > 0) {
-    const node = work.pop();
-    if (node === null || typeof node !== 'object' || seen.has(node)) continue;
-    seen.add(node);
-    const rec = node as Record<string, unknown>;
-    const isBranch = rec['kind'] === 'if' ||
-      (rec['kind'] === 'br' && rec['condition'] !== undefined);
-    if (isBranch) {
-      const offset = (rec['loc'] as { offset?: number } | undefined)?.offset;
-      if (offset !== undefined) out.add(offset);
-    }
-    for (const value of Object.values(rec)) {
-      if (value !== null && typeof value === 'object') work.push(value);
-    }
-  }
-  return out;
-}
-
 function refuseIndexedBlockTypes(module: object, errors: ErrorList): Result {
   let result: Result = Result.Ok;
   const seen = new Set<object>();

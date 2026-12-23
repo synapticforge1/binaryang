@@ -15,6 +15,7 @@
  * Errors are accumulated in an {@link ErrorList} rather than thrown.
  */
 
+import { retieCodeMetadata } from './code-metadata-ties.ts';
 import { combineResults, Result } from '../core/result.ts';
 import { ExternalKind } from '../core/binary.ts';
 import { Type } from '../core/types.ts';
@@ -43,6 +44,12 @@ import { visitChildren } from './walk.ts';
 // ---------------------------------------------------------------------------
 // Name binding map
 // ---------------------------------------------------------------------------
+
+/** A node resolved: what annotated `old` annotates the node built for it. */
+function retied(old: Expr, done: [Result, Expr]): [Result, Expr] {
+  retieCodeMetadata(old, done[1]);
+  return done;
+}
 
 class NameScope {
   private readonly map = new Map<string, number>();
@@ -395,11 +402,11 @@ class ResolveContext {
           continue;
         }
         stack.pop();
-        if (top.e === root) return this.resolveOperator(root);
+        if (top.e === root) return retied(root, this.resolveOperator(root));
         if (this.ready.has(top.e)) continue; // one node reached twice (a shared operand)
         const done = STRUCTURED.has(top.e.kind)
           ? ((yield this.structuredSteps(top.e)) as [Result, Expr])
-          : this.resolveOperator(top.e);
+          : retied(top.e, this.resolveOperator(top.e));
         this.ready.set(top.e, done);
         added.push(top.e);
       }
@@ -418,15 +425,15 @@ class ResolveContext {
   private *structuredSteps(e: Expr): ResolveSteps<[Result, Expr]> {
     switch (e.kind) {
       case 'block':
-        return yield* this.resolveBlockSteps(e);
+        return retied(e, yield* this.resolveBlockSteps(e));
       case 'loop':
-        return yield* this.resolveLoopSteps(e);
+        return retied(e, yield* this.resolveLoopSteps(e));
       case 'if':
-        return yield* this.resolveIfSteps(e);
+        return retied(e, yield* this.resolveIfSteps(e));
       case 'try':
-        return yield* this.resolveTrySteps(e);
+        return retied(e, yield* this.resolveTrySteps(e));
       case 'try_table':
-        return yield* this.resolveTryTableSteps(e);
+        return retied(e, yield* this.resolveTryTableSteps(e));
       default:
         return yield* this.operatorTreeSteps(e);
     }

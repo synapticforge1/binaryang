@@ -188,7 +188,8 @@ import {
   type TypeToken,
 } from './token.ts';
 import { BrOnOp, locOf } from '../ir/ir.ts';
-import type { RelocMark } from '../ir/ir.ts';
+import type { CodeMetadataExpr, RelocMark } from '../ir/ir.ts';
+import { noteCodeMetadata, tieCodeMetadata } from '../ir/code-metadata-ties.ts';
 import { pushAll } from '../core/arrays.ts';
 import { commitPending, notePlaceholders, PlaceholderBudget } from '../ir/placeholders.ts';
 import {
@@ -1732,10 +1733,10 @@ export class WastParser {
   /**
    * Whether `expr` leaves ONE value for a following instruction to take — an
    * operand, not a statement. Beyond the token's own rule: a `br_if` whose
-   * target carries one value falls through with it, and a `br_on_null` to a
-   * void target falls through with the ref alone. Two or more stay a
-   * statement, as wabt-ts's binary reader has them (post-M8 fix 4) and
-   * upstream folds them. Unknown arity keeps the token's rule.
+   * target carries one value falls through with it, and a `br_on_null` falls
+   * through with the ref. A `br_if` of two or more stays a statement, as
+   * wabt-ts's binary reader has it (post-M8 fix 4) and upstream folds it.
+   * Unknown arity keeps the token's rule.
    */
   private producesValue(tt: TokenType, expr: Expr): boolean {
     // An unconditional transfer leaves a polymorphic stack, and upstream's
@@ -1751,9 +1752,10 @@ export class WastParser {
     if (expr.kind === 'br' && expr.condition !== undefined) {
       return this.branchArity(expr.target) === 1;
     }
-    if (expr.kind === 'br_on' && expr.opcode === BrOnOp.Null) {
-      return this.branchArity(expr.target) === 0;
-    }
+    // A `br_on_null` falls through with the ref, whatever its target carries: one value, as the
+    // binary reader has it. 🔧 To a target with values it was a statement here, so the instruction
+    // after it held a placeholder where the reader's tree holds the branch (the 4.3.0 review).
+    if (expr.kind === 'br_on' && expr.opcode === BrOnOp.Null) return true;
     return false;
   }
 
@@ -1848,6 +1850,7 @@ export class WastParser {
    * as too deep (the 4.3.0 review; in 4.2.0 too).
    */
   private pushCarrier(ctx: ExprCtx, node: Expr, loc: Location, bt: BlockType): void {
+    this.lastInstr = node;
     const results = this.blockSig(bt).results.length;
     if (results > 0) this.pushProduced(ctx, node, loc, results);
     else pushStmt(ctx, node);
@@ -2749,6 +2752,7 @@ export class WastParser {
     }
     this.expect(TokenType.Eof);
     notePlaceholders(module, this.placeholders.made + this.padding.made);
+    if (this.annotated) noteCodeMetadata(module);
     return module;
   }
 
@@ -4215,6 +4219,7 @@ export class WastParser {
         break;
       }
     }
+    this.untied = []; // an annotation at the end stands on nothing
     return Result.Ok;
   }
 
@@ -4236,7 +4241,7 @@ export class WastParser {
    * byte of the instruction it annotates — `local.get 0 (@…) if` keeps its
    * offset on the `if`, not on the `local.get` a folded tree would write first.
    */
-  private parseCodeMetadataAnnotation(ctx: ExprCtx): Result {
+  private parseCodeMetadataAnnotation(ctx: ExprCtx, onOpcode = false): Result {
     const tok = this.consume() as { text: string; loc: Location };
     const name = tok.text.slice(CUSTOM_SECTION_NAME_CODE_METADATA.length);
     // Exactly ONE string, as upstream reads it (a second is "expected )").
@@ -4244,25 +4249,33 @@ export class WastParser {
     const data = decodeStringToken((this.consume() as StringToken).text);
     if (this.expect(TokenType.Rpar) !== Result.Ok) return Result.Error;
     // Two of one kind on one instruction: malformed (`custom/branch_hint.wast`;
-    // wasmtk, 2026-09-28, item 4). Nothing between them was committed, so the
-    // first is the last statement still.
-    const last = ctx.stmts.at(-1);
-    if (last?.kind === 'code_metadata' && last.name === name && ctx.stack.length === 0) {
+    // wasmtk, 2026-09-28, item 4). The first still waits for its instruction.
+    if (this.untied.some((a) => a.name === name)) {
       this.error(
         tok.loc,
         `@${CUSTOM_SECTION_NAME_CODE_METADATA}${name} annotation: duplicate annotation`,
       );
       return Result.Error;
     }
-    pushStmt(ctx, {
+    const annotation: CodeMetadataExpr = {
       kind: 'code_metadata',
       name,
       data,
       loc: tok.loc,
-      ...(this.nextInstrIsFolded() ? { onHead: true as const } : {}),
-    });
+      ...(onOpcode || this.nextInstrIsFolded() ? { onHead: true as const } : {}),
+    };
+    pushStmt(ctx, annotation);
+    this.untied.push(annotation);
+    this.annotated = true;
     return Result.Ok;
   }
+
+  /** Annotations read whose instruction is not built yet: {@link tieCodeMetadata}. */
+  private untied: CodeMetadataExpr[] = [];
+  /** The instruction built last. */
+  private lastInstr: Expr | undefined;
+  /** Did the text hold a code-metadata annotation? */
+  private annotated = false;
 
   /**
    * Is the instruction an annotation stands before FOLDED — `(if …)`, not
@@ -4302,6 +4315,19 @@ export class WastParser {
 
   private *parseOneInstrSteps(ctx: ExprCtx): ParseSteps<Result> {
     if (this.peekIsRelocAnnotation()) return ((yield this.parseRelocInstrSteps(ctx)) as Result);
+    // The annotations before this instruction are its own, wherever its node ends up: taken
+    // first, since its folded children are instructions too.
+    const mine = this.untied;
+    if (mine.length === 0) return ((yield this.parseBareInstrSteps(ctx)) as Result);
+    this.untied = [];
+    this.lastInstr = undefined;
+    const r = (yield this.parseBareInstrSteps(ctx)) as Result;
+    const target = this.lastInstr as Expr | undefined;
+    if (target !== undefined) { for (const a of mine) tieCodeMetadata(a, target); }
+    return r;
+  }
+
+  private *parseBareInstrSteps(ctx: ExprCtx): ParseSteps<Result> {
     if (this.peek() === TokenType.Lpar) {
       // folded expression
       const next = this.peek(1);
@@ -4388,26 +4414,39 @@ export class WastParser {
 
     // 3. Sub-expression loop. Only `(`-prefixed folded sub-expressions are
     //    valid here per WAT grammar; immediates have already been consumed.
-    const innerCtx = newCtx();
+    //
+    // 🔧 The children are instructions in order, then this one: `(i32.eqz (i32.const 1) (call
+    // $void))` is `i32.const 1  call $void  i32.eqz`. So they are parsed where the linear form
+    // parses them, into the enclosing context, and this instruction takes its operands as the
+    // linear form does: the tree is then the binary reader's, and the written form recorded
+    // against it is kept on a round trip. They were parsed apart and the LAST ones handed over as
+    // operands whatever they were — a child without a value, or one that takes a value from
+    // outside the parens (`(i32.const 1) (drop (drop))`): the bytes right, the tree another (the
+    // 4.3.0 review; in 4.2.0 too). A branch is the exception: it holds every child as what it
+    // carries, so its children stay apart.
+    const direct = !KEEPS_CARRIED.has(tt2);
+    const innerCtx = direct ? ctx : newCtx();
+    const outer = ctx.stack.length; // values standing before the children
     let inner = 0; // folded items written inside the parens (S7)
-    let valueless = false; // one of them leaves no value
     while (
       (this.peek() === TokenType.Lpar &&
         (isPlainInstr(this.peek(1)) || isBlockInstr(this.peek(1)))) ||
-      this.peekIsRelocInstr()
+      this.peekIsRelocInstr() || this.peekIsCodeMetadata()
     ) {
-      // A `(@reloc data)` among the children marks the child after it.
-      const statements = innerCtx.stmts.length;
+      // A `(@reloc data)` among the children marks the child after it, and a code-metadata
+      // annotation stands on it. 🔧 An annotation here was refused as "not in a function" (the
+      // 4.3.0 review; in 4.2.0 too). It is a statement of the enclosing list, also for a branch,
+      // whose children are all values: tied to its instruction, and written at that one's opcode.
+      if (this.peekIsCodeMetadata()) {
+        if (this.parseCodeMetadataAnnotation(ctx, !direct) !== Result.Ok) return Result.Error;
+        continue;
+      }
       if (this.peekIsRelocInstr()) (yield this.parseRelocInstrSteps(innerCtx)) as Result;
       else (yield this.parseOneInstrSteps(innerCtx)) as Result;
       inner++;
-      // A child pushed as a statement that is no branch leaves no value (a conditional branch is
-      // one for the values it carries on).
-      const last = innerCtx.stmts[innerCtx.stmts.length - 1];
-      if (innerCtx.stmts.length > statements && last?.kind !== 'br' && last?.kind !== 'br_on') {
-        valueless = true;
-      }
     }
+    // An annotation after the last child stands on this instruction, the next in order.
+    const own = this.untied.splice(0);
     // 🔧 Collected WITH their `pop`s: among an instruction's folded children a
     // `pop` is a VALUE in its place — the earlier results of a multi-result
     // child. `flushStack` drops them (right at a block's end, where nothing
@@ -4415,22 +4454,10 @@ export class WastParser {
     // (call $two))`, $g taking three, built `$g(pop, x, $two)` where the
     // reader builds `$g(x, pop, $two)` — x in the wrong slot (open-work 10's
     // probe, 2026-10-06; corpus `27_string-functions.wat`).
-    if (valueless && !KEEPS_CARRIED.has(tt2)) {
-      // A child that leaves no value stands among them: `(i32.eqz (i32.const 1) (call $void))`.
-      // The children are instructions in order, so they are taken as the linear form takes them:
-      // the statement moves what stood before it off the stack, and the instruction takes what
-      // is left, as the binary reader's tree has it. 🔧 The LAST children were its operands
-      // whatever they were, here the call without a value: the bytes right, the tree another, and
-      // the written form recorded against it was not the reader's (the 4.3.0 review; in 4.2.0 too).
-      // Not for a branch, which holds every child as what it carries.
-      commitPending(ctx.stack, ctx.stmts);
-      pushAll(ctx.stmts, innerCtx.stmts);
-      pushAll(ctx.stack, innerCtx.stack);
-      innerCtx.stmts.length = 0;
-    } else {
+    if (!direct) {
       for (const e of innerCtx.stack) innerCtx.stmts.push(e);
+      innerCtx.stack.length = 0;
     }
-    innerCtx.stack.length = 0;
     const subExprEndPos = this.pos;
 
     // Bug D fix: when the folded form supplies fewer children than the
@@ -4455,7 +4482,14 @@ export class WastParser {
     // supplied, use them; otherwise drain the surrounding stack.
     const nInputs = varArity;
     let operands: Expr[];
-    if (nInputs === -1) {
+    if (direct) {
+      if (nInputs !== -1) operands = popN(ctx, nInputs, loc, this.missing);
+      else {
+        // Arity unknown: what the children left, or with no child everything, as the linear form.
+        const from = inner > 0 ? Math.min(outer, ctx.stack.length) : 0;
+        operands = ctx.stack.splice(from);
+      }
+    } else if (nInputs === -1) {
       if (innerCtx.stmts.length > 0) {
         operands = innerCtx.stmts;
       } else {
@@ -4505,6 +4539,8 @@ export class WastParser {
 
     if (expr !== null) {
       this.written(expr, 1 + inner);
+      this.lastInstr = expr;
+      for (const a of own) tieCodeMetadata(a, expr);
       if (this.producesValue(tt2, expr)) {
         this.pushProduced(ctx, expr, loc);
       } else {
@@ -4563,33 +4599,34 @@ export class WastParser {
       // previous one's result: `(if (i32.const 1) (i32.eqz) (then …))`. Only
       // one was parsed, so the rest hit "expected ), got (". Keep folding
       // until `(then` / `(else`; the last value left is the condition.
+      //
+      // 🔧 They are instructions in order before the `if`, so they are parsed where the linear
+      // form parses them and the `if` takes the value on top: `(if (i32.const 1) (nop) (then))`
+      // took the `nop` for its condition, a tree the binary reader does not build (the 4.3.0
+      // review; in 4.2.0 too).
       let cond: Expr | undefined;
-      const condCtx = newCtx();
       let inner = 0; // folded items written before `(then` (S7)
-      while (
-        this.peek() === TokenType.Lpar && this.peek(1) !== TokenType.Then &&
-        this.peek(1) !== TokenType.Else &&
-        (isPlainInstr(this.peek(1)) || isBlockInstr(this.peek(1)))
-      ) {
+      for (;;) {
+        if (this.peekIsCodeMetadata()) {
+          if (this.parseCodeMetadataAnnotation(ctx) !== Result.Ok) return Result.Error;
+          continue;
+        }
+        const reloc = this.peekIsRelocInstr();
+        if (
+          !reloc && !(this.peek() === TokenType.Lpar && this.peek(1) !== TokenType.Then &&
+            this.peek(1) !== TokenType.Else &&
+            (isPlainInstr(this.peek(1)) || isBlockInstr(this.peek(1))))
+        ) break;
         const before = this.pos;
-        (yield this.parseFoldedInstrSteps(condCtx)) as Result;
+        if (reloc) (yield this.parseRelocInstrSteps(ctx)) as Result;
+        else (yield this.parseOneInstrSteps(ctx)) as Result;
         if (this.pos === before) break; // nothing consumed — do not spin
         inner++;
       }
-      if (condCtx.stmts.length > 0 || condCtx.stack.length > 0) {
-        // The LAST folded value is the condition. Everything folded before it
-        // runs BEFORE the `if` — `(if bt foldedinstr* (then …))` is
-        // `foldedinstr* if bt … end` — and for a parametrised `if` that is its
-        // INPUTS, left on the stack beneath the condition exactly as the linear
-        // form leaves them: statements in order, then the remaining values.
-        //
-        // 🔧 This kept the last item and DISCARDED the rest, so
-        // `(if (param i32) (result i32) (i32.const 7) (local.get 0) (then …))`
-        // lost its input and wrote an invalid module. Upstream wat2wasm reads it.
-        cond = condCtx.stack.pop() ?? condCtx.stmts.pop();
-        for (const s of condCtx.stmts) pushStmt(ctx, s);
-        for (const v of condCtx.stack) ctx.stack.push(v);
-      }
+      // An annotation after the last of them stands on the `if`, the next in order.
+      const own = this.untied.splice(0);
+      // The value on top is the condition; what stands beneath is the `if`'s input, as the
+      // linear form leaves it (`(if (param i32) (result i32) (i32.const 7) (local.get 0) (then …))`).
       if (cond === undefined && ctx.stack.length > 0) {
         cond = ctx.stack.pop();
       }
@@ -4629,6 +4666,7 @@ export class WastParser {
         ifFalse: ifFalse.length === 0 ? null : region(ifFalse, loc),
         loc,
       }, 1 + inner);
+      for (const a of own) tieCodeMetadata(a, node);
       this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }
@@ -5089,6 +5127,7 @@ export class WastParser {
     const expr = this.buildPlainExpr(tok, loc, operands);
     if (expr === null) return Result.Error;
     this.written(expr, BARE);
+    this.lastInstr = expr;
 
     if (this.producesValue(tt, expr)) {
       this.pushProduced(ctx, expr, loc);
