@@ -189,7 +189,11 @@ import {
 } from './token.ts';
 import { BrOnOp, locOf } from '../ir/ir.ts';
 import type { CodeMetadataExpr, RelocMark } from '../ir/ir.ts';
-import { noteCodeMetadata, tieCodeMetadata } from '../ir/code-metadata-ties.ts';
+import {
+  hasCodeMetadataNamed,
+  noteCodeMetadata,
+  tieCodeMetadata,
+} from '../ir/code-metadata-ties.ts';
 import { pushAll } from '../core/arrays.ts';
 import { commitPending, notePlaceholders, PlaceholderBudget } from '../ir/placeholders.ts';
 import {
@@ -4241,7 +4245,7 @@ export class WastParser {
    * byte of the instruction it annotates — `local.get 0 (@…) if` keeps its
    * offset on the `if`, not on the `local.get` a folded tree would write first.
    */
-  private parseCodeMetadataAnnotation(ctx: ExprCtx, onOpcode = false): Result {
+  private parseCodeMetadataAnnotation(ctx: ExprCtx): Result {
     const tok = this.consume() as { text: string; loc: Location };
     const name = tok.text.slice(CUSTOM_SECTION_NAME_CODE_METADATA.length);
     // Exactly ONE string, as upstream reads it (a second is "expected )").
@@ -4262,7 +4266,7 @@ export class WastParser {
       name,
       data,
       loc: tok.loc,
-      ...(onOpcode || this.nextInstrIsFolded() ? { onHead: true as const } : {}),
+      ...(this.nextInstrIsFolded() ? { onHead: true as const } : {}),
     };
     pushStmt(ctx, annotation);
     this.untied.push(annotation);
@@ -4270,7 +4274,24 @@ export class WastParser {
     return Result.Ok;
   }
 
-  /** Annotations read whose instruction is not built yet: {@link tieCodeMetadata}. */
+  /**
+   * `annotations` stand on `target`. 🔧 Two of one kind on one instruction passed when one stood
+   * before a folded instruction and one after its last child, `(@h) (br_if 0 (local.get 0) (@h))`:
+   * both were written, at one offset (the 4.3.0 review).
+   */
+  private tie(annotations: readonly CodeMetadataExpr[], target: Expr): void {
+    for (const a of annotations) {
+      if (hasCodeMetadataNamed(target, a.name)) {
+        this.error(
+          a.loc ?? this.loc(),
+          `@${CUSTOM_SECTION_NAME_CODE_METADATA}${a.name} annotation: duplicate annotation`,
+        );
+      }
+      tieCodeMetadata(a, target);
+    }
+  }
+
+  /** Annotations read whose instruction is not built yet: {@link tie}. */
   private untied: CodeMetadataExpr[] = [];
   /** The instruction built last. */
   private lastInstr: Expr | undefined;
@@ -4323,7 +4344,7 @@ export class WastParser {
     this.lastInstr = undefined;
     const r = (yield this.parseBareInstrSteps(ctx)) as Result;
     const target = this.lastInstr as Expr | undefined;
-    if (target !== undefined) { for (const a of mine) tieCodeMetadata(a, target); }
+    if (target !== undefined) this.tie(mine, target);
     return r;
   }
 
@@ -4422,10 +4443,9 @@ export class WastParser {
     // against it is kept on a round trip. They were parsed apart and the LAST ones handed over as
     // operands whatever they were — a child without a value, or one that takes a value from
     // outside the parens (`(i32.const 1) (drop (drop))`): the bytes right, the tree another (the
-    // 4.3.0 review; in 4.2.0 too). A branch is the exception: it holds every child as what it
-    // carries, so its children stay apart.
-    const direct = !KEEPS_CARRIED.has(tt2);
-    const innerCtx = direct ? ctx : newCtx();
+    // 4.3.0 review; in 4.2.0 too). A branch too: `(br 0 (i32.const 1) (nop))` held the `nop` as a
+    // value it carries, and an annotation inside one of its children was among them, written
+    // where the branch's first operand starts.
     const outer = ctx.stack.length; // values standing before the children
     let inner = 0; // folded items written inside the parens (S7)
     while (
@@ -4435,99 +4455,31 @@ export class WastParser {
     ) {
       // A `(@reloc data)` among the children marks the child after it, and a code-metadata
       // annotation stands on it. 🔧 An annotation here was refused as "not in a function" (the
-      // 4.3.0 review; in 4.2.0 too). It is a statement of the enclosing list, also for a branch,
-      // whose children are all values: tied to its instruction, and written at that one's opcode.
+      // 4.3.0 review; in 4.2.0 too).
       if (this.peekIsCodeMetadata()) {
-        if (this.parseCodeMetadataAnnotation(ctx, !direct) !== Result.Ok) return Result.Error;
+        if (this.parseCodeMetadataAnnotation(ctx) !== Result.Ok) return Result.Error;
         continue;
       }
-      if (this.peekIsRelocInstr()) (yield this.parseRelocInstrSteps(innerCtx)) as Result;
-      else (yield this.parseOneInstrSteps(innerCtx)) as Result;
+      if (this.peekIsRelocInstr()) (yield this.parseRelocInstrSteps(ctx)) as Result;
+      else (yield this.parseOneInstrSteps(ctx)) as Result;
       inner++;
     }
     // An annotation after the last child stands on this instruction, the next in order.
     const own = this.untied.splice(0);
-    // 🔧 Collected WITH their `pop`s: among an instruction's folded children a
-    // `pop` is a VALUE in its place — the earlier results of a multi-result
-    // child. `flushStack` drops them (right at a block's end, where nothing
-    // consumes them), and the operands then shifted: `(call $g (local.get x)
-    // (call $two))`, $g taking three, built `$g(pop, x, $two)` where the
-    // reader builds `$g(x, pop, $two)` — x in the wrong slot (open-work 10's
-    // probe, 2026-10-06; corpus `27_string-functions.wat`).
-    if (!direct) {
-      for (const e of innerCtx.stack) innerCtx.stmts.push(e);
-      innerCtx.stack.length = 0;
-    }
     const subExprEndPos = this.pos;
 
-    // Bug D fix: when the folded form supplies fewer children than the
-    // opcode needs, fill the deficit from the surrounding stack — but
-    // ONLY as many as are actually available. This makes
-    // `(i32.const 5) (local.set $x)` work the same way as the linear
-    // form `i32.const 5 / local.set $x` (the local.set pops from
-    // stack instead of getting a Nop placeholder), while leaving ops
-    // with optional operands alone when the user uses the single-child
-    // form (Bug F).
-    //
-    // Without the `available` clamp, an op like `br_if` with `nInputs=2`
-    // (cond + optional value) and one inline child would silently
-    // route the supplied operand into `value` and pad `cond` with Nop —
-    // and since `resolveNames` doesn't recurse into `BrIf.value`, any
-    // name-vars inside (e.g. `global.get $i`) would never be resolved
-    // and the binary writer would emit `global.get 0`.
-    //
-    // Stack-supplied operands come first (oldest, lower in stack);
-    // child operands come last (innermost, closer to the instr).
-    // For variable-arity opcodes (call, return, etc.): if children are
-    // supplied, use them; otherwise drain the surrounding stack.
+    // The operands, as the linear form takes them: the last values standing, and for what is
+    // missing a placeholder in FRONT — it comes from below, where an earlier instruction left it
+    // and a statement moved it off this stack (`(i32.const 10) (nop) (select (i32.const 20)
+    // (local.get 0))` is `select(pop, 20, cond)`). A branch pads within its budget.
     const nInputs = varArity;
     let operands: Expr[];
-    if (direct) {
-      if (nInputs !== -1) operands = popN(ctx, nInputs, loc, this.missing);
-      else {
-        // Arity unknown: what the children left, or with no child everything, as the linear form.
-        const from = inner > 0 ? Math.min(outer, ctx.stack.length) : 0;
-        operands = ctx.stack.splice(from);
-      }
-    } else if (nInputs === -1) {
-      if (innerCtx.stmts.length > 0) {
-        operands = innerCtx.stmts;
-      } else {
-        operands = [...ctx.stack];
-        ctx.stack.length = 0;
-      }
-    } else if (innerCtx.stmts.length > nInputs && !KEEPS_CARRIED.has(tt2)) {
-      // MORE children than the instruction takes: the grammar's folded form
-      // is its children in order, then the instruction, so only the LAST
-      // `nInputs` are operands. The leading ones are earlier instructions whose
-      // values sit below — on the stack, as the linear form leaves them.
-      // Handing them all to the builder DROPPED the surplus: `(struct.new_default
-      // $s (struct.new $b))` lost its child and validated, where wasm-tools and
-      // V8 report the extra value. A branch is the exception: it OWNS what it
-      // carries (`values`), and its builder takes every child.
-      const surplus = innerCtx.stmts.length - nInputs;
-      for (const s of innerCtx.stmts.slice(0, surplus)) ctx.stack.push(s);
-      operands = innerCtx.stmts.slice(surplus);
-    } else if (innerCtx.stmts.length >= nInputs) {
-      operands = innerCtx.stmts;
+    if (nInputs !== -1) {
+      operands = popN(ctx, nInputs, loc, KEEPS_CARRIED.has(tt2) ? this.pad : this.missing);
     } else {
-      const deficit = nInputs - innerCtx.stmts.length;
-      const available = Math.min(deficit, ctx.stack.length);
-      operands = available > 0
-        ? [...popN(ctx, available, loc, this.missing), ...innerCtx.stmts]
-        : innerCtx.stmts;
-      // 🔧 What is STILL missing comes from below — values an earlier
-      // instruction left that a statement (`nop`, a `local.set`) moved off this
-      // stack. Those are the LEADING operands, so the placeholders go in FRONT,
-      // as `popN` puts them. Left short, `buildPlainExpr` padded the END:
-      // `(i32.const 10) (nop) (select (i32.const 20) (local.get 0))` built
-      // `select(20, cond, pop)` — the bytes right, the TREE swapping value and
-      // condition — and the direct path (text tree → passes) returned 20
-      // where wat2wasm's module returns 10, at -O2 (open-work 10's probe,
-      // 2026-10-06). Not for a branch: its carried values are optional (Bug F).
-      if (operands.length < nInputs && !KEEPS_CARRIED.has(tt2)) {
-        operands = [...this.missing(nInputs - operands.length, loc), ...operands];
-      }
+      // Arity unknown: what the children left, or with no child everything, as the linear form.
+      const from = inner > 0 ? Math.min(outer, ctx.stack.length) : 0;
+      operands = ctx.stack.splice(from);
     }
 
     // 4. Rewind and re-invoke buildPlainExpr with the real operands.
@@ -4540,7 +4492,7 @@ export class WastParser {
     if (expr !== null) {
       this.written(expr, 1 + inner);
       this.lastInstr = expr;
-      for (const a of own) tieCodeMetadata(a, expr);
+      this.tie(own, expr);
       if (this.producesValue(tt2, expr)) {
         this.pushProduced(ctx, expr, loc);
       } else {
@@ -4666,7 +4618,7 @@ export class WastParser {
         ifFalse: ifFalse.length === 0 ? null : region(ifFalse, loc),
         loc,
       }, 1 + inner);
-      for (const a of own) tieCodeMetadata(a, node);
+      this.tie(own, node);
       this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }

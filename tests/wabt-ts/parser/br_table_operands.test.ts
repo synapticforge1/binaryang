@@ -50,14 +50,19 @@ describe('a folded br_table keeps every operand below its index', () => {
     assertEquals([x.f(0), x.f(1)], [7, 7]);
   });
 
-  it('the tree holds it among the carried values, below the index', () => {
+  // The children are instructions in order, so the tree is the one the linear spelling and the
+  // binary reader give: the `nop` a statement, the value it moved off the stack a placeholder.
+  // (It held the `nop` among the carried values until the 4.3.0 review: the bytes were the same,
+  // the written form was lost on a round trip.)
+  it('the tree holds it as a statement before the branch, as the linear form does', () => {
     const p = parseWatModule(WAT);
     assert(p.module);
     const block = p.module.functions[0]!.body.children[0];
     assert(block?.kind === 'block');
-    const [bt] = block.children;
+    assertEquals(block.children.map((e) => e.kind), ['const', 'nop', 'br_table']);
+    const bt = block.children[2];
     assert(bt?.kind === 'br_table');
-    assertEquals(bt.values.map((e) => e.kind), ['const', 'nop']);
+    assertEquals(bt.values.map((e) => e.kind), ['pop']);
     assertEquals(bt.condition.kind, 'local.get');
   });
 

@@ -376,3 +376,94 @@ describe('what the sixth run found', () => {
     assertEquals(formatErrors(r.errors), '');
   });
 });
+
+describe('what the seventh run found', () => {
+  const HINT = '(@metadata.code.branch_hint "\\01")';
+  const IF = '(if (result i32) (local.get 0) (then (i32.const 1)) (else (i32.const 2)))';
+  const hintOffsets = (binary: Uint8Array): number[] => {
+    const key = [...'metadata.code.branch_hint'].map((c) => c.charCodeAt(0));
+    const at = binary.findIndex((_, i) => key.every((b, k) => binary[i + k] === b));
+    assert(at >= 0, 'no branch hint section');
+    const p = at + key.length;
+    return Array.from({ length: binary[p + 2]! }, (_, i) => binary[p + 3 + 3 * i]!);
+  };
+
+  it('a hint inside a child of a folded branch is written at its own instruction', () => {
+    const cases: [string, number[]][] = [
+      // 00 | block | local.get 0 | if
+      [`(block (br_if 0 (i32.eqz ${HINT} ${IF})))`, [5]],
+      [`(block (br_if 0 (i32.add ${HINT} ${IF} (i32.const 3))))`, [5]],
+      // 00 | local.get 0 | if
+      [`(return (drop (i32.eqz ${HINT} ${IF})))`, [3]],
+      // 00 | block | i32.const 1 | local.get 0 | br_if
+      [
+        `(block (br_if 0 (i32.add (i32.const 1) ${HINT} (br_if 0 (local.get 0)) (i32.const 2))))`,
+        [7],
+      ],
+      // Before the condition of an `if` that is a branch's child.
+      [
+        `(block (br_if 0 (if (result i32) ${HINT} ${IF} (then (i32.const 1)) (else (i32.const 0)))))`,
+        [5],
+      ],
+    ];
+    for (const [code, want] of cases) {
+      const source = `(module (func (param i32) ${code}))`;
+      const r = wat2wasm(source, { validate: true, ...features });
+      assertEquals(formatErrors(r.errors), '', code);
+      assertEquals(hintOffsets(r.binary), want, code);
+      assertEquals(verdict(r.binary), '', code);
+    }
+  });
+
+  it('two hints of one kind on one instruction are refused, before it and after its last child', () => {
+    for (
+      const code of [
+        `(block ${HINT} (br_if 0 (local.get 0) ${HINT}))`,
+        `${HINT} (if (local.get 0) ${HINT} (then))`,
+      ]
+    ) {
+      assertStringIncludes(textErrors(`(func (param i32) ${code})`), 'duplicate annotation', code);
+    }
+  });
+
+  it('the validator refuses a hint section with an offset twice, or out of order', () => {
+    const hinted = (...offsets: number[]) =>
+      module(
+        section(1, vec([[0x60, 1, 0x7f, 0]])),
+        section(3, vec([[0]])),
+        section(0, [
+          ...name('metadata.code.branch_hint'),
+          1,
+          0,
+          offsets.length,
+          ...offsets.flatMap((o) => [o, 1, 1]),
+        ]),
+        // 00 | local.get 0 | if 40 end | local.get 0 | if 40 end
+        section(10, vec([[12, 0, 0x20, 0, 0x04, 0x40, 0x0b, 0x20, 0, 0x04, 0x40, 0x0b, 0x0b]])),
+      );
+    assertEquals(verdict(hinted(3, 8)), '');
+    assertStringIncludes(verdict(hinted(3, 3)), 'hinted twice');
+    assertStringIncludes(verdict(hinted(8, 3)), 'out of order');
+  });
+
+  it('a folded branch keeps its written form whatever its children are', () => {
+    const bodies = [
+      '(drop (block (result i32) (br 0 (i32.const 1) (nop))))',
+      '(drop (block (result i32) (br 0 (i32.const 2) (call 0))))',
+      '(drop (block (result i32) (br 0 (i32.const 1) (i32.const 2))))',
+      '(drop (block (result i32) (i32.const 7) (br_if 0 (i32.eqz (local.get 0)))))',
+      '(block (br_if 0 (nop) (local.get 0)))',
+      '(return (nop))',
+    ];
+    for (const code of bodies) {
+      const source = `(module (func) (func (param i32) (local i32) ${code}))`;
+      const first = wat2wasm(source);
+      assertEquals(formatErrors(first.errors), '', code);
+      const { text } = wasm2wat(first.binary);
+      const squeezed = text.replace(/\s*;; label = @\d+\s*/g, ' ').replace(/ \(;@\d+;\)/g, '')
+        .replace(/\s+/g, ' ').replace(/ \)/g, ')');
+      assertStringIncludes(squeezed, code, code);
+      assertEquals(wat2wasm(text).binary, first.binary, code);
+    }
+  });
+});

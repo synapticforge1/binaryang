@@ -92,12 +92,33 @@ export function checkBranchHints(
   for (const { section, data } of hints) {
     try {
       let [groups, q] = leb(data, 0);
+      let lastFunc = -1;
       for (; groups > 0; groups--) {
         const [func, r] = leb(data, q);
         let [count, s] = leb(data, r);
         const body = bodies[func - funcImports];
+        // The section's order: functions by index, a function's hints by offset, none twice.
+        // 🔧 Two hints at one offset passed (the 4.3.0 review).
+        if (func <= lastFunc) {
+          addError(
+            errors,
+            at(section),
+            `@${BRANCH_HINT} annotation: function ${func} is out of order`,
+          );
+        }
+        lastFunc = func;
+        let lastOffset = -1;
         for (; count > 0; count--) {
           const [offset, t] = leb(data, s);
+          if (offset <= lastOffset) {
+            addError(
+              errors,
+              at(section),
+              `@${BRANCH_HINT} annotation: function ${func}, offset ${offset} is ` +
+                (offset === lastOffset ? 'hinted twice' : 'out of order'),
+            );
+          }
+          lastOffset = offset;
           const [len, u] = leb(data, t);
           s = u + len;
           const pos = body === undefined ? undefined : body.start + offset;

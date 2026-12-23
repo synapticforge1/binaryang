@@ -36,6 +36,11 @@ export function retieCodeMetadata(old: Expr, now: Expr): void {
   for (const a of list) tieCodeMetadata(a, now);
 }
 
+/** Is an annotation of this name on `target` already? */
+export function hasCodeMetadataNamed(target: Expr, name: string): boolean {
+  return ANNOTATIONS.get(target)?.some((a) => a.name === name) ?? false;
+}
+
 /** The instruction {@link tieCodeMetadata} recorded for `annotation`, if any. */
 export function tiedTarget(annotation: CodeMetadataExpr): Expr | undefined {
   return TARGET.get(annotation);
