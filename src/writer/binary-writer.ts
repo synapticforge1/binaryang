@@ -2372,12 +2372,20 @@ export interface WriteBinaryOptions {
    * is written only when some function was. `wasm-strip` passes `false`.
    */
   writeTextForm?: boolean;
+
+  /**
+   * Throw when the bytes hold more locals or results than `readBinaryIr` takes back for a binary of
+   * their size ({@link writtenLocalsProblem}). `wat2wasm` passes `true`: text is counted by its own
+   * length, which is more than its binary's. Default: `false`. 🔧 It was asked of every write, and a
+   * module the optimizer had made smaller, read within the limit, was refused (the 4.3.0 review).
+   */
+  refuseUnreadable?: boolean;
 }
 
 /**
  * Encode a {@link Module} IR as a wasm binary. Returns the bytes; the
- * encoder doesn't accumulate errors (any IR shape it can't encode throws). It throws, too, on more
- * locals than `readBinaryIr` takes back.
+ * encoder doesn't accumulate errors (any IR shape it can't encode throws). With
+ * `refuseUnreadable` it throws, too, on more locals than `readBinaryIr` takes back.
  */
 export function writeBinaryIr(m: Module, opts: WriteBinaryOptions = {}): Uint8Array {
   const bytes = new BinaryWriter(
@@ -2387,7 +2395,7 @@ export function writeBinaryIr(m: Module, opts: WriteBinaryOptions = {}): Uint8Ar
     opts.stackIR ?? false,
     opts.stackBlocks ?? false,
   ).write();
-  const problem = writtenLocalsProblem(m, bytes.length);
+  const problem = opts.refuseUnreadable ? writtenLocalsProblem(m, bytes.length) : undefined;
   if (problem !== undefined) throw new Error(`binary writer: ${problem}`);
   return bytes;
 }

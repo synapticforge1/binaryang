@@ -1353,7 +1353,7 @@ export class WastParser {
   /**
    * The size those two are held to: the text's length, which is never less than its binary's, so
    * that what the binary reader takes is taken here. What is over the BINARY's own limit, the
-   * writer refuses ({@link writtenLocalsProblem}).
+   * writer refuses for `wat2wasm` ({@link writtenLocalsProblem}).
    */
   private get textSize(): number {
     const last = this.tokens[this.tokens.length - 1];

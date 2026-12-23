@@ -172,7 +172,10 @@ function assemble(source: string | Uint8Array, opts: Wat2WasmOptions): Wat2WasmR
   // failure must REPORT.
   let binary: Uint8Array;
   try {
-    binary = writeBinaryIr(module, { writeTextForm: opts.textForm ?? true });
+    binary = writeBinaryIr(module, {
+      writeTextForm: opts.textForm ?? true,
+      refuseUnreadable: true,
+    });
   } catch (e) {
     // What the writer cannot represent is usually what the validator refuses
     // (`(memory 0x1_0000_0000)` was the first case, reported only as "u32

@@ -8,7 +8,7 @@
 // are named (passes/spill-stack-values.ts).
 
 import { describe, it } from 'node:test';
-import { assertEquals, assertThrows } from '@std/assert';
+import { assert, assertEquals, assertThrows } from '@std/assert';
 
 import { behaviour, LEVELS, optimizeAs, PASSES } from '../../../scripts/random/compare.ts';
 import { PassRunner } from '../../../src/passes/index.ts';
@@ -100,6 +100,37 @@ describe('stack code does after every pass what it did before', () => {
       }
     });
   }
+});
+
+describe('DeadArgumentElimination', () => {
+  // The old loop ended too, after 10,000 rounds: 19 s here, the same result. So the time is held.
+  it('ends at once on an argument that can neither go nor move', () => {
+    const { binary } = wat2wasm(
+      `(module ${
+        PROGRAMS['DeadArgumentElimination ends: an argument that can neither go nor move']
+      })`,
+    );
+    const cpu = () => process.cpuUsage().user / 1000;
+    const before = cpu();
+    optimizeAs(binary, 'DeadArgumentElimination');
+    assert(cpu() - before < 4000, `${cpu() - before} ms`);
+  });
+});
+
+describe('a module the optimizer makes smaller', () => {
+  // 1,030,000 parameters are within the limit of the 65 KB read, and over that of the 16 KB written.
+  it('is written, though over the limit on locals for its new size', () => {
+    const type = `(type $t (func (param ${'i32 '.repeat(1000)}) (result i32)))`;
+    const funcs = Array.from(
+      { length: 1030 },
+      (_, k) => `(func (export "f${k}") (type $t) ${'nop '.repeat(40)} i32.const ${k})`,
+    );
+    const { binary, errors } = wat2wasm(`(module ${type} ${funcs.join('')})`);
+    assertEquals(errors, []);
+    const smaller = optimizeAs(binary, 'Vacuum');
+    assert(smaller.length < binary.length / 2);
+    assert(WebAssembly.validate(smaller as BufferSource));
+  });
 });
 
 describe('the values a branch carries', () => {

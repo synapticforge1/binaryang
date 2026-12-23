@@ -30,7 +30,7 @@ results, 10,000 fields; params count as the module's locals); the nth import loo
 output: `pad` leaves a branch's values out past the budget, as the reader does.
 
 Round 4 (2026-12-23): results and tag parameters held to the locals' limit (`moduleResultsProblem`), and the
-writer asks the reader's counts (`writtenLocalsProblem`); past `MAX_BRANCH_VALUES` the optimizer refuses (it left
+`wat2wasm`'s write asks the reader's counts (`writtenLocalsProblem`, not the optimizer's write); past `MAX_BRANCH_VALUES` the optimizer refuses (it left
 those branches out: an invalid module); text: imports counted, and types by name looked up, once each.
 DAE moved the same operand for ever, 10,000 rounds: a loop until nothing changes must be told what changed.
 
