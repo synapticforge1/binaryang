@@ -51,7 +51,8 @@ Its only record was the commit message of the local branch `wip/r15-tree-pass` (
 `91dfb6cc2` after the 2026-10-26 re-parent, `ade9019d6` before; never pushed). What the message
 alone held is here; the branch was then deleted on the owner's word (2026-11-05: "proceed with
 item 43 then delete the branch after the merge is accomplished"). Its patch survives only in the
-machine-local backup bundles under `cmem/local/backups/` (the pre-item-46 bundle holds the
+machine-local backup bundles (since 2026-12-23 under the workspace's private
+`cmem/local/backups/binaryang/backups/`) (the pre-item-46 bundle holds the
 `91dfb6cc2` ref, the pre-H19 bundle the `ade9019d6` one).
 
 - **What it changed** (3 files, +263 / −66): `lower-block-params.ts` rewritten as a tree pass —

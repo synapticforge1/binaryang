@@ -83,6 +83,12 @@ it here loses nothing: the commits above, and the file at `f2ee1a41f`, are the p
 
 ### The predecessors' local checkouts — what binaryang took over (2026-10-26)
 
+⚠️ **Moved 2026-12-23 (owner):** the private bundles, archives and notes named below, and this
+repo's own pre-rewrite bundles and commit maps, are in the workspace repo's gitignored
+`../workspace/cmem/local/backups/binaryang/` (`predecessors/` and `backups/`), no longer in this repo's
+`cmem/local/`. Every bundle verified there (`git bundle verify`), both archives read to the end.
+Never committed: they hold the paths and the address the history rewrites removed.
+
 Owner, 2026-10-26: "We need to pull in what we currently do not have. I will be deleting that
 repo." Measured before anything was copied: binaryang imports nothing from binaryen-ts or
 wabt-ts, neither package depends on them, and every commit this memory cites with `git show` is
