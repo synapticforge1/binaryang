@@ -2293,7 +2293,9 @@ class BinaryWriter {
     // section, so a read → write round trip puts it back where it was. What
     // the reader would predict is the canonical forms of the module IN HAND
     // (`text-form.ts`): the parser's tree and the reader's tree of the same
-    // bytes are the same tree for every valid module (open-work 10, measured
+    // bytes are the same tree for nearly every valid module (⚠️ not when a folded instruction holds
+    // an instruction without a value after an operand, `(i32.eqz (i32.const 1) (call $void))`: that
+    // function's entry is skipped by the reader, divergences-open.md; open-work 10, measured
     // 2026-10-06: 5,437 of 5,437 — the corpus and every prepared spec module,
     // linear and folded). This read the bytes back to get it, +26–35% on
     // `wat2wasm`, while the two trees differed. For an INVALID module (written

@@ -137,3 +137,68 @@ describe('the text-form section', () => {
     assertEquals([...wat2wasm(text, { textForm: false }).binary], [...binary]);
   });
 });
+
+describe('what the fourth run found', () => {
+  const roundTrip = (fields: string): string => {
+    const first = wat2wasm(`(module ${fields})`, features);
+    assertEquals(formatErrors(first.errors), '', fields);
+    const { text } = wasm2wat(first.binary, features);
+    const second = wat2wasm(text, features);
+    assertEquals(formatErrors(second.errors), '', text);
+    assertEquals([...second.binary], [...first.binary], text);
+    return text;
+  };
+
+  it('a label after a `try … delegate` is printed as the one it is', () => {
+    // Each was printed with the label one level in: another branch, or text that does not parse.
+    assertStringIncludes(
+      roundTrip('(func block $a block $b try delegate 0 br 1 end end)'),
+      'br $a',
+    );
+    roundTrip('(func block $a block $b try $t delegate 1 end end)');
+    roundTrip('(func try try $t delegate 0 catch_all end)');
+  });
+
+  it('generated names for 20,000 imports of one name take time that grows with them', () => {
+    const n = 20_000; // 41 s before
+    const bytes = module(
+      section(1, vec([VOID])),
+      section(2, vec(Array.from({ length: n }, () => [...name('a'), ...name('b'), 0, 0]))),
+    );
+    const before = process.cpuUsage();
+    const { text, errors } = wasm2wat(bytes, { ...features, generateNames: true });
+    const { user, system } = process.cpuUsage(before);
+    assertEquals(formatErrors(errors), '');
+    assertStringIncludes(text, `$a.b_${n - 1} `);
+    assert((user + system) / 1000 < 8000, `${(user + system) / 1000} ms`);
+  });
+
+  it('a supertype declared at or after its subtype is refused', () => {
+    assertEquals(textErrors('(rec (type $b (sub (struct))) (type $a (sub $b (struct))))'), '');
+    for (
+      const fields of [
+        '(rec (type $a (sub $b (struct))) (type $b (sub (struct))))',
+        '(type (sub 1 (func))) (type (sub (func)))',
+      ]
+    ) assertStringIncludes(textErrors(fields), 'invalid supertype', fields);
+  });
+
+  it('a table or an element segment of a type that is no reference is refused', () => {
+    for (
+      const fields of [
+        '(table 1 i32)',
+        '(import "a" "b" (table 1 f32))',
+        '(elem i32)',
+        '(table 1 i32 (i32.const 0))',
+      ]
+    ) assertStringIncludes(textErrors(fields), 'must be a reference type', fields);
+    assertEquals(textErrors('(table 1 funcref) (elem funcref) (table 1 (ref null extern))'), '');
+  });
+
+  it('text over the operand placeholders its binary may have is refused, not written', () => {
+    // In tokens the text is longer than its binary in bytes: within the one budget, over the other.
+    const fields = `(func $f (param ${'i32 '.repeat(1000)})) (func ${'(nop) '.repeat(60_000)}
+      unreachable ${'(call $f) '.repeat(180)})`;
+    assertStringIncludes(textErrors(fields), 'too many operand placeholders');
+  });
+});

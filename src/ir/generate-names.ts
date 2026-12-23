@@ -326,11 +326,18 @@ class NameGenerator {
   private useName(used: Set<string>, item: { name?: string }, text: string): void {
     if (text === '') return;
     const base = `$${text}`;
+    // Names only join `used`, so the suffixes below the last one given are still taken. 🔧 Each
+    // began at `_1` again: 20,000 imports of one name took 41 s (the 4.3.0 review).
+    let next = this.nextSuffix.get(used);
+    if (next === undefined) this.nextSuffix.set(used, next = new Map());
     let name = base;
-    for (let n = 1; used.has(name); n++) name = `${base}_${n}`;
+    let n = next.get(base) ?? 1;
+    for (; used.has(name); n++) name = `${base}_${n}`;
+    if (name !== base) next.set(base, n);
     used.add(name);
     item.name = name;
   }
+  private readonly nextSuffix = new WeakMap<Set<string>, Map<string, number>>();
 
   private generateLabelNames(exprs: readonly Expr[]): void {
     // What is left to name, the next at the end: a node, or one whose entry values are done.

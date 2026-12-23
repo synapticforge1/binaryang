@@ -402,8 +402,9 @@ export class SharedValidator {
    * length, so a 2000-deep chain validated clean here and loaded nowhere
    * (T13.34).
    *
-   * Must be called after the whole type section is registered — a type may
-   * legally name a supertype declared later in its own rec group.
+   * Must be called after the whole type section is registered. A supertype is declared BEFORE its
+   * subtype, in a rec group too. 🔧 One at the same or a later index was taken, on the belief that
+   * a rec group allows it; V8 says "invalid supertype" (the 4.3.0 review).
    *
    * **It also reports supertype CYCLES**, because nothing else did. `$a`
    * extending `$b` extending `$a`, a 3-cycle, and the self-referential
@@ -446,6 +447,16 @@ export class SharedValidator {
     };
 
     let r: Result = Result.Ok;
+    for (const [idx, info] of this.heapTypesMap) {
+      const later = info.supers.find((s) => s >= idx);
+      // A cycle is reported below, in its own words.
+      if (later !== undefined && later !== idx) {
+        r = combineResults(
+          r,
+          this.printError(loc, `type ${idx}: invalid supertype ${later} (declared after it)`),
+        );
+      }
+    }
     for (const idx of this.heapTypesMap.keys()) depthOf(idx);
     for (const idx of [...cyclic].sort((a, b) => a - b)) {
       r = combineResults(
@@ -678,6 +689,12 @@ export class SharedValidator {
     return true;
   }
 
+  /** A table's or an element segment's type is a reference type. */
+  private checkIsReference(loc: Location, t: ValueType, what: string): Result {
+    if (isRefValueType(t) || isReferenceType(t)) return Result.Ok;
+    return this.printError(loc, `${what} type must be a reference type, got ${valueTypeName(t)}`);
+  }
+
   onTable(loc: Location, elemTypeIn: ValueType, limits: Limits, hasInit = true): Result {
     const elemType = elemTypeIn;
     let r: Result = Result.Ok;
@@ -688,6 +705,8 @@ export class SharedValidator {
     if (limits.is64) {
       r = combineResults(r, this.requireFeature('memory64', '64-bit table', loc));
     }
+    // 🔧 `(table 1 i32)` was written, a file the reader then refused (the 4.3.0 review).
+    r = combineResults(r, this.checkIsReference(loc, elemType, 'table'));
     // As upstream wabt: only a memory may be shared. 🔧 Taken; no engine has such a table.
     if (limits.isShared) r = combineResults(r, this.printError(loc, 'tables may not be shared'));
     // The element bound follows the INDEX TYPE: a 32-bit table tops out at
@@ -869,6 +888,7 @@ export class SharedValidator {
     const elem = this.elems[this.elems.length - 1];
     if (!elem) return Result.Ok;
     elem.element = elemType;
+    if (this.checkIsReference(loc, elemType, 'element segment') !== Result.Ok) return Result.Error;
     // An ACTIVE segment's element type must fit the table it initialises.
     // Nothing compared them, so a nullable `funcref` segment against a
     // `(ref func)` table validated — the case elem.wast asserts invalid.

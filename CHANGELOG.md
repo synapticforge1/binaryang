@@ -71,6 +71,14 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
 - **Fixed: a `binaryang.text-form` section that does not fit its module could make `wasm2wat` leave
   instructions out** (one that folds a `block` or `loop` around the instructions before it). Such a
   function is printed as if the section were not there.
+- **Fixed: `wasm2wat` printed the wrong label after a `try … delegate`** in a function with named
+  labels (`--generate-names`, or names from the text): every label after it was one level off, so
+  `br 1` came out as the name of the label at depth 0 and read back as another branch. Through 4.2.0.
+- **Fixed: more invalid text and binaries are refused**: a supertype declared at or after its
+  subtype ("invalid supertype"), and a table or element segment whose type is no reference type
+  (`(table 1 i32)`, which `wat2wasm` wrote). `wat2wasm` also refuses text whose binary would be over
+  the limit on operand placeholders; it wrote a file this library then refused to read. Through 4.2.0.
+- **Fixed: `--generate-names` on many imports of one name took time by the square** (20,000: 41 s).
 - **Fixed: text with a wrong type use is refused.** A tag whose inline parameters differ from the type
   it names, a tag that names a struct or array type (when validating) and a block that names an unknown type were
   accepted, each with a type the text did not say. Through 4.2.0.

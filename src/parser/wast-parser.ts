@@ -190,7 +190,7 @@ import {
 import { BrOnOp, locOf } from '../ir/ir.ts';
 import type { RelocMark } from '../ir/ir.ts';
 import { pushAll } from '../core/arrays.ts';
-import { commitPending, PlaceholderBudget } from '../ir/placeholders.ts';
+import { commitPending, notePlaceholders, PlaceholderBudget } from '../ir/placeholders.ts';
 import {
   countProblem,
   MAX_FUNCTION_PARAMS,
@@ -2748,6 +2748,7 @@ export class WastParser {
       this.parseModuleFieldList(module);
     }
     this.expect(TokenType.Eof);
+    notePlaceholders(module, this.placeholders.made + this.padding.made);
     return module;
   }
 

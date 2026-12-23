@@ -1463,6 +1463,10 @@ class WatWriter extends ModuleContext {
       onDelegateExpr: (e) => {
         if (e.delegate !== undefined) {
           this.indent -= 2;
+          // `delegate` ends the `try` in place of its `end`. 🔧 Its label stayed, and every label
+          // after it was named one level off: `br 1` was printed `br $b`, the label at depth 0, and
+          // read back as another branch (the 4.3.0 review; in 4.2.0 too).
+          this.endBlock();
           this.putsSpace('delegate');
           this.writeBrVar(e.delegate, NC.Newline);
         }

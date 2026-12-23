@@ -38,6 +38,8 @@
  */
 
 import { LexerSource } from '../parser/lexer-source.ts';
+import { FREE_PLACEHOLDERS, placeholdersMade } from '../ir/placeholders.ts';
+import { readBinaryIr } from '../reader/binary-reader.ts';
 import { parseWatModule } from '../parser/wast-parser.ts';
 import { writeBinaryIr } from '../writer/binary-writer.ts';
 import { resolveNames } from '../ir/resolve-names.ts';
@@ -199,6 +201,13 @@ function assemble(source: string | Uint8Array, opts: Wat2WasmOptions): Wat2WasmR
       `cannot encode module: ${e instanceof Error ? e.message : String(e)}`,
     );
     return { binary: new Uint8Array(0), errors, result: Result.Error };
+  }
+  // A text has more tokens than its binary has bytes, so one within the text's budget of operand
+  // placeholders can be over the binary's. 🔧 It was written, a file this library then refused to
+  // read (the 4.3.0 review). Only a module past the free budget is read back: none a compiler writes.
+  if (placeholdersMade(module) > FREE_PLACEHOLDERS) {
+    readBinaryIr(binary, errors, { filename: opts.filename ?? '<input>' });
+    if (hasErrors(errors)) return { binary: new Uint8Array(0), errors, result: Result.Error };
   }
   return { binary, errors, result: Result.Ok };
 }

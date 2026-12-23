@@ -47,6 +47,23 @@ export class PlaceholderBudget {
   }
 }
 
+/** How many placeholders the text parser made for a module: see {@link notePlaceholders}. */
+const MADE = new WeakMap<object, number>();
+
+/**
+ * Records that parsing `module` made `count` placeholders. A text has more tokens than its binary
+ * has bytes, so a module within the text's budget can be over its binary's: `wat2wasm` asks
+ * {@link placeholdersMade}, and past {@link FREE_PLACEHOLDERS} reads its own output back.
+ */
+export function notePlaceholders(module: object, count: number): void {
+  MADE.set(module, count);
+}
+
+/** The count {@link notePlaceholders} recorded for `module`, or 0. */
+export function placeholdersMade(module: object): number {
+  return MADE.get(module) ?? 0;
+}
+
 /** For each stack, the placeholders at its bottom: known not to be pending values. */
 const HELD = new WeakMap<Expr[], Expr[]>();
 
