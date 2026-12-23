@@ -467,3 +467,47 @@ describe('what the seventh run found', () => {
     }
   });
 });
+
+describe('what the eighth run found', () => {
+  it('a lane load is a value: what takes it keeps its written form', () => {
+    const V = '(v128.const i32x4 0x00000000 0x00000000 0x00000000 0x00000000)';
+    for (const width of [8, 16, 32, 64]) {
+      const load = `(v128.load${width}_lane 0 (i32.const 0) ${V})`;
+      for (const code of [`${load} drop`, `(i8x16.add ${V} ${load}) drop`]) {
+        const first = wat2wasm(`(module (memory 1) (func ${code}))`, features);
+        assertEquals(formatErrors(first.errors), '', code);
+        const { text } = wasm2wat(first.binary, features);
+        assertStringIncludes(text.replace(/\s+/g, ' '), code, code);
+        assertEquals(wat2wasm(text, features).binary, first.binary, code);
+      }
+    }
+  });
+
+  it('many annotations on one instruction take time in proportion', () => {
+    const source = (n: number) =>
+      `(module (func ${
+        Array.from({ length: n }, (_, i) => `(@metadata.code.a${i} "")`).join(' ')
+      } nop))`;
+    const started = process.cpuUsage();
+    const r = wat2wasm(source(20_000), { validate: true, ...features });
+    const ms = process.cpuUsage(started).user / 1000;
+    assertEquals(formatErrors(r.errors), '');
+    assert(ms < 4000, `20,000 annotations took ${ms} ms`); // 8.4 s before, ~0.3 s now
+    // And the rule they are checked for still holds at the end of a long run.
+    const twice = source(300).replace(' nop', ' (@metadata.code.a7 "") nop');
+    assertStringIncludes(formatErrors(wat2wasm(twice).errors), 'duplicate annotation');
+  });
+
+  it('the validator refuses a hint that runs past its section, and bytes after the last', () => {
+    const hinted = (...payload: number[]) =>
+      module(
+        section(1, vec([[0x60, 1, 0x7f, 0]])),
+        section(3, vec([[0]])),
+        section(0, [...name('metadata.code.branch_hint'), ...payload]),
+        section(10, vec([[7, 0, 0x20, 0, 0x04, 0x40, 0x0b, 0x0b]])), // 00 | local.get 0 | if 40 end
+      );
+    assertEquals(verdict(hinted(1, 0, 1, 3, 1, 1)), '');
+    assertStringIncludes(verdict(hinted(1, 0, 1, 3, 100, 1)), 'malformed');
+    assertStringIncludes(verdict(hinted(1, 0, 1, 3, 1, 1, 0)), 'malformed');
+  });
+});

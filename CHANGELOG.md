@@ -94,13 +94,16 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   (`(drop (i32.const 1) (@metadata.code.branch_hint "\01") (br_if 0 (local.get 0)))`), and a
   `(@reloc)` mark before `(then`: both were refused as malformed.
 - **Fixed: `wasm-validate` accepted a branch hint section that names an offset twice or out of
-  order**, and `wat2wasm` wrote one for two hints on one instruction when one stood before a folded
-  branch and one after its last child. Both are refused. Through 4.2.0.
+  order**, or holds a hint longer than the section or bytes after the last one, and `wat2wasm` wrote
+  one for two hints on one instruction when one stood before a folded branch and one after its last
+  child. All are refused. Through 4.2.0.
+- **Fixed: thousands of code-metadata annotations on one instruction took time by the square**
+  (20,000: 8 s).
 - **Fixed: more folded text lost its written form on a round trip.** A folded instruction whose
   child takes a value from outside the parentheses (`(i32.const 1) (i32.const 2) (drop (drop))`),
   one with a `br_if` among its children, items without a value before `(then`, a folded branch
   with a child that leaves no value or with more children than it carries (`(br 0 (i32.const 1)
-  (nop))`), and a
+  (nop))`), a `v128.load*_lane` whose value the next instruction takes, and a
   `br_on_null` to a label with values followed by the instruction that takes its reference:
   `wasm2wat` printed them folded another way. The bytes of the code were right. Through 4.2.0.
 - **Fixed: a folded instruction that holds an instruction without a value after an operand**,

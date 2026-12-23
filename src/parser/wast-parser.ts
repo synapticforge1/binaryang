@@ -978,6 +978,9 @@ function isReplaceLaneOpcode(op: number): boolean {
 /** Whether a plain instruction pushes a value onto the stack. */
 function instrProducesValue(tt: TokenType): boolean {
   switch (tt) {
+    // 🔧 A lane load gives a vector; it was a statement, so what took it held a placeholder and
+    // the function's written form was lost (the 4.3.0 review). A lane store gives nothing.
+    case TokenType.SimdLoadLane:
     case TokenType.Const:
     case TokenType.LocalGet:
     case TokenType.GlobalGet:
@@ -4223,7 +4226,7 @@ export class WastParser {
         break;
       }
     }
-    this.untied = []; // an annotation at the end stands on nothing
+    this.takeUntied(); // an annotation at the end stands on nothing
     return Result.Ok;
   }
 
@@ -4254,7 +4257,7 @@ export class WastParser {
     if (this.expect(TokenType.Rpar) !== Result.Ok) return Result.Error;
     // Two of one kind on one instruction: malformed (`custom/branch_hint.wast`;
     // wasmtk, 2026-09-28, item 4). The first still waits for its instruction.
-    if (this.untied.some((a) => a.name === name)) {
+    if (this.untiedNames.has(name)) {
       this.error(
         tok.loc,
         `@${CUSTOM_SECTION_NAME_CODE_METADATA}${name} annotation: duplicate annotation`,
@@ -4270,6 +4273,7 @@ export class WastParser {
     };
     pushStmt(ctx, annotation);
     this.untied.push(annotation);
+    this.untiedNames.add(name);
     this.annotated = true;
     return Result.Ok;
   }
@@ -4291,6 +4295,19 @@ export class WastParser {
     }
   }
 
+  /** The annotations waiting for their instruction; none wait after this. */
+  private takeUntied(): CodeMetadataExpr[] {
+    if (this.untied.length === 0) return [];
+    const taken = this.untied;
+    this.untied = [];
+    this.untiedNames.clear();
+    return taken;
+  }
+
+  /** The names in {@link untied}. 🔧 Asked of the list, N annotations on one instruction took N². */
+  private readonly untiedNames = new Set<string>();
+  /** Where the run of annotations last looked through ends, and whether a folded instruction follows. */
+  private annotationRun: { from: number; to: number; folded: boolean } | undefined;
   /** Annotations read whose instruction is not built yet: {@link tie}. */
   private untied: CodeMetadataExpr[] = [];
   /** The instruction built last. */
@@ -4304,6 +4321,9 @@ export class WastParser {
    * stepped over (three tokens each: `(@…`, the string, `)`).
    */
   private nextInstrIsFolded(): boolean {
+    // One look for a run of annotations, not one for each of them.
+    const run = this.annotationRun;
+    if (run !== undefined && this.pos >= run.from && this.pos <= run.to) return run.folded;
     let k = 0;
     for (;;) {
       const t = this.peekToken(k);
@@ -4315,7 +4335,9 @@ export class WastParser {
       }
       k += 3;
     }
-    return this.peek(k) === TokenType.Lpar && isInstr(this.peek(k), this.peek(k + 1));
+    const folded = this.peek(k) === TokenType.Lpar && isInstr(this.peek(k), this.peek(k + 1));
+    this.annotationRun = { from: this.pos, to: this.pos + k, folded };
+    return folded;
   }
 
   /** Convenience: parse instructions into a flat expr array (flushes stack). */
@@ -4338,9 +4360,8 @@ export class WastParser {
     if (this.peekIsRelocAnnotation()) return ((yield this.parseRelocInstrSteps(ctx)) as Result);
     // The annotations before this instruction are its own, wherever its node ends up: taken
     // first, since its folded children are instructions too.
-    const mine = this.untied;
-    if (mine.length === 0) return ((yield this.parseBareInstrSteps(ctx)) as Result);
-    this.untied = [];
+    if (this.untied.length === 0) return ((yield this.parseBareInstrSteps(ctx)) as Result);
+    const mine = this.takeUntied();
     this.lastInstr = undefined;
     const r = (yield this.parseBareInstrSteps(ctx)) as Result;
     const target = this.lastInstr as Expr | undefined;
@@ -4465,7 +4486,7 @@ export class WastParser {
       inner++;
     }
     // An annotation after the last child stands on this instruction, the next in order.
-    const own = this.untied.splice(0);
+    const own = this.takeUntied();
     const subExprEndPos = this.pos;
 
     // The operands, as the linear form takes them: the last values standing, and for what is
@@ -4576,7 +4597,7 @@ export class WastParser {
         inner++;
       }
       // An annotation after the last of them stands on the `if`, the next in order.
-      const own = this.untied.splice(0);
+      const own = this.takeUntied();
       // The value on top is the condition; what stands beneath is the `if`'s input, as the
       // linear form leaves it (`(if (param i32) (result i32) (i32.const 7) (local.get 0) (then …))`).
       if (cond === undefined && ctx.stack.length > 0) {

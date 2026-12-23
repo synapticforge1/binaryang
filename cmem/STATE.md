@@ -28,8 +28,8 @@ Updated: 2026-12-23, win-x64: Bun 1.5.0 is every pin and the floor (gate 32/32 a
   --self-check); pending: four
 - 4.3.0: first review since 2026-12-22 (review-issues.md): basic and hardening done, every finding fixed (hardening-growth.md)
 - 2026-12-23: result fidelity in the gate (owner; `bun run fidelity`, testing.md); licensing, security, privacy done; fix re-reviews
-  1–4 fixed (d1fc283e8). Round 5, ONE AGENT TYPE AT A TIME (owner; review-process.md): reader / parser runs 1–7 found 4, 2, 8, 7, 1, 3, 3
-  (two from my fixes, the rest in 4.2.0 too), all fixed (review_round5.test.ts); run 8 next; then the optimizer agent again (its 2 low: fixed, b85bb0766). When both are
+  1–4 fixed (d1fc283e8). Round 5, ONE AGENT TYPE AT A TIME (owner; review-process.md): reader / parser runs 1–8 found 4, 2, 8, 7, 1, 3, 3, 3
+  low (two from my fixes, the rest in 4.2.0 too), all fixed (review_round5.test.ts). PAUSED here 12-23: run 9 next, on HEAD; then the optimizer agent again (its 2 low: fixed, b85bb0766). When both are
   clean: full checks once, the gate on Windows and Linux, `review:record`. No letter to wasmtk: the owner tells them
 
 ## Next

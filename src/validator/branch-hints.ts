@@ -121,6 +121,8 @@ export function checkBranchHints(
           lastOffset = offset;
           const [len, u] = leb(data, t);
           s = u + len;
+          // 🔧 A hint longer than the section passed (the 4.3.0 review).
+          if (s > data.length) throw new RangeError('hint past the section');
           const pos = body === undefined ? undefined : body.start + offset;
           const op = pos !== undefined && pos < body!.end ? binary[pos] : undefined;
           const isInstruction = branches === undefined || (pos !== undefined && branches.has(pos));
@@ -135,6 +137,7 @@ export function checkBranchHints(
         }
         q = s;
       }
+      if (q !== data.length) throw new RangeError('bytes after the last function');
     } catch {
       addError(errors, at(section), `${BRANCH_HINT} section: malformed`);
     }

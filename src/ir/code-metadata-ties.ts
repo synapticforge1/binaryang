@@ -14,6 +14,8 @@ import type { CodeMetadataExpr, Expr } from './ir.ts';
 const TARGET = new WeakMap<CodeMetadataExpr, Expr>();
 /** The other way round, for {@link retieCodeMetadata}. */
 const ANNOTATIONS = new WeakMap<Expr, CodeMetadataExpr[]>();
+/** The names of an instruction's annotations. */
+const NAMES = new WeakMap<Expr, Set<string>>();
 const HINTED = new WeakSet<object>();
 
 /** Records that `annotation` stands on `target`. */
@@ -22,6 +24,9 @@ export function tieCodeMetadata(annotation: CodeMetadataExpr, target: Expr): voi
   const list = ANNOTATIONS.get(target);
   if (list === undefined) ANNOTATIONS.set(target, [annotation]);
   else list.push(annotation);
+  const names = NAMES.get(target);
+  if (names === undefined) NAMES.set(target, new Set([annotation.name]));
+  else names.add(annotation.name);
 }
 
 /**
@@ -33,12 +38,13 @@ export function retieCodeMetadata(old: Expr, now: Expr): void {
   const list = ANNOTATIONS.get(old);
   if (list === undefined) return;
   ANNOTATIONS.delete(old);
+  NAMES.delete(old);
   for (const a of list) tieCodeMetadata(a, now);
 }
 
 /** Is an annotation of this name on `target` already? */
 export function hasCodeMetadataNamed(target: Expr, name: string): boolean {
-  return ANNOTATIONS.get(target)?.some((a) => a.name === name) ?? false;
+  return NAMES.get(target)?.has(name) ?? false;
 }
 
 /** The instruction {@link tieCodeMetadata} recorded for `annotation`, if any. */

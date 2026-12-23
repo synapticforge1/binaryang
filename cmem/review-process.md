@@ -24,6 +24,12 @@ Last verified 2026-11-18.
   the optimizer reviewer. The same type runs again after its fixes until it finds nothing; only then the
   next starts, never two types at once. Only the tests of the area changed (and check, lint, fmt) run
   before a commit. The full checks and the gate run once, when every type is clean.
+- **One run of a reviewer, step by step** (as round 5 of 4.3.0 ran, 2026-12-23): commit; `git archive <commit> | tar -x` into a
+  FROZEN COPY in the scratchpad (the reviewer imports from it by `file:///` URL and runs `bun scripts/v8.ts <script>` there, so
+  the repo can be edited meanwhile); brief it with the commit, its own folder, what the last fixes changed and what is known and
+  not to report; fix every finding with a test that fails on the commit before (prove it on a second copy); the focused run
+  (testing.md); records; commit; remove the reviewer's folder; again. The scratchpad belongs to one session: a new session makes
+  the copies again and prepares the spec suites again (`spec:prepare`, testing-spec-harness.md).
 - Briefs say: never search any repo's `cmem/local` (a reviewer's grep surfaced wasmtk's private
   notes, round 6); the shell halves `\\`, so Windows paths are built in TypeScript.
 - Issues, fixes, rejections and counts: the gitignored `review-issues.md`. A completed review is
