@@ -1,6 +1,6 @@
 // Based on WebAssembly/binaryen (https://github.com/WebAssembly/binaryen)
 // Original source: src/cfg/cfg-traversal.h (version_134)
-// Copyright 2015-2026 WebAssembly Community Group participants
+// Copyright 2015, 2016, 2026 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 /**

@@ -19,7 +19,7 @@ derived source file, as their license requires.
 binaryang is in part a derivative work of [WebAssembly/wabt](https://github.com/WebAssembly/wabt).
 
 ```text
-Copyright 2016-2020 WebAssembly Community Group participants
+Copyright 2016-2021 WebAssembly Community Group participants
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -45,7 +45,7 @@ binaryang is in part a derivative work of
 [WebAssembly/binaryen](https://github.com/WebAssembly/binaryen).
 
 ```text
-Copyright 2015-2025 WebAssembly Community Group participants
+Copyright 2015-2026 WebAssembly Community Group participants
 
 Licensed under the Apache License, Version 2.0 (the "License");
 you may not use this file except in compliance with the License.
@@ -70,7 +70,7 @@ port of Binaryen) with no single upstream counterpart.
 
 The repository, not the published packages, also holds compiled test modules made with
 Emscripten, Rust, Zig and TinyGo, which carry those toolchains' runtime and library code. Their
-notices are in [THIRD-PARTY-NOTICES.md](THIRD-PARTY-NOTICES.md).
+notices are in [THIRD-PARTY-NOTICES.md](https://github.com/synapticforge1/binaryang/blob/main/THIRD-PARTY-NOTICES.md).
 
 ## Original Contributions
 

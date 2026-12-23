@@ -1,6 +1,6 @@
 // Ported from WebAssembly/wabt (https://github.com/WebAssembly/wabt)
 // Original source: include/wabt/error.h, include/wabt/error-formatter.h
-// Copyright 2016 WebAssembly Community Group participants
+// Copyright 2018 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 /**

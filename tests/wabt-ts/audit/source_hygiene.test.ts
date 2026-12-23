@@ -31,7 +31,7 @@
 // those always begin with `$`.
 
 import { describe, it } from 'node:test';
-import { assert } from '@std/assert';
+import { assert, assertEquals } from '@std/assert';
 import * as fsx from '../../test_fs.ts';
 
 // `cmem/` and `README.md` are in scope too, and were NOT at first — which is
@@ -159,6 +159,31 @@ describe('C13, H49 — every source file says whose it is', () => {
     }
     assert(scanned > 500, `only scanned ${scanned} files — the walk is broken, not the tree clean`);
     assert(offenders.length === 0, `no attribution header:\n  ${offenders.join('\n  ')}`);
+  });
+
+  // The licensing review of 4.3.0 (2026-12-23): files from 2026 upstream sources, NOTICE.md to 2025.
+  it("NOTICE.md's years for each upstream cover every derived file's", async () => {
+    const base = new URL('../../../', import.meta.url).pathname.replace(/^\/([A-Za-z]:)/, '$1');
+    const notice = await fsx.readTextFile(`${base}NOTICE.md`);
+    for (const upstream of ['wabt', 'binaryen']) {
+      const years: number[] = [];
+      for await (const path of walk(`${base}src`)) {
+        const head = (await fsx.readTextFile(path)).split(/\r?\n/, 4).join('\n');
+        if (!new RegExp(`^// (Ported from|Based on) WebAssembly/${upstream} `).test(head)) continue;
+        for (
+          const y of /^\/\/ Copyright ([\d, -]+) WebAssembly/m.exec(head)?.[1]!.match(/\d+/g) ?? []
+        ) {
+          years.push(Number(y));
+        }
+      }
+      const said = new RegExp(`Attribution — WebAssembly/${upstream}[^]*?Copyright (\\d+)-(\\d+) `)
+        .exec(notice)!;
+      assertEquals(
+        [Number(said[1]), Number(said[2])],
+        [Math.min(...years), Math.max(...years)],
+        upstream,
+      );
+    }
   });
 
   it('the check knows both forms, a shebang, and a file without either', () => {

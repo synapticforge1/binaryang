@@ -1,6 +1,6 @@
 // Based on WebAssembly/binaryen (https://github.com/WebAssembly/binaryen)
 // Original source: src/cfg/wto.h, src/cfg/domtree.h (version_134)
-// Copyright 2026 WebAssembly Community Group participants
+// Copyright 2021, 2026 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 /**

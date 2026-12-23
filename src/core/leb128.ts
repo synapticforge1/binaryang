@@ -1,6 +1,6 @@
 // Ported from WebAssembly/wabt (https://github.com/WebAssembly/wabt)
 // Original source: include/wabt/leb128.h, src/leb128.cc
-// Copyright 2016 WebAssembly Community Group participants
+// Copyright 2017 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 /**

@@ -1,6 +1,6 @@
 // Ported from WebAssembly/wabt (https://github.com/WebAssembly/wabt)
 // Original source: include/wabt/opcode.h, include/wabt/opcode.def
-// Copyright 2016 WebAssembly Community Group participants
+// Copyright 2017 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 /**

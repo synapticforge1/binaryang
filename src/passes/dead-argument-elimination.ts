@@ -1,7 +1,7 @@
 // Based on WebAssembly/binaryen (https://github.com/WebAssembly/binaryen)
 // Original source: src/passes/DeadArgumentElimination.cpp, src/passes/param-utils.cpp,
 //   src/ir/localize.h (`ChildLocalizer`), src/ir/return-utils.cpp, src/ir/possible-constant.h
-// Copyright 2018 WebAssembly Community Group participants
+// Copyright 2016, 2018, 2022, 2024 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 // Copyright (c) 2026 Jon Marcum

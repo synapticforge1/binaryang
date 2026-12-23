@@ -74,6 +74,10 @@ other upstream. Fixed (owner: "I agree with 1"):
   rewrite that removes a file's derivation removes its header in the same commit — the rewrite
   opportunity the owner names, deferred until the basis is shown sound.
 
+**Years corrected (licensing review of 4.3.0, 2026-12-23):** a header gives the year of EVERY source it
+cites; 17 did not (nine of wabt's, said to be read from the files, were 2016 throughout), and
+`NOTICE.md` is now wabt 2016–2021, Binaryen 2015–2026 (`source_hygiene.test.ts` holds it to the headers).
+
 **The opcode data is the specification's, not wabt's** (2026-10-23, item 2): all 582 D1 opcodes
 are attested, opcode and name, by the WebAssembly spec and its proposal documents —
 [definitions.md](definitions.md) § "D1 against the specification".

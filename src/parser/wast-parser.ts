@@ -1,6 +1,6 @@
 // Ported from WebAssembly/wabt (https://github.com/WebAssembly/wabt)
 // Original source: include/wabt/wast-parser.h, src/wast-parser.cc
-// Copyright 2017 WebAssembly Community Group participants
+// Copyright 2016, 2017 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 /**

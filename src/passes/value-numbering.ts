@@ -1,6 +1,6 @@
 // Based on WebAssembly/binaryen (https://github.com/WebAssembly/binaryen)
 // Original source: src/ir/numbering.h
-// Copyright 2017 WebAssembly Community Group participants
+// Copyright 2021 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 /**

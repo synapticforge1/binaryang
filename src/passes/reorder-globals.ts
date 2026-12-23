@@ -1,6 +1,6 @@
 // Based on WebAssembly/binaryen (https://github.com/WebAssembly/binaryen)
 // Original source: src/passes/ReorderGlobals.cpp, src/support/topological_sort.h (`minSort`)
-// Copyright 2022 WebAssembly Community Group participants
+// Copyright 2022, 2024 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 // Copyright (c) 2026 Jon Marcum

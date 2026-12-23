@@ -1,6 +1,6 @@
 // Ported from WebAssembly/wabt (https://github.com/WebAssembly/wabt)
 // Original source: include/wabt/token.h, include/wabt/token.def
-// Copyright 2017 WebAssembly Community Group participants
+// Copyright 2017, 2018 WebAssembly Community Group participants
 // Licensed under the Apache License, Version 2.0
 
 import type { Location } from '../core/error.ts';
