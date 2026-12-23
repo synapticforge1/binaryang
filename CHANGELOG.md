@@ -54,6 +54,9 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   before `(type $t (func (param i32)))` read `$y` as the parameter: a valid module that did
   something else. The same for a function that names by number a type only another function's (or a
   block's, a tag's, a `call_indirect`'s) inline signature makes. Through 4.2.0.
+- **Fixed: flat text was refused as nested too deep** when hundreds of blocks of a named type without
+  results (`(block (type $v) …)`, `$v` a `(func)`) stood between instructions that take operands: each
+  was read as an operand of the next. Through 4.2.0.
 - **Fixed: text with a wrong type use is refused.** A tag whose inline parameters differ from the type
   it names, a tag that names a struct or array type (when validating) and a block that names an unknown type were
   accepted, each with a type the text did not say. Through 4.2.0.

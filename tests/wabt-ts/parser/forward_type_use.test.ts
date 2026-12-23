@@ -107,6 +107,25 @@ describe('a type use of a type only an inline signature makes', () => {
       V,
       `(table 1 funcref) (func ${'i32.const 0 call_indirect (type 0) '.repeat(400)})`,
     ],
+    // Each call leaves nothing: taken for a value, it would nest in the `i32.add` after it.
+    ...Object.fromEntries(
+      [
+        'call 1',
+        'i32.const 0 call_indirect (type 1)',
+        'ref.func 1 call_ref 1',
+        'block (type 1) end',
+      ]
+        .map((use): [string, [string, string]] => [
+          `by hundreds of \`${use}\` between other instructions`,
+          [
+            `(type (func (result i32))) ${V}`,
+            `(table 1 funcref) (elem declare func 1) (func (result i32) ${
+              'i32.const 1 '.repeat(401)
+            }
+              ${`${use} i32.add `.repeat(400)}) (func (type 1)) (func)`,
+          ],
+        ]),
+    ),
   };
   for (const [what, [types, fields]] of Object.entries(modules)) {
     it(what, () => {
@@ -120,6 +139,20 @@ describe('a type use of a type only an inline signature makes', () => {
     const text = `(module ${'(func (type 0))'.repeat(1100)} (func (param ${'i32 '.repeat(1000)})))`;
     assertStringIncludes(formatErrors(wat2wasm(text).errors), 'too many locals');
   });
+});
+
+it('a block of a type without results is no operand of what follows', () => {
+  // By a type and with no type at all: the same instructions, so the same trees, as deep.
+  for (
+    const block of ['block (type $v) end', 'loop (type $v) end', 'i32.const 1 if (type $v) end']
+  ) {
+    const body = (b: string) =>
+      `(type $v (func)) (func (result i32) ${'i32.const 1 '.repeat(401)} ${
+        `${b} i32.add `.repeat(400)
+      })`;
+    const plain = assembled(body(block.replace(' (type $v)', '')));
+    assertEquals(assembled(body(block)).length, plain.length, block);
+  }
 });
 
 describe('a type use that does not fit is refused', () => {

@@ -1828,9 +1828,29 @@ export class WastParser {
    * reproduced (One front end, stage 2, 2026-09-19).
    */
   private pushProduced(ctx: ExprCtx, expr: Expr, loc: Location, count?: number): void {
-    const n = count ?? this.resultCount(expr) ?? 1;
+    const known = count ?? this.resultCount(expr);
+    // A call of a type not known yet may leave nothing. 🔧 Taken for a value, each was the operand of
+    // the next `i32.add`, and 256 pairs of the two were refused as too deep (the 4.3.0 review).
+    const call = expr.kind === 'call' || expr.kind === 'call_indirect' || expr.kind === 'call_ref';
+    if (this.learningTypes && known === undefined && call) {
+      pushStmt(ctx, expr);
+      return;
+    }
+    const n = known ?? 1;
     if (n > 1) pushAll(ctx.stack, this.missing(n - 1, loc));
     ctx.stack.push(expr);
+  }
+
+  /**
+   * Push a finished block, loop, if or try: for each of its results, or as a statement when it has
+   * none. 🔧 One with a written type counted as a value whatever the type said: `(block (type $v))`
+   * of `$v` = `(func)` was the operand of the next `i32.add`, and 256 pairs of the two were refused
+   * as too deep (the 4.3.0 review; in 4.2.0 too).
+   */
+  private pushCarrier(ctx: ExprCtx, node: Expr, loc: Location, bt: BlockType): void {
+    const results = this.blockSig(bt).results.length;
+    if (results > 0) this.pushProduced(ctx, node, loc, results);
+    else pushStmt(ctx, node);
   }
 
   /** Bring a carrier's label into scope for its body; {@link leaveLabel} ends it. */
@@ -4489,7 +4509,6 @@ export class WastParser {
 
       this.expect(TokenType.Rpar);
 
-      const hasValue = blockType.kind !== 'void';
       const node: BlockExpr | LoopExpr = tt === TokenType.Block
         ? {
           kind: 'block',
@@ -4508,8 +4527,7 @@ export class WastParser {
           loc,
         };
       this.written(node, 1);
-      if (hasValue) this.pushProduced(ctx, node, loc, this.blockSig(blockType).results.length);
-      else pushStmt(ctx, node);
+      this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }
 
@@ -4588,9 +4606,7 @@ export class WastParser {
         ifFalse: ifFalse.length === 0 ? null : region(ifFalse, loc),
         loc,
       }, 1 + inner);
-      const hasValue = blockType.kind !== 'void';
-      if (hasValue) this.pushProduced(ctx, node, loc, this.blockSig(blockType).results.length);
-      else pushStmt(ctx, node);
+      this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }
 
@@ -4629,9 +4645,7 @@ export class WastParser {
         catches,
         loc,
       }, 1);
-      const hasValue = blockType.kind !== 'void';
-      if (hasValue) this.pushProduced(ctx, node, loc, this.blockSig(blockType).results.length);
-      else pushStmt(ctx, node);
+      this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }
 
@@ -4743,9 +4757,7 @@ export class WastParser {
           loc,
         };
       this.written(node, 1);
-      const hasValue = blockType.kind !== 'void';
-      if (hasValue) this.pushProduced(ctx, node, loc, this.blockSig(blockType).results.length);
-      else pushStmt(ctx, node);
+      this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }
 
@@ -4859,9 +4871,7 @@ export class WastParser {
           loc,
         };
       this.written(node, BARE);
-      const hasValue = blockType.kind !== 'void';
-      if (hasValue) this.pushProduced(ctx, node, loc, this.blockSig(blockType).results.length);
-      else pushStmt(ctx, node);
+      this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }
 
@@ -4909,9 +4919,7 @@ export class WastParser {
         loc,
       };
       this.written(node, BARE);
-      const hasValue = blockType.kind !== 'void';
-      if (hasValue) this.pushProduced(ctx, node, loc, this.blockSig(blockType).results.length);
-      else pushStmt(ctx, node);
+      this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }
 
@@ -4985,9 +4993,7 @@ export class WastParser {
           loc,
         };
       this.written(node, BARE);
-      const hasValue = blockType.kind !== 'void';
-      if (hasValue) this.pushProduced(ctx, node, loc, this.blockSig(blockType).results.length);
-      else pushStmt(ctx, node);
+      this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }
 
@@ -5032,9 +5038,7 @@ export class WastParser {
         loc,
       };
       this.written(node, BARE);
-      const hasValue = blockType.kind !== 'void';
-      if (hasValue) this.pushProduced(ctx, node, loc, this.blockSig(blockType).results.length);
-      else pushStmt(ctx, node);
+      this.pushCarrier(ctx, node, loc, blockType);
       return Result.Ok;
     }
 
