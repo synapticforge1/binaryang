@@ -475,6 +475,31 @@ function* branchValues(
   }
 }
 
+/** A branch's operands: {@link Operands}, the condition or index apart. */
+interface BranchOperands extends Operands {
+  cond: Expression | undefined;
+}
+
+/**
+ * A branch's values, then its condition or index, flattened as the ONE operand list they are. 🔧 The
+ * values were flattened first and on their own, so a `pop` among them that takes what the condition
+ * leaves under its result, `(br_if $l (pop) (call $two))`, was refused (the 4.3.0 review).
+ */
+function* branchOperands(
+  br: BreakExpr | SwitchExpr,
+  n: number,
+  ctx: Ctx,
+): Steps<BranchOperands> {
+  if (br.condition === undefined || br.values.length === 0) {
+    const v = (yield branchValues(br, n, ctx)) as Operands;
+    if (br.condition === undefined) return { ...v, cond: undefined };
+    const c = (yield flattenOperands([br.condition], ctx)) as Operands;
+    return { pre: [...v.pre, ...c.pre], values: v.values, cond: c.values[0]! };
+  }
+  const { pre, values } = (yield flattenOperands([...br.values, br.condition], ctx)) as Operands;
+  return { pre, values: values.slice(0, -1), cond: values[values.length - 1]! };
+}
+
 /**
  * `br $l (v…)` → `local.set $tmp…(v…); br $l`; `br_if $l (v…) (c)` → the same
  * with the condition, and the values that fall through when it is not taken
@@ -490,11 +515,8 @@ function* branchValues(
  */
 function* flattenValueBreak(br: BreakExpr, ctx: Ctx): Steps<Flat> {
   const name = requireName(br.target, 'branch target');
-  const v = (yield branchValues(br, arityOf(name, ctx), ctx)) as Operands;
-  const cond = br.condition === undefined
-    ? undefined
-    : (yield flattenOperands([br.condition], ctx)) as Operands;
-  const pre = [...v.pre, ...(cond?.pre ?? [])];
+  const v = (yield branchOperands(br, arityOf(name, ctx), ctx)) as BranchOperands;
+  const { pre, cond } = v;
   const fallThrough = (values: Expression[]): Flat =>
     values.length === 1 ? { pre, value: values[0]! } : { pre, value: makeNop(), values };
   if (isFrame(name, ctx)) {
@@ -506,13 +528,13 @@ function* flattenValueBreak(br: BreakExpr, ctx: Ctx): Steps<Flat> {
       types: v.values.map((x) => typeOf(x) as ValType),
     };
     pushAll(pre, setsOf(t, v.values));
-    pre.push(makeIf(cond.values[0]!, makeRegion([makeReturn(getsOf(t))]), null));
+    pre.push(makeIf(cond, makeRegion([makeReturn(getsOf(t))]), null));
     return fallThrough(getsOf(t));
   }
   const t = targetTemps(name, ctx);
   pushAll(pre, setsOf(t, v.values));
   if (cond === undefined) return { pre: [...pre, makeBreak(name)], value: makeUnreachable() };
-  pre.push(makeBreak(name, cond.values[0]!));
+  pre.push(makeBreak(name, cond));
   return fallThrough(getsOf(t));
 }
 
@@ -530,8 +552,7 @@ function* flattenValueSwitch(sw: SwitchExpr, ctx: Ctx): Steps<Flat> {
   const targets = sw.targets.map(retarget);
   const defaultTarget = retarget(sw.defaultTarget);
   const n = arityOf(requireName(sw.defaultTarget, 'target'), ctx);
-  const v = (yield branchValues(sw, n, ctx)) as Operands;
-  const cond = (yield flattenOperands([sw.condition], ctx)) as Operands;
+  const v = (yield branchOperands(sw, n, ctx)) as BranchOperands;
   // 🔧 Each target's sets get their OWN copy of the values (a temp's `local.get` or a constant),
   // as upstream builds a new get per target. One object in two sets let a later pass rewrite both
   // at once: at -O4, SimplifyLocalsNoStructure sank a call into that one get, and the spec's
@@ -542,8 +563,8 @@ function* flattenValueSwitch(sw: SwitchExpr, ctx: Ctx): Steps<Flat> {
       k === 0 ? v.values : v.values.map((x) => freshCopy(x)),
     )
   );
-  const bare = makeSwitch(targets, defaultTarget, cond.values[0]!);
-  return { pre: [...v.pre, ...cond.pre, ...sets, bare], value: makeUnreachable() };
+  const bare = makeSwitch(targets, defaultTarget, v.cond!);
+  return { pre: [...v.pre, ...sets, bare], value: makeUnreachable() };
 }
 
 // ---------------------------------------------------------------------------

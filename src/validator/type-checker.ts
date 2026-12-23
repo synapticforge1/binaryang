@@ -911,6 +911,8 @@ export class TypeChecker {
   private typeStack: StackType[] = [];
   private labelStack: TCLabel[] = [];
   private brTableSig: ValueType[] | null = null;
+  /** Whether the stack was found to hold {@link brTableSig}. */
+  private brTableFits = false;
   private errorCallback: (msg: string) => void = () => {};
   readonly funcTypes: Map<number, FuncType>;
   /** Type-section entries, for defined-type subtyping. Filled as they decode. */
@@ -1482,9 +1484,13 @@ export class TypeChecker {
     const label = this.getLabel(depth);
     if (!label) return Result.Error;
     const sig = brTypes(label);
+    // 🔧 The same label's types again, already found on the stack: a table of n entries checked
+    // all of them n times.
+    if (sig === this.brTableSig && this.brTableFits) return Result.Ok;
     const r = this.checkSignature(sig, 'br_table');
     if (this.brTableSig === null) {
       this.brTableSig = sig;
+      this.brTableFits = r === Result.Ok;
     } else if (this.brTableSig.length !== sig.length) {
       this.printError('br_table labels have inconsistent types');
       return Result.Error;

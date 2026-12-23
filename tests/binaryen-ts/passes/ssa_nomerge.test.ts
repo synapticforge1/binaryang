@@ -144,7 +144,7 @@ describe('what stays on the old local', () => {
         (local.set 2 (local.get 0))
         (local.set 1 (local.get 2))
         (local.set 2 (local.get 1))
-        (block (br 0) (drop (local.get 2)))
+        (block (block (br 1)) (drop (local.get 2)))
         (local.get 2)))`);
     expect(added).toBe(0);
     await same(before, after);

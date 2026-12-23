@@ -117,10 +117,12 @@ describe('security round 2 — CoalesceLocals is bounded by the input, not by th
   });
 
   it('a local named only where the CFG does not reach keeps a slot, the lowest of its type', () => {
-    // Local 2 (i64) is read after a return: no action names it, the body does. Local 3 is never
-    // named and goes; local 2 opens the i64 slot.
+    // Local 2 (i64) is read after a block that returns: no action names it, the body does (right
+    // after the return the runner would cut it). Local 3 is never named and goes; local 2 opens
+    // the i64 slot.
     const m = readWat(
-      '(module (func (export "f") (param i32 f64) (local i64 i64) (return) (drop (local.get 2))))',
+      '(module (func (export "f") (param i32 f64) (local i64 i64) (block (return)) ' +
+        '(drop (local.get 2))))',
     );
     coalesce(m);
     expect(m.functions[0]!.locals.map((l) => l.type)).toEqual([

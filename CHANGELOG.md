@@ -31,6 +31,21 @@ Entries marked **Output change** alter emitted bytes, printed text or the optimi
   result of a call still waiting on the stack: 42 KB of a valid module took 26 s to read. A module
   may now ask for 100,000 such values and one for each of its bytes (README, "Limits on untrusted
   input"); more is an error. Through 4.2.0.
+- **Output change. Code that can never run is removed before the first pass**, whichever passes
+  run: what follows a `br`, a `return`, a throw or a trap in the same block, and an instruction one
+  of whose operands is such a one. Compilers write none of it; nothing in the benchmark modules or
+  the corpus changes.
+- **Output change. Fixed: `-O2` and above, `-Os`, `-Oz`, `--flatten`, `--inlining` and
+  `--remove-unused-brs` could write an invalid module, or refuse a valid one,** for code only a
+  stack machine writes: code after a `return`, a branch or a tail call, a `br_if` whose value an
+  earlier statement left, a call that takes one of the two results of another. In 4.2.0 too, which
+  also refused some valid code after a `return_call` ("select consumes 3 value(s)").
+- **A function type may have 1,000 parameters and 1,000 results, a struct 10,000 fields**, as in the
+  engines; more is refused, in text and binary. Parameters now count toward the locals a module may
+  have. An 11 KB module of functions with 5,000 parameters each took 923 MB to read, and one of
+  45 KB ended in an uncaught error. Reading many calls beside many imports, and validating many
+  `struct.new_default` of a large struct or a `br_table` with many entries that carry values, now
+  takes time that grows with the module, not with its square.
 - **Fixed: the text format takes no sign on a limit or a page size, and `array.new_fixed` needs its
   count** ("expected a natural number"). `(memory +1)` was read as `(memory 1)`; a count that was
   missing, signed or too large was ignored and made up from what stood before. Through 4.2.0.

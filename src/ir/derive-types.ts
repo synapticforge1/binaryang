@@ -326,7 +326,9 @@ class Deriver {
    * the WAT parser until fix 5 (and still does where a label cannot be
    * resolved). Both still leave a `br_if` carrying TWO or more values a
    * statement, as upstream folds it, so what consumes them finds `pop`s this
-   * rule types. A `br_on_*` falls
+   * rule types. A tail call leaves the function whatever its node type says. 🔧 Its callee's
+   * results were pushed, so valid code after one was refused ("select consumes 3 value(s)"; the
+   * 4.3.0 review, and in 4.2.0). A `br_on_*` falls
    * through with its carried values AND — except `br_on_non_null` — the ref;
    * its node type is the ref's alone, as the decoder gives it.
    */
@@ -335,7 +337,7 @@ class Deriver {
     if (e.kind === ExpressionKind.BrOn) {
       for (const v of e.values) stack.push(typeOf(v), e);
       if (e.opcode !== BrOnOp.NonNull) stack.push(typeOf(e), e);
-    } else stack.push(typeOf(e), e);
+    } else stack.push('isReturn' in e && e.isReturn === true ? Unreachable : typeOf(e), e);
   }
 
   /**

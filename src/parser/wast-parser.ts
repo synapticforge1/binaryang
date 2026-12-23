@@ -192,6 +192,13 @@ import { countImports } from '../ir/ir.ts';
 import type { RelocMark } from '../ir/ir.ts';
 import { pushAll } from '../core/arrays.ts';
 import { commitPending, PlaceholderBudget } from '../ir/placeholders.ts';
+import {
+  countProblem,
+  MAX_FUNCTION_PARAMS,
+  MAX_FUNCTION_RESULTS,
+  MAX_STRUCT_FIELDS,
+  maxModuleLocals,
+} from '../ir/limits.ts';
 
 // ---------------------------------------------------------------------------
 // WAST Script types
@@ -1112,6 +1119,8 @@ function popN(ctx: ExprCtx, n: number, fallback: Location, missing: Missing): Ex
  * than the target carries — the folded form found no more, or they come from
  * outside the region — are padded BELOW with placeholders, as `popN` pads, so
  * the tree says a value arrives from elsewhere; a placeholder writes nothing.
+ * 🔧 Past `pad`'s budget they are left out, as the binary reader leaves them: a
+ * module it read was refused as text (the 4.3.0 review).
  * More are kept: that module is invalid, and dropping one would hide it.
  * Unknown arity keeps what was given.
  */
@@ -1119,10 +1128,10 @@ function carried(
   values: Expr[],
   arity: number | undefined,
   loc: Location,
-  missing: Missing,
+  pad: Missing,
 ): Expr[] {
   if (arity === undefined || values.length >= arity) return values;
-  return [...missing(arity - values.length, loc), ...values];
+  return [...pad(arity - values.length, loc), ...values];
 }
 
 /**
@@ -1324,6 +1333,7 @@ export class WastParser {
   constructor(tokens: readonly Token[]) {
     this.tokens = tokens;
     this.placeholders = new PlaceholderBudget(tokens.length);
+    this.padding = new PlaceholderBudget(tokens.length);
   }
 
   /** The operand placeholders made so far. */
@@ -1332,6 +1342,34 @@ export class WastParser {
     this.placeholders.take(n, (why) => this.error(loc, why))
       ? Array.from({ length: n }, () => operandPlaceholder(loc))
       : [];
+  /** Those that only say a branch's value comes from elsewhere: none past the budget, no error. */
+  private readonly padding: PlaceholderBudget;
+  private readonly pad: Missing = (n, loc) =>
+    this.padding.take(n, () => {}) ? Array.from({ length: n }, () => operandPlaceholder(loc)) : [];
+  /** The param slots made so far, every function's and import's: held to {@link maxModuleLocals}. */
+  private paramSlots = 0;
+
+  /** The locals a function's params are; none, and an error, past the module's budget of them. */
+  private paramLocals(
+    params: readonly ValueType[],
+    names: Map<number, string> | undefined,
+    loc: Location,
+  ): { type: ValueType; name?: string }[] {
+    this.paramSlots += params.length;
+    const max = maxModuleLocals(this.tokens.length);
+    if (this.paramSlots <= max) return slotsOf(params, names);
+    this.error(
+      loc,
+      `too many locals: ${this.paramSlots} in the module so far exceeds the limit of ${max} ` +
+        'for a module of its size',
+    );
+    return [];
+  }
+
+  /** Reports `problem`, if there is one. */
+  private limit(loc: Location, problem: string | undefined): void {
+    if (problem !== undefined) this.error(loc, problem);
+  }
 
   // -------------------------------------------------------------------------
   // Token stream
@@ -2132,13 +2170,25 @@ export class WastParser {
     return Result.Ok;
   }
 
+  /** Refuses a signature past the limits of one type. */
+  private limitSignature(
+    loc: Location,
+    params: readonly ValueType[],
+    results: readonly ValueType[],
+  ): void {
+    this.limit(loc, countProblem('function type param', params.length, MAX_FUNCTION_PARAMS));
+    this.limit(loc, countProblem('function type result', results.length, MAX_FUNCTION_RESULTS));
+  }
+
   /** Parse a function signature: `(param ...)* (result ...)*` */
   parseFuncSignature(): { sig: FuncSignature; bindings: Map<string, number> } {
     const params: ValueType[] = [];
     const results: ValueType[] = [];
     const bindings = new Map<string, number>();
+    const loc = this.loc();
     this.parseParams(params, bindings);
     this.parseResults(results);
+    this.limitSignature(loc, params, results);
     return { sig: { params, results }, bindings };
   }
 
@@ -3087,6 +3137,7 @@ export class WastParser {
    * order. Field indices count fields, not field groups.
    */
   private parseStructFields(): Field[] {
+    const loc = this.loc();
     const fields: Field[] = [];
     while (this.peek() === TokenType.Lpar && this.peek(1) === TokenType.Field) {
       this.drop(); // (
@@ -3111,6 +3162,7 @@ export class WastParser {
       }
       this.expect(TokenType.Rpar);
     }
+    this.limit(loc, countProblem('struct type field', fields.length, MAX_STRUCT_FIELDS));
     return fields;
   }
 
@@ -3199,7 +3251,7 @@ export class WastParser {
         ...(typeUse !== null ? { typeUse } : {}),
         sig,
         nodeId: this.fid({ ...(typeUse !== null ? { typeUse } : {}), sig }),
-        locals: slotsOf(sig.params, localNames),
+        locals: this.paramLocals(sig.params, localNames, loc),
         body: region([], loc),
       };
       imp = {
@@ -3341,7 +3393,7 @@ export class WastParser {
         ...(typeUse !== null ? { typeUse } : {}),
         sig,
         nodeId: this.fid({ ...(typeUse !== null ? { typeUse } : {}), sig }),
-        locals: slotsOf(sig.params, localNames),
+        locals: this.paramLocals(sig.params, localNames, loc),
         body: region([], loc),
       };
       const imp: Import = {
@@ -3407,7 +3459,7 @@ export class WastParser {
         ...(typeUse !== null ? { typeUse } : {}),
         sig,
         nodeId: this.fid({ ...(typeUse !== null ? { typeUse } : {}), sig }),
-        locals: [...slotsOf(sig.params, localNames), ...declared],
+        locals: [...this.paramLocals(sig.params, localNames, loc), ...declared],
         // Empty until `parsePendingBodies` fills `body.children` in place: a
         // body is parsed once every function's arity is known (M6b).
         body: region([], loc),
@@ -4160,9 +4212,11 @@ export class WastParser {
     //    immediate is only reported once (during the real pass below).
     const savedErrorCount = this.errors.length;
     const placeholders = this.placeholders.made;
+    const padding = this.padding.made;
     this.buildPlainExpr(tok, loc, []);
     this.errors.length = savedErrorCount;
     this.placeholders.made = placeholders;
+    this.padding.made = padding;
 
     // 3. Sub-expression loop. Only `(`-prefixed folded sub-expressions are
     //    valid here per WAT grammar; immediates have already been consumed.
@@ -4855,7 +4909,7 @@ export class WastParser {
       operands = [...ctx.stack];
       ctx.stack.length = 0;
     } else {
-      operands = popN(ctx, nInputs, loc, this.missing);
+      operands = popN(ctx, nInputs, loc, KEEPS_CARRIED.has(tt) ? this.pad : this.missing);
     }
 
     const expr = this.buildPlainExpr(tok, loc, operands);
@@ -4920,7 +4974,7 @@ export class WastParser {
         // produced binaries that V8 rejected as missing operands.
         return {
           kind: 'return',
-          values: carried(operands, this.labels[0]?.arity, loc, this.missing),
+          values: carried(operands, this.labels[0]?.arity, loc, this.pad),
           loc,
         } as ReturnExpr;
       case TokenType.Br: {
@@ -4932,7 +4986,7 @@ export class WastParser {
         return {
           kind: 'br',
           target: v,
-          values: carried(operands, this.branchArity(v), loc, this.missing),
+          values: carried(operands, this.branchArity(v), loc, this.pad),
           loc,
         } as BrExpr;
       }
@@ -4968,7 +5022,7 @@ export class WastParser {
         const arity = this.branchArity(v);
         const values = arity === undefined
           ? operands.slice(0, -1).filter((e) => e.kind !== 'pop')
-          : carried(operands.slice(0, -1), arity, loc, this.missing);
+          : carried(operands.slice(0, -1), arity, loc, this.pad);
         return { kind: 'br', target: v, condition: cond, values, loc } as BrExpr;
       }
       case TokenType.BrOnNull:
@@ -4993,7 +5047,7 @@ export class WastParser {
             operands.slice(0, -1),
             tt === TokenType.BrOnNonNull ? Math.max(arity - 1, 0) : arity,
             loc,
-            this.missing,
+            this.pad,
           );
         return {
           kind: 'br_on',
@@ -5076,7 +5130,7 @@ export class WastParser {
           operands.slice(0, -1),
           this.branchArity(defaultTarget),
           loc,
-          this.missing,
+          this.pad,
         );
         return {
           kind: 'br_table',
@@ -6387,6 +6441,7 @@ export class WastParser {
       }
       this.expect(TokenType.Rpar);
     }
+    this.limitSignature(this.loc(), params, results);
 
     if (params.length === 0) {
       if (results.length === 0) return BLOCK_TYPE_VOID;

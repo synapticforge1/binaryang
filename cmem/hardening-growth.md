@@ -24,6 +24,11 @@ CodeFolding stopped after 1,000 folds, or nested a flat function past the limit;
 `preferEarlierImports` never ended on an INVALID module whose global names itself (spec
 `global/global.17.wasm`): now a global may only stand for an earlier one.
 
+Second re-review (2026-12-23): a type's size times its users (`ir/limits.ts`: wabt's 1,000 params and
+results, 10,000 fields; params count as the module's locals); the nth import looked for by every call; a
+`br_table`'s same types checked per entry. A limit met in text and not in binary refuses `wasm2wat`'s own
+output: `pad` leaves a branch's values out past the budget, as the reader does.
+
 ## Rules
 - A count read from the input (`array.new_fixed`, a type's results used by a two-byte call) buys memory
   only from a budget for the whole module: a cap on one instruction does not bound many.

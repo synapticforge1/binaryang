@@ -841,24 +841,29 @@ function foldBranchValues(fn: WasmFunction): boolean {
   }
   if (folded.size === 0) return false;
   const rebuild = deepFn<Expression, Expression>((e, of) => {
+    // 🔧 A folded block's own list was rebuilt item by item: what a second folded block in it
+    // leaves before or after an item was never written, its code gone (4.3.0's review, round 3).
+    const list = (kids: readonly Expression[]): Expression[] => {
+      const out: Expression[] = [];
+      for (const c of kids) {
+        const first = before.get(c);
+        if (first !== undefined) out.push(fold(first));
+        out.push(of(c));
+        const value = folded.get(c)?.value;
+        if (value !== undefined) out.push(of(value));
+      }
+      return out;
+    };
     const fold = (b: BlockExpr): BlockExpr => ({
       ...b,
       type: None,
-      children: folded.get(b)!.kids.map((c) => of(c)),
+      children: list(folded.get(b)!.kids),
     });
     if (cut.has(e)) return { ...(e as BreakExpr), values: [] };
     const own = folded.get(e);
     if (own !== undefined) return inList.has(e) ? fold(e as BlockExpr) : of(own.value);
     if (e.kind === ExpressionKind.Region || e.kind === ExpressionKind.Block) {
-      const children: Expression[] = [];
-      for (const c of e.children) {
-        const first = before.get(c);
-        if (first !== undefined) children.push(fold(first));
-        children.push(of(c));
-        const value = folded.get(c)?.value;
-        if (value !== undefined) children.push(of(value));
-      }
-      return { ...e, children };
+      return { ...e, children: list(e.children) };
     }
     return mapChildrenShallow(e, of);
   }, (e) => e);

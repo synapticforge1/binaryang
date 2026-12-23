@@ -4,47 +4,25 @@
 /**
  * @module ir/phantoms
  *
- * What a PHANTOM operand may stand for, and where it must not execute.
+ * What a tree's code does to the wasm stack, which its shape and types do not say: a `pop` takes a
+ * value some earlier instruction left, a call of several results leaves more than its node's one,
+ * and after a transfer (`br`, `return`, `throw` …) the stack is polymorphic, so an operand may be a
+ * PHANTOM that nothing pushed. Code that is moved, or put into a block of its own, asks here.
  *
- * After a transfer (`br`, `return`, `throw`, …) the wasm stack is polymorphic:
- * an instruction may take values that were never pushed. A tree must still fill
- * those operand slots, and both front ends fill them with a phantom — the
- * decoder with `unreachable`, the reader with a `pop` that has nothing behind it
- * (which the spill turns into `unreachable` when a pass will run).
+ * A phantom is right only in code that never runs. The tree evaluates it before a transfer that
+ * stands later among the same operands:
  *
- * `unreachable` IS the right value for a phantom — of the bottom type, and it
- * never returns — as long as the code holding it is already dead. It is not when
- * the transfer that makes it dead is a LATER operand of the same consumer:
- *
- *     br 0            ⟶  (i32.add (unreachable) (br 0))
+ *     br 0            ⟶  (i32.add (pop) (br 0))
  *     i32.add
  *
- * The bytes run `br 0` and never reach `i32.add`; the tree evaluates its left
- * operand first and TRAPS. `spec/br/br.0.wasm`'s `type-i32-i32` did exactly
- * that, on route A with no pass at all and on route B once optimized.
- *
- * So such a consumer is taken apart: it never runs, and what it stood for is its
- * real operands up to the transfer, evaluated in order, then the transfer —
- * several statements where one expression stood, which `mapWithSequences`
- * places. The transfer may stand deeper, in an operand's own operands: `(select (pop) (call $two)
- * (i32.xor (throw $e) (i32.const 4)))` is typed by its `xor` and never runs either. A consumer
- * whose transfer is a bare `unreachable`, with nothing real before it, is left alone: the
- * phantom traps first instead of it, and a trap is a trap (upstream decodes
- * `unreachable; i32.add` as `(i32.add (unreachable) (unreachable))`, and the
- * fixture pinning that stays a fixed point).
+ * and as the `unreachable` it stands for it would trap where the bytes branch. So the spill cuts
+ * such code before any pass sees it (`cutDeadCode`, passes/spill-stack-values.ts).
  */
 
-import {
-  type Expression,
-  ExpressionKind,
-  makeDrop,
-  makeUnreachable,
-  type RegionExpr,
-  typeOf,
-} from './expressions.ts';
+import { type Expression, ExpressionKind, typeOf } from './expressions.ts';
 import { slots } from './derive-types.ts';
 import { None, Unreachable } from './types.ts';
-import { mapWithSequences, visitChildren } from './walk.ts';
+import { visitChildren } from './walk.ts';
 
 /**
  * `e`'s operands in EVALUATION order — its children other than the sequences it
@@ -140,61 +118,8 @@ export function pushesNothing(code: readonly Expression[]): boolean {
   return code.every((c) => typeOf(c) === None) && leavesStackAsItWas(code);
 }
 
-/** An operand as a statement that still evaluates it: one value is dropped. */
-export function evaluated(e: Expression): Expression {
-  const t = typeOf(e);
-  return t === None || t === Unreachable || Array.isArray(t) ? e : makeDrop(e);
-}
-
-/**
- * Whether evaluating `e` never gets to its end: it, or something among its operands at any depth,
- * is typed `unreachable`. Its own type does not say: `(i32.xor (throw $e) (i32.const 4))` is an
- * `i32`. Not what stands in a construct's body, after which the stack is as its header says.
- */
-export function neverReturns(e: Expression): boolean {
-  const work = [e];
-  for (let n = work.pop(); n !== undefined; n = work.pop()) {
-    if (typeOf(n) === Unreachable) return true;
-    for (const o of operandsInOrder(n)) work.push(o);
-  }
-  return false;
-}
-
-/**
- * Takes apart every consumer in `body` whose leading operands are phantoms
- * (`isPhantom`) followed by a transfer that is not a bare `unreachable` — see
- * the module doc. Returns the body, rebuilt where anything changed.
- */
-export function collapsePhantomConsumers(
-  body: RegionExpr,
-  isPhantom: (e: Expression) => boolean,
-): RegionExpr {
-  return mapWithSequences(body, (n) => {
-    const ops = operandsInOrder(n);
-    if (!ops.some(isPhantom)) return n; // nothing runs early
-    // 🔧 It asked for an operand TYPED unreachable, so the `select` above kept its phantom: from
-    // -O2 the program trapped before its call and its throw (random programs, 2026-12-23).
-    const t = ops.findIndex((o) => !isPhantom(o) && neverReturns(o));
-    if (t <= 0) return n;
-    const transfer = ops[t]!;
-    const before = ops.slice(0, t);
-    if (!before.some(isPhantom)) return n; // real values below it: nothing runs early
-    const real = before.filter((o) => !isPhantom(o));
-    if (transfer.kind === ExpressionKind.Unreachable && real.length === 0) return n;
-    const sequence = [...real.map(evaluated), evaluated(transfer)];
-    // A sequence's last statement must never fall through. The `transfer` is
-    // only TYPED unreachable — that may be because ITS operands do not return,
-    // and its own instruction still pushes when written: `unreachable
-    // unreachable unreachable select` leaves a value, and a void function then
-    // ended with one (open-work 13, the code lens: a valid mutant of
-    // `spec/unreached-valid`, `drop (i64.div_u (select (unreachable)))`).
-    if (!isTransfer(transfer)) sequence.push(makeUnreachable());
-    return { sequence };
-  });
-}
-
 /** Whether `e`'s own instruction never falls through — not merely typed so by an operand. */
-function isTransfer(e: Expression): boolean {
+export function isTransfer(e: Expression): boolean {
   switch (e.kind) {
     case ExpressionKind.Unreachable:
     case ExpressionKind.Return:

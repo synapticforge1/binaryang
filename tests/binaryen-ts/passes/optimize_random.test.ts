@@ -9,24 +9,30 @@ import { it } from 'node:test';
 import { assert, assertEquals } from '@std/assert';
 
 import { randomProgram } from '../../../scripts/random/programs.ts';
+import { stackProgram } from '../../../scripts/random/stack.ts';
 import { assemble, firstDifference, modesFor } from '../../../scripts/random/compare.ts';
 
 const SEEDS = 100;
 
-it('random programs do after the optimizer what they did before', () => {
-  let ran = 0;
-  for (let seed = 1; seed <= SEEDS; seed++) {
-    const bytes = assemble(randomProgram(seed));
-    if (bytes === undefined) continue;
-    ran++;
-    const d = firstDifference(bytes, modesFor(seed));
-    assertEquals(d, undefined, `seed ${seed}: bun run random --seed=${seed} shows it reduced`);
-  }
-  // A generator that stopped making programs would pass everything.
-  assert(ran >= SEEDS * 0.9, `only ${ran} of ${SEEDS} programs are valid`);
-});
+const GENERATORS = { randomProgram, stackProgram };
+for (const [name, programOf] of Object.entries(GENERATORS)) {
+  it(`${name}: programs do after the optimizer what they did before`, () => {
+    let ran = 0;
+    for (let seed = 1; seed <= SEEDS; seed++) {
+      const bytes = assemble(programOf(seed));
+      if (bytes === undefined) continue;
+      ran++;
+      const d = firstDifference(bytes, modesFor(seed));
+      assertEquals(d, undefined, `${name}(${seed})`);
+    }
+    // A generator that stopped making programs would pass everything.
+    assert(ran >= SEEDS * 0.9, `only ${ran} of ${SEEDS} programs are valid`);
+  });
+}
 
 it('one seed is one program', () => {
   assertEquals(randomProgram(7), randomProgram(7));
   assert(randomProgram(7) !== randomProgram(8));
+  assertEquals(stackProgram(7), stackProgram(7));
+  assert(stackProgram(7) !== stackProgram(8));
 });

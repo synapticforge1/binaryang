@@ -221,10 +221,10 @@ describe('what the spill must leave alone', () => {
   });
 });
 
-describe('a `pop` with nothing behind it becomes `unreachable`', () => {
+describe('a `pop` with nothing behind it goes with the instruction that takes it', () => {
   it('in stack-polymorphic code, which is the only place it is legal', () => {
     // After `unreachable` the validator lets an instruction take values that were
-    // never pushed. `unreachable` IS that phantom value, and it is self-contained.
+    // never pushed. The instruction never runs, so it is cut, and the trap is what is left.
     const bytes = asm(`(module
       (func (export "f") (param i32) (result i32)
         unreachable
@@ -238,7 +238,7 @@ describe('a `pop` with nothing behind it becomes `unreachable`', () => {
         if (e.kind === ExpressionKind.Unreachable) unreachables++;
       });
     }
-    assert(unreachables >= 2, `the phantom values became unreachable (${unreachables})`);
+    assertEquals([pops(m), unreachables], [0, 1]);
     const out = writeWasm(m);
     assert(WebAssembly.validate(out as BufferSource), 'and the module is still valid');
   });
@@ -337,13 +337,13 @@ describe('a value nothing takes is dropped where it stands', () => {
     spillStackValues(m);
     // `local.get 0`, `i32.const 8` (statements), `local.get 3`, `i32.const 1`
     // (operands of the `call` and the `select`, which never run and are taken
-    // apart), and the `select`'s condition, evaluated after the `unreachable`.
-    assertEquals(drops(m) - before, 5);
+    // apart). The `select`'s condition, after the `unreachable`, is cut.
+    assertEquals(drops(m) - before, 4);
     const then = (m.functions[1]!.body.children[2] as unknown as {
       ifTrue: { children: Expression[] };
     }).ifTrue.children;
     assertEquals(
-      then.slice(0, 5).map((c) => c.kind),
+      then.map((c) => c.kind),
       ['drop', 'drop', 'drop', 'drop', 'unreachable'],
       'the four values, evaluated in order, then the trap — where the bytes trap',
     );
@@ -410,8 +410,7 @@ describe('a consumer of a discarded operand is taken apart', () => {
     spillStackValues(m);
     assertEquals(adds(m), 1, 'the i64.add is gone: it never ran');
     const kinds = m.functions[0]!.body.children.map((c) => c.kind);
-    assertEquals(kinds.slice(0, 2), ['drop', 'drop'], 'the shift, then the extend, evaluated');
-    assert(kinds.includes('unreachable'), 'then the trap');
+    assertEquals(kinds, ['drop', 'unreachable'], 'the shift evaluated, then the trap');
   });
 
   it('-O2 gives a valid module that traps as the original does', () => {

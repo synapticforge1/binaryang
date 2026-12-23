@@ -39,6 +39,15 @@ import {
   decodeU32Leb128,
   decodeU64Leb128,
 } from '../core/leb128.ts';
+import {
+  countProblem,
+  MAX_FUNCTION_PARAMS,
+  MAX_FUNCTION_RESULTS,
+  MAX_MATERIALIZED_LOCALS,
+  MAX_STRUCT_FIELDS,
+  maxModuleLocals,
+} from '../ir/limits.ts';
+export { MAX_MATERIALIZED_LOCALS, maxModuleLocals };
 import { applyNameSection, parseNameSection } from './name-section.ts';
 
 // UTF-8 decoder reused across every name read. TextDecoder is stateless when
@@ -136,7 +145,7 @@ import {
   varName,
 } from '../ir/ir.ts';
 import { BrOnOp, locOf } from '../ir/ir.ts';
-import { countImports, totalFuncs } from '../ir/ir.ts';
+import { totalFuncs } from '../ir/ir.ts';
 import { nameEveryEntity } from '../ir/made-up-names.ts';
 import { limitProblem } from '../ir/nesting.ts';
 import { applyTextForm, decodeTextForm, TEXT_FORM_SECTION } from '../ir/text-form.ts';
@@ -442,23 +451,37 @@ function brTargetResultCount(
  * were right; the tree every consumer reads was not (found by S7's
  * reader-agreement measurement, 2026-09-19).
  */
-function nthImport(m: Module, kind: ExternalKind, n: number): Import | undefined {
-  let seen = 0;
-  for (const imp of m.imports) {
-    if (imp.kind !== kind) continue;
-    if (seen++ === n) return imp;
+function importsOf(m: Module, kind: ExternalKind): readonly Import[] {
+  // Every call asks. 🔧 Each walked the imports: a module of n imports and n calls took n² steps.
+  const known = IMPORTS_BY_KIND.get(m);
+  const byKind = known !== undefined && known.of === m.imports.length
+    ? known.byKind
+    : new Map<ExternalKind, Import[]>();
+  if (byKind !== known?.byKind) {
+    for (const imp of m.imports) {
+      const list = byKind.get(imp.kind);
+      if (list === undefined) byKind.set(imp.kind, [imp]);
+      else list.push(imp);
+    }
+    IMPORTS_BY_KIND.set(m, { of: m.imports.length, byKind });
   }
-  return undefined;
+  return byKind.get(kind) ?? [];
 }
 
+/** A module's imports of each kind, in order, while it has `of` of them. */
+const IMPORTS_BY_KIND = new WeakMap<
+  Module,
+  { of: number; byKind: Map<ExternalKind, Import[]> }
+>();
+
 function getFuncSig(m: Module, funcIdx: number): FuncSignature {
-  const totalImports = countImports(m, ExternalKind.Func);
-  if (funcIdx < totalImports) {
-    const imp = nthImport(m, ExternalKind.Func, funcIdx);
+  const imports = importsOf(m, ExternalKind.Func);
+  if (funcIdx < imports.length) {
+    const imp = imports[funcIdx];
     if (imp && imp.kind === ExternalKind.Func) return imp.func.sig;
     return { params: [], results: [] };
   }
-  const def = m.functions[funcIdx - totalImports];
+  const def = m.functions[funcIdx - imports.length];
   return def ? def.sig : { params: [], results: [] };
 }
 
@@ -469,18 +492,24 @@ function getTypeSig(m: Module, typeIdx: number): FuncSignature {
 }
 
 function getTagSig(m: Module, tagIdx: number): FuncSignature {
-  const totalImports = countImports(m, ExternalKind.Tag);
-  if (tagIdx < totalImports) {
-    const imp = nthImport(m, ExternalKind.Tag, tagIdx);
+  const imports = importsOf(m, ExternalKind.Tag);
+  if (tagIdx < imports.length) {
+    const imp = imports[tagIdx];
     if (imp && imp.kind === ExternalKind.Tag) return imp.tag.sig;
     return { params: [], results: [] };
   }
-  const def = m.tags[tagIdx - totalImports];
+  const def = m.tags[tagIdx - imports.length];
   return def ? def.sig : { params: [], results: [] };
 }
 
 /** Whether so many placeholders more may be made; the reader has reported it when not. */
 type Missing = (count: number) => boolean;
+
+/** The last `n` of `stack`, or all it has: a branch's values, which may stand below its region. */
+function popUpTo(stack: Expr[], n: number): Expr[] {
+  const has = Math.max(0, Math.min(n, stack.length));
+  return stack.splice(stack.length - has, has);
+}
 
 /** The last `n` of `stack`, a placeholder first for each it does not have. */
 function popN(stack: Expr[], n: number, missing: Missing): Expr[] {
@@ -621,15 +650,6 @@ const SIMD_UNARY_OPS: ReadonlySet<number> = new Set([
 ]);
 
 /**
- * The most locals one function may declare and still be decoded (M6c). The spec's
- * own cap is the SUM at 2^32-1, which says nothing about memory: every slot is a
- * record here, so a legal-but-hostile 2^31 would exhaust the heap. A decoder that
- * refuses is better than one that dies. Shared with binaryen-ts's decoder, which had
- * the same defect (found at M8a1).
- */
-export const MAX_MATERIALIZED_LOCALS = 1_000_000;
-
-/**
  * How the reader's backstop begins the error it reports when the DECODER itself failed — a
  * defect of ours, or the process running out of memory — rather than the bytes: no verdict on
  * the input. 🔧 It was read as one: `invalidity()` (ir/prepare.ts) took it for the validator's
@@ -643,22 +663,10 @@ export function decoderFailed(errors: ErrorList): boolean {
   return errors.some((e) => e.message.startsWith(`${INTERNAL_DECODE_ERROR}: `));
 }
 
-/**
- * The most locals a whole module may declare and still be decoded: {@link MAX_MATERIALIZED_LOCALS}
- * plus one per byte of the module. The per-function cap alone let 36 bytes declare two functions
- * of 1,000,000 locals each, 549 MB to decode, and 100 such functions ran the heap out with a bare
- * RangeError (security review round 1, 2026-11-13). Real code declares fewer locals than it has
- * bytes, so this refuses nothing a compiler writes, and what decoding can cost now grows with the
- * input's size, not with the counts written in it.
- */
-export function maxModuleLocals(moduleBytes: number): number {
-  return MAX_MATERIALIZED_LOCALS + moduleBytes;
-}
-
 export class BinaryReader {
   private data: Uint8Array;
   private pos = 0;
-  /** The locals made so far, every function: held to {@link maxModuleLocals}. */
+  /** The locals made so far, every function's and import's, params too: held to {@link maxModuleLocals}. */
   private moduleLocals = 0;
   /** The operand placeholders made so far, every function. */
   private placeholders: PlaceholderBudget | undefined;
@@ -1175,20 +1183,45 @@ export class BinaryReader {
     }
   }
 
+  /** Reports `problem`, if there is one. */
+  private limit(problem: string | undefined): void {
+    if (problem !== undefined) this.err(problem);
+  }
+
+  /** The slots of a function's params: the first of its locals, counted with the module's. */
+  private paramSlots(sig: FuncSignature): { type: ValueType }[] {
+    return this.takeLocals(sig.params.length) ? sig.params.map((type) => ({ type })) : [];
+  }
+
+  /** Whether `n` more locals may be made; an error when not. */
+  private takeLocals(n: number): boolean {
+    this.moduleLocals += n;
+    if (this.moduleLocals <= maxModuleLocals(this.data.length)) return true;
+    this.err(
+      `too many locals: ${this.moduleLocals} in the module so far exceeds this decoder's ` +
+        `limit of ${maxModuleLocals(this.data.length)} for a module of ` +
+        `${this.data.length} bytes`,
+    );
+    return false;
+  }
+
   /** Read the composite part: func (0x60), struct (0x5f), or array (0x5e). */
   private readCompType(m: Module, loc: Location): void {
     const marker = this.readU8();
     if (marker === 0x60) {
       const paramCount = this.readU32Leb();
       const params: ValueType[] = [];
+      this.limit(countProblem('function type param', paramCount, MAX_FUNCTION_PARAMS));
       for (let j = 0; j < paramCount && this.ok(); j++) params.push(this.readValType('param'));
       const resultCount = this.readU32Leb();
+      this.limit(countProblem('function type result', resultCount, MAX_FUNCTION_RESULTS));
       const results: ValueType[] = [];
       for (let j = 0; j < resultCount && this.ok(); j++) results.push(this.readValType('result'));
       m.types.push({ kind: 'func', name: '', sig: { params, results }, loc });
     } else if (marker === 0x5f) {
       const fieldCount = this.readU32Leb();
       const fields: Field[] = [];
+      this.limit(countProblem('struct type field', fieldCount, MAX_STRUCT_FIELDS));
       for (let j = 0; j < fieldCount && this.ok(); j++) {
         const type = this.readStorageType();
         const mutable = this.readMutability();
@@ -1241,7 +1274,7 @@ export class BinaryReader {
             sig,
             nodeId: m.fidelity.record({ typeUse: 'resolved', sig }),
             // An imported function has params but no body and no declared locals.
-            locals: sig.params.map((type) => ({ type })),
+            locals: this.paramSlots(sig),
             body: region([], loc),
           };
           m.imports.push({
@@ -1321,7 +1354,7 @@ export class BinaryReader {
         sig,
         nodeId: m.fidelity.record({ typeUse: 'resolved', sig }),
         // The params occupy the first slots; the code section adds the rest.
-        locals: sig.params.map((type) => ({ type })),
+        locals: this.paramSlots(sig),
         body: region([], loc),
       });
     }
@@ -1647,15 +1680,7 @@ export class BinaryReader {
         );
         return;
       }
-      this.moduleLocals += totalLocals;
-      if (this.moduleLocals > maxModuleLocals(this.data.length)) {
-        this.err(
-          `too many locals: ${this.moduleLocals} in the module so far exceeds this decoder's ` +
-            `limit of ${maxModuleLocals(this.data.length)} for a module of ` +
-            `${this.data.length} bytes`,
-        );
-        return;
-      }
+      if (!this.takeLocals(totalLocals)) return;
       for (const g of groups) {
         for (let k = 0; k < g.count; k++) func.locals.push({ type: g.type });
       }
@@ -2046,12 +2071,7 @@ export class BinaryReader {
           const rCount = brTargetResultCount(labelStack, depth, m, rootArity);
           // The target may carry SEVERAL results; pop them all and restore
           // stack order. Popping one dropped the rest for a multi-value label.
-          const values: Expr[] = [];
-          for (let i = 0; i < rCount; i++) {
-            const v = stack.pop();
-            if (v === undefined) break;
-            values.unshift(v);
-          }
+          const values = popUpTo(stack, rCount);
           pushTransfer(stack, stmts, { kind: 'br', target: varIndex(depth), values, loc }, 1);
           break;
         }
@@ -2059,12 +2079,7 @@ export class BinaryReader {
           const depth = this.readU32Leb();
           const rCount = brTargetResultCount(labelStack, depth, m, rootArity);
           const cond_ = stack.pop() ?? operandPlaceholder(loc);
-          const values: Expr[] = [];
-          for (let i = 0; i < rCount; i++) {
-            const v = stack.pop();
-            if (v === undefined) break;
-            values.unshift(v);
-          }
+          const values = popUpTo(stack, rCount);
           const node: Expr = { kind: 'br', target: varIndex(depth), condition: cond_, values, loc };
           // A `br_if` whose target carries ONE value leaves it on the stack
           // when it falls through, so it is an OPERAND. As a statement,
@@ -2092,12 +2107,7 @@ export class BinaryReader {
           // statements, folded `wasm2wat` printed them as siblings where
           // upstream nests them. Only what the region holds is taken.
           const rCount = brTargetResultCount(labelStack, defaultDepth, m, rootArity);
-          const values: Expr[] = [];
-          for (let i = 0; i < rCount; i++) {
-            const v = stack.pop();
-            if (v === undefined) break;
-            values.unshift(v);
-          }
+          const values = popUpTo(stack, rCount);
           pushTransfer(stack, stmts, {
             kind: 'br_table',
             targets,
@@ -2583,12 +2593,7 @@ export class BinaryReader {
           // ref, so one of its result slots is the ref itself.
           const want = brTargetResultCount(labelStack, depth, m, rootArity) -
             (op === Opcode.BrOnNonNull ? 1 : 0);
-          const values: Expr[] = [];
-          for (let i = 0; i < want; i++) {
-            const v = stack.pop();
-            if (v === undefined) break;
-            values.unshift(v);
-          }
+          const values = popUpTo(stack, want);
           const node: Expr = {
             kind: 'br_on',
             opcode: op === Opcode.BrOnNull ? BrOnOp.Null : BrOnOp.NonNull,

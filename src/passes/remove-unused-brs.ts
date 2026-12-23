@@ -463,7 +463,7 @@ function _tableBrIf(x: Expression): _TableBrIf | null {
 function _mergeBrIfs<T extends Expression & { children: Expression[] }>(e: T): T {
   const brIf = (x: Expression | undefined): x is BreakExpr =>
     x?.kind === ExpressionKind.Break && x.condition !== undefined && x.values.length === 0;
-  const pure = (x: Expression) => !hasSideEffects(deepEffects(x));
+  const pure = (x: Expression) => isSealed(x) && !hasSideEffects(deepEffects(x));
   let changed = false;
   const out: Expression[] = [];
   // The height of `out`'s last branch's condition, once it is known (it is after a merge).
@@ -921,6 +921,8 @@ function _tailReturn(body: RegionExpr): RegionExpr {
   // Falling through instead would leave them as results: only when every
   // instruction before it leaves nothing.
   if (!pushesNothing(children)) return body;
+  // Nor may the value's own operands leave any: `(return (call $two))` returns the last of two.
+  if (last.values.length === 1 && (stackUse(last.values)?.leaves ?? 1) !== 1) return body;
   if (last.values.length === 1) children.push(last.values[0]!);
   return { ...body, children };
 }
@@ -960,7 +962,7 @@ function _optimizeIf(expr: IfExpr, shrink: number): Expression {
   if (
     expr.ifFalse === null && expr.type === None && t?.kind === ExpressionKind.Break &&
     t.condition !== undefined && t.values.length === 0 && t.type === None &&
-    labelName(t.target) !== expr.label && free(t.condition)
+    labelName(t.target) !== expr.label && free(t.condition) && isSealed(t.condition)
   ) {
     return makeBreak(
       labelName(t.target),
@@ -1104,6 +1106,9 @@ function _droppedLeadingBrIf(
   const value = br.values[0]!;
   const condition = br.condition;
   if ([value, condition, ...rest].some((c) => branchTargets(c).has(label))) return null;
+  // Both leave the `br_if`: the value may be a `pop` of what its condition pushes, or of what
+  // was there before (random programs, 2026-12-23: the `select` took the other value).
+  if (!isSealed(value) || !isSealed(condition)) return null;
   const byCondition = deepEffects(condition);
   const byValue = deepEffects(value);
   if (!hasSideEffects(byValue)) {

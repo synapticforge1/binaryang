@@ -1867,6 +1867,9 @@ export class SharedValidator {
     );
   }
 
+  /** The first field of a type that is not defaultable, -1 for none, once looked for. */
+  private readonly notDefaultable = new WeakMap<readonly Field[], number>();
+
   /**
    * A `_default` allocation needs every field defaultable. Nothing checked it:
    * `struct.new_default` of a struct with a `(ref $t)` field validated.
@@ -1877,7 +1880,12 @@ export class SharedValidator {
     fields: readonly Field[],
     what: string,
   ): Result {
-    const bad = fields.findIndex((f) => !SharedValidator.isDefaultable(f.type));
+    // Looked for once in a type. 🔧 Each instruction did, over every field.
+    let bad = this.notDefaultable.get(fields);
+    if (bad === undefined) {
+      bad = fields.findIndex((f) => !SharedValidator.isDefaultable(f.type));
+      this.notDefaultable.set(fields, bad);
+    }
     if (bad < 0) return Result.Ok;
     return this.printError(
       loc,

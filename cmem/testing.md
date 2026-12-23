@@ -148,7 +148,9 @@ loop counts as a failure after 30 s of silence. The suite runs 100 fixed seeds
 (`optimize_random.test.ts`); what it found is pinned in `release_review_4_3_0.test.ts`. On the code
 before those fixes: 35 failures in 1,082 programs in 30 s. Since 2026-12-23 some programs also hold
 decimals (NaN bits made one), wide memory, SIMD, GC objects and calls through a table
-(`random/more.ts`), print as they go, and read-write-use one place (`inOrder`).
+(`random/more.ts`), print as they go, and read-write-use one place (`inOrder`). Every third seed is
+written instruction by instruction (`random/stack.ts`): values left under others, two results taken by
+different instructions, dead code. It found 7 bugs whole expressions cannot show; pinned in `stack_code.test.ts`.
 
 **`bun run fidelity <spec> <legacy>` (`scripts/check-fidelity.ts`, a gate step since 2026-12-23,
 owner: "result fidelity for the output specifically")** — what a program OUTPUTS is the same after

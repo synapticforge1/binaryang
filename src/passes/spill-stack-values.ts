@@ -64,16 +64,14 @@
  * `unreachable`-typed instruction made the stack polymorphic, the values still on
  * it are discarded — valid wasm, kept by the reader as written. Left so, a pass
  * that wraps the code after them in a block leaves them on a stack that is no
- * longer polymorphic, and the module is invalid (`Inlining` did it). So:
+ * longer polymorphic, and the module is invalid (`Inlining` did it).
  *
- * - such a value standing as a STATEMENT is dropped where it stands, as
- *   binaryen's reader reads it;
- * - one the reader made an OPERAND — `(i64.add (i32.shl …) (… (unreachable)))`,
- *   where the add really takes the bottom value — means its consumer never
- *   runs: the consumer is taken apart into its operands, evaluated in order,
- *   then `unreachable`.
+ * So such a value standing as a STATEMENT is dropped where it stands, as binaryen's reader reads it.
+ * One the reader made an OPERAND — `(i64.add (i32.shl …) (… (unreachable)))`, where the add really
+ * takes the bottom value — means its consumer never runs, and what never runs is cut first
+ * ({@link cutDeadCode}).
  *
- * Which values those are is the derivation's to say ({@link Discarded}), like
+ * Which values nothing takes is the derivation's to say ({@link Discarded}), like
  * the `pop` origins.
  *
  * ⚠️ Which node a `pop` will find is not something to re-derive here: it takes
@@ -86,14 +84,17 @@
  */
 
 import {
+  type BreakExpr,
   type Expression,
   ExpressionKind,
   type IfExpr,
   makeDrop,
   makeLocalGet,
   makeLocalSet,
+  makePop,
   makeUnreachable,
   type RegionExpr,
+  type SwitchExpr,
   typeOf,
 } from '../ir/expressions.ts';
 import { deriveTypes, type Discarded, type PopSources, slots } from '../ir/derive-types.ts';
@@ -101,13 +102,9 @@ import type { ValueType } from '../ir/gc-types.ts';
 import { Unreachable } from '../ir/types.ts';
 import type { WasmFunction, WasmModule } from '../ir/module.ts';
 import { mapExpression, mapWithSequences, visitChildren, walkExpression } from '../ir/walk.ts';
-import {
-  collapsePhantomConsumers,
-  evaluated,
-  neverReturns,
-  operandsInOrder,
-} from '../ir/phantoms.ts';
+import { isTransfer, operandsInOrder } from '../ir/phantoms.ts';
 import { varIndex } from '../ir/ir.ts';
+import { PlaceholderBudget } from '../ir/placeholders.ts';
 import { pushAll } from '../core/arrays.ts';
 
 /** Every sequence of instructions in `e`'s subtree, each with its own stack. */
@@ -226,15 +223,15 @@ export function spillStackValues(module: WasmModule): number {
     return 0;
   }
   const changed = new Set<WasmFunction>();
+  const budget = new PlaceholderBudget(0);
   for (const f of module.functions) {
-    if (collapseDeadConsumers(f, sources, discarded)) changed.add(f);
+    if (nameBranchValues(f, budget)) changed.add(f);
+    if (!holdsDeadCode(f)) continue;
+    cutDeadCode(f);
+    changed.add(f);
   }
   if (changed.size > 0) {
-    // 🔧 The collapse REBUILDS every node above what it replaced (`mapWithSequences`
-    // copies a node whose children it mapped), and `sources` / `discarded` name
-    // nodes by identity — a producer with operands of its own was no longer found,
-    // so the spill below silently skipped it. The simulation is run again on the
-    // tree as it now is (open-work 13, the code lens).
+    // `sources` and `discarded` name nodes by identity, and the cut rebuilt them.
     sources.clear();
     discarded.clear();
     try {
@@ -253,76 +250,72 @@ export function spillStackValues(module: WasmModule): number {
   return changed.size;
 }
 
-/** Marks a consumer {@link collapseDeadConsumers} takes apart; a copy keeps it (spread copies symbol keys). */
-const TAKES_DISCARDED = Symbol('takes a discarded operand');
+/**
+ * Gives each `br`, `br_if` and `br_table` of `f` a `pop` for every value it carries that an earlier
+ * statement left; whether there was one. The reader leaves those out, and no pass could tell such a
+ * branch from one that carries nothing: RemoveUnusedBrs took a `br_if` of an `i32` for one, and its
+ * block came out without its result (random programs, 2026-12-23). Past `budget`, left as they are.
+ */
+function nameBranchValues(f: WasmFunction, budget: PlaceholderBudget): boolean {
+  const carried = new Map<string, readonly ValueType[] | undefined>();
+  const branches = new Set<BreakExpr | SwitchExpr>();
+  const label = (name: string | null | undefined, types: readonly ValueType[]) => {
+    if (!name) return;
+    const known = carried.get(name);
+    // Two of one name: known only when they are alike.
+    if (carried.has(name) && known?.length !== types.length) carried.set(name, undefined);
+    else carried.set(name, types);
+  };
+  label(f.bodyFrameLabel, f.sig.results);
+  walkExpression(f.body, (e) => {
+    if (e.kind === ExpressionKind.Break || e.kind === ExpressionKind.Switch) branches.add(e);
+    else if (e.kind === ExpressionKind.Loop) label(e.label, e.params?.types ?? []);
+    else if ('label' in e) label(e.label as string | null, slots(typeOf(e)));
+  });
+  let any = false;
+  for (const b of branches) {
+    const to = b.kind === ExpressionKind.Break ? b.target : b.defaultTarget;
+    const types = to.kind === 'name' ? carried.get(to.name) ?? [] : [];
+    const n = types.length - b.values.length;
+    if (n <= 0 || !budget.take(n, () => {})) continue;
+    (b as { values: Expression[] }).values = [...types.slice(0, n).map(makePop), ...b.values];
+    any = true;
+  }
+  return any;
+}
+
+/** Whether a list goes on past a transfer in `f`, or a transfer is an operand. */
+function holdsDeadCode(f: WasmFunction): boolean {
+  let found = false;
+  walkExpression(f.body, (e) => {
+    if (found) return;
+    found = e.kind === ExpressionKind.Region || e.kind === ExpressionKind.Block
+      ? e.children.slice(0, -1).some(isTransfer) || operandsInOrder(e).some(isTransfer)
+      : operandsInOrder(e).some(isTransfer);
+  });
+  return found;
+}
 
 /**
- * Takes apart, in `f`, every consumer that never runs because the stack went
- * polymorphic while its operands were being evaluated. Returns whether anything
- * changed — the caller then derives the stack again, since this rebuilds nodes.
+ * Cuts, in `f`, what never runs since control has left before it: an instruction one of whose
+ * operands is a transfer (`br`, `return`, `throw`, `unreachable` …), at any depth, becomes the
+ * operands before that one, evaluated in order, and the transfer; and a list ends at a transfer.
+ *
+ * No pass was written for such code: its operands may be phantoms, or values the instruction does
+ * not take. One of them was made an `unreachable` that ran before a call and a throw, a local was
+ * typed `unreachable`, blocks were given types the code around them did not fit. Each was mended
+ * where it showed, until the 4.3.0 review found five more at once.
  */
-function collapseDeadConsumers(
-  f: WasmFunction,
-  sources: PopSources,
-  discarded: Discarded,
-): boolean {
-  let changed = false;
-  // A consumer one of whose OPERANDS nothing takes: the reader gave it a
-  // value the stack no longer held when it ran — `i32.shl …; unreachable;
-  // i32.load; i64.extend_i32_u; i64.add` reads as `(i64.add (i32.shl …)
-  // (i64.extend_i32_u (i32.load (unreachable))))`, byte-faithful and ill-typed,
-  // since the `i64.add` takes the bottom value, not the `i32.shl`. A later operand
-  // never returned, so the consumer never runs: it is taken apart into its
-  // operands, evaluated in order, then `unreachable`. Left whole, it looked like
-  // a live `i64.add` of an i32, and `OptimizeInstructions` rewrote it into
-  // reachable, invalid code (open-work 13, the code lens: a valid mutant of a
-  // wasmtk producer binary). Its `pop`s are all phantoms — the stack was
-  // polymorphic before it took them — and go.
-  //
-  // Both collapses rebuild nodes, and `discarded` names nodes by identity, so
-  // such a consumer is MARKED first, while the tree is the one the set describes
-  // (`walkExpression` visits nodes in place); the mark rides on the copies the
-  // maps make. Every marked node is replaced, so none reaches the output.
-  let holdsDiscarded = false;
-  walkExpression(f.body as unknown as Expression, (e) => {
-    const ops = operandsInOrder(e);
-    // A call of several results is never in `discarded`: asked about here.
-    const several = ops.findIndex((o) => Array.isArray(typeOf(o)));
-    if (
-      ops.some((o) => discarded.has(o)) ||
-      (several >= 0 && ops.slice(several + 1).some(neverReturns))
-    ) {
-      (e as unknown as Record<symbol, true>)[TAKES_DISCARDED] = true;
-      holdsDiscarded = true;
-    }
+function cutDeadCode(f: WasmFunction): void {
+  (f as { body: RegionExpr }).body = mapWithSequences(f.body as RegionExpr, (n) => {
+    if (isTransfer(n)) return { sequence: [n] }; // in a list, itself; else its consumer goes
+    if (n.kind !== ExpressionKind.Region && n.kind !== ExpressionKind.Block) return n;
+    const end = n.children.findIndex(isTransfer);
+    // A phantom before the transfer that made it one stands for nothing.
+    const children = (end < 0 ? n.children : n.children.slice(0, end + 1))
+      .filter((c) => c.kind !== ExpressionKind.Pop || typeOf(c) !== Unreachable);
+    return children.length === n.children.length ? n : { ...n, children };
   });
-  // A phantom that a LATER operand's transfer makes dead must not become an
-  // `unreachable` that runs before it — `br 0; i32.add` trapped instead of
-  // branching (`spec/br/br.0.wasm`). Such a consumer never runs; it is taken
-  // apart (`ir/phantoms.ts`). What is left is phantoms in code already dead.
-  // RECORDED with nothing behind it: a bare `pop` statement is never taken as an
-  // operand, so it is not in `sources` at all — and it is not a phantom. (A
-  // `pop` has no operands, so a copy is never made of one: `sources` still
-  // names every `pop` here.)
-  const phantom = (e: Expression) =>
-    e.kind === ExpressionKind.Pop && sources.has(e) && sources.get(e) === undefined;
-  let holdsPhantom = false;
-  walkExpression(f.body as unknown as Expression, (e) => {
-    if (phantom(e)) holdsPhantom = true;
-  });
-  if (holdsPhantom) {
-    changed = true;
-    (f as { body: RegionExpr }).body = collapsePhantomConsumers(f.body as RegionExpr, phantom);
-  }
-  if (holdsDiscarded) {
-    changed = true;
-    (f as { body: RegionExpr }).body = mapWithSequences(f.body as RegionExpr, (n) => {
-      if (!(TAKES_DISCARDED in n)) return n;
-      const ops = operandsInOrder(n).filter((o) => o.kind !== ExpressionKind.Pop);
-      return { sequence: [...ops.map(evaluated), makeUnreachable()] };
-    });
-  }
-  return changed;
 }
 
 /** One sequence: spill what a pass could separate, drop what nothing takes, leave the rest. */
@@ -487,11 +480,11 @@ function holdsStackValue(e: Expression): boolean {
   if (found) return true;
   // Some operand anywhere under `n` is typed unreachable — asked of a worklist, not the host stack
   // (nesting option 2, 2026-11-30: recursing, it held ~2,660 levels of operand chain at -O3).
-  const neverReturns = (n: Expression): boolean => {
+  const neverReturnsIn = (n: Expression): boolean => {
     const work = operandsIn(n);
     while (work.length > 0) {
       const o = work.pop()!;
-      if (typeOf(o) === Unreachable) return true;
+      if (typeOf(o) === Unreachable || isTransfer(o)) return true;
       pushAll(work, operandsIn(o));
     }
     return false;
@@ -499,7 +492,7 @@ function holdsStackValue(e: Expression): boolean {
   for (const region of regionsIn(e)) {
     const c = region.children;
     for (let i = 0; i < c.length - 1; i++) if (producedCount(c[i]!) > 0) return true;
-    if (c.some(neverReturns)) return true;
+    if (c.some(neverReturnsIn) || c.slice(0, -1).some(isTransfer)) return true;
   }
   return false;
 }

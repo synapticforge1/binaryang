@@ -4,7 +4,7 @@
 // An instruction that never runs, since one of its operands does not return, keeps what the
 // operands before that one do: a call, a throw. An operand that is not there stood as an
 // `unreachable` in front of them when the throw was not itself an operand but inside one
-// (ir/phantoms.ts; random programs, 2026-12-23; new since 4.2.0).
+// (passes/spill-stack-values.ts `cutDeadCode`; random programs, 2026-12-23; new since 4.2.0).
 
 import { describe, it } from 'node:test';
 import { assertEquals } from '@std/assert';
@@ -49,7 +49,6 @@ describe('operands before one that never returns run', () => {
       const want = behaviour(before);
       const pairs = ['Inlining,Vacuum,SimplifyGlobalsOptimizing', 'Inlining,Vacuum,SimplifyLocals'];
       for (const mode of [...Object.keys(LEVELS), ...PASSES, ...pairs]) {
-        if (mode === 'Flatten') continue;
         assertEquals(behaviour(optimizeAs(before, mode)), want, mode);
         // And read back: the reader makes the phantoms itself.
         assertEquals(behaviour(optimizeAs(optimizeAs(before, 'Inlining'), mode)), want, mode);

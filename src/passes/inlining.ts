@@ -80,7 +80,7 @@ import {
   walkExpression,
 } from '../ir/walk.ts';
 import { deepFn } from '../ir/deep.ts';
-import { operandsInOrder } from '../ir/phantoms.ts';
+import { operandsInOrder, stackUse } from '../ir/phantoms.ts';
 import { pushAll } from '../core/arrays.ts';
 import { slots } from '../ir/derive-types.ts';
 import { MAX_NESTING_DEPTH, nestingDepth } from '../ir/nesting.ts';
@@ -984,7 +984,10 @@ function isTupleOperandCall(call: CallExpr): boolean {
     if (call.operands[i]!.kind !== ExpressionKind.Pop) return false;
   }
   const last = call.operands[n - 1]!;
-  return slots(typeOf(last)).length === n && !takesFromStack(last);
+  // What it LEAVES, not its type: `(call $two (call $two …))` leaves the inner call's first value
+  // too, for code outside the wrapper block (random programs, 2026-12-23).
+  return stackUse([last])?.leaves === n && slots(typeOf(last)).length === n &&
+    !takesFromStack(last);
 }
 
 /** The kinds a statement's first-evaluated operand is followed through (see `spillLeadingPops`). */
@@ -1156,10 +1159,11 @@ function inlineIntoFunction(
     // call. Inlined, those land inside the wrapper block — "expected 0 elements
     // on the stack for fallthru, found 2" at -O3 for `(call $f (block (result
     // i32 i32 eqref) …) …)` (`proposals/custom-descriptors`, 2026-09-29).
+    // What it leaves, not its type: `(call $f (i32.eqz (call $two)))` leaves one more than its own.
     // (`spillLeadingPops` gives leading `pop`s locals first, where it can.)
     if (
       !isTupleOperandCall(call) &&
-      call.operands.some((o) => takesFromStack(o) || slots(typeOf(o)).length > 1)
+      call.operands.some((o) => takesFromStack(o) || (stackUse([o])?.leaves ?? 1) > 1)
     ) return e;
 
     changed = true;

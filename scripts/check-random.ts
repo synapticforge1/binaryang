@@ -25,7 +25,12 @@ import process from 'node:process';
 import { fileURLToPath } from 'node:url';
 import { runPool, workerPart } from './fidelity/pool.ts';
 import { randomProgram } from './random/programs.ts';
+import { stackProgram } from './random/stack.ts';
 import { assemble, firstDifference, modesFor, reduce } from './random/compare.ts';
+
+/** Every third seed: a program written instruction by instruction. */
+const programFor = (seed: number): string =>
+  seed % 3 === 1 ? stackProgram(seed) : randomProgram(seed);
 
 const option = (name: string): string | undefined =>
   process.argv.find((a) => a.startsWith(`--${name}=`))?.slice(name.length + 3);
@@ -54,7 +59,7 @@ if (one !== undefined && !process.argv.includes('--here')) {
   process.exitCode = error === undefined ? status ?? 1 : 1;
 } else if (one !== undefined) {
   const seed = Number(one);
-  const text = randomProgram(seed);
+  const text = programFor(seed);
   const bytes = assemble(text);
   const d = bytes === undefined
     ? undefined
@@ -75,7 +80,7 @@ if (one !== undefined && !process.argv.includes('--here')) {
     seed += worker.of
   ) {
     console.log(`at seed ${seed}`);
-    const bytes = assemble(randomProgram(seed));
+    const bytes = assemble(programFor(seed));
     if (bytes === undefined) {
       console.log('invalid');
       continue;
